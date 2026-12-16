@@ -119,7 +119,7 @@ defined here.
 Every decision below was settled by the owner on 2026-12-16 or 2026-12-17
 unless marked as derived. A change to any of them needs a new recorded owner
 decision. Decision numbers are shared with the scale design, which holds D4 to
-D7, D19, D21, D22, D29 to D31, D36, and D37.
+D7, D19, D21, D22, D29 to D31, and D36 to D38.
 
 | # | Decision | Basis |
 | --- | --- | --- |
