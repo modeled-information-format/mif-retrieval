@@ -131,7 +131,7 @@ D7, D19, D21, D22, and D29 to D31.
 | D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
 | D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
-| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite | Owner |
+| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite. Extended by D33 | Owner |
 | D14 | The starting gate thresholds are binding exit gates | Owner |
 | D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 10 minutes per 10,000 documents | Owner |
 | D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
@@ -145,6 +145,7 @@ D7, D19, D21, D22, and D29 to D31.
 | D27 | The working concept (this spec set) runs and passes its acceptance on one machine before any scale work starts | Owner |
 | D28 | Until the `mif-retrieval` crates are published, the `retrieval-index` loader lives on a `mif-release` branch built against the local `mif-retrieval` checkout | Derived from D27 and `mif-release`'s crates.io-only dependency rule |
 | D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
+| D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
 
 ## Architecture
 

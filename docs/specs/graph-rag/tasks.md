@@ -105,20 +105,23 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
 - [ ] 0.4 Build the gold-set generator
-  - [ ] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
+  - [x] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
         to 3 with the task 0.2.5 edge reader
-  - [ ] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
+  - [x] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
         their question-type and primary-metric mapping from the design's template table, and the
         `GoldItem` writer with gold entity links
-  - [ ] 0.4.3 An FTS5 BM25 table in `mif-retrieval-eval` over `mif_embed` passages; drop bridge,
+  - [x] 0.4.3 An FTS5 BM25 table in `mif-retrieval-eval` over `mif_embed` passages; drop bridge,
         comparison, and aggregation questions its top 1 answers, and multi-hop templates that
         collapse to one hop; split by edge-type sequence as the design's split rule says
-  - [ ] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
+  - [x] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
         from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
   - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from
         the `design-patterns-for-ai` set **(owner reviews)**
-  - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13_
+  - [x] 0.4.6 Build the invented proving vault (`fixtures/proving/build.py`) with the temporal
+        properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
+        with at least 80 held-out temporal questions
+  - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33_
 
 - [ ] 0.5 Build the harness and record the baseline
   - [ ] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
@@ -131,7 +134,8 @@ Its acceptance, task 4.5, is the entry condition of the
         question type; the `Judge` and `Reader` traits with no implementation
   - [ ] 0.5.3 `RunReport` JSON and a Markdown summary; store the baseline under `eval/baselines/`; a
         baseline changes only with a recorded owner decision committed beside it
-  - [ ] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` reading the local clones from
+  - [ ] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving vault and on the
+        local clones read from
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
         named when a clone is not at the commit in `eval/gold.lock` or `eval/plugin.lock`
   - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
@@ -343,7 +347,8 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
-      it beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
+      (temporal questions on the proving vault, D33; the others on `design-patterns-for-ai`) it
+      beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
   - _Requirements: 8.5, 13.5, 14.3, 15.2; Design: Gates, Statistics_

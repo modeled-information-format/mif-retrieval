@@ -16,6 +16,9 @@ publish = false
 workspace = true
 
 [dependencies]
+clap.workspace = true
+mif-problem.workspace = true
+mif-retrieval-eval.workspace = true
 
 [[bin]]
 name = "mif-retrieval"

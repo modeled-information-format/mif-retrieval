@@ -28,6 +28,25 @@ pub struct CorpusDoc {
     pub edges: Vec<Edge>,
 }
 
+impl CorpusDoc {
+    /// The entity type, when the document declares one.
+    pub fn entity_type(&self) -> Option<&str> {
+        self.projection.get("entity")?.get("entity_type")?.as_str()
+    }
+
+    /// What the document says it is about: the entity's `definition`,
+    /// `intent`, or `summary`, else the document's summary.
+    pub fn definition(&self) -> Option<&str> {
+        let entity = self.projection.get("entity");
+        ["definition", "intent", "summary"]
+            .iter()
+            .find_map(|key| entity?.get(key)?.as_str())
+            .or_else(|| self.projection.get("summary")?.as_str())
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+}
+
 /// A MIF vault: its documents in path order, and what was skipped.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Corpus {

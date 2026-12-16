@@ -26,19 +26,28 @@ homepage = "https://mif-spec.dev"
 # these and are never reimplemented here (Requirement 20.2). Released versions
 # from crates.io only; no git or path dependencies on mif-rs.
 mif-core = "0.15.0"
+mif-embed = "0.15.0"
 mif-frontmatter = "0.15.0"
 mif-problem = "0.15.0"
 mif-schema = "0.15.0"
 
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 regex = "1.13.2"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
 serde_norway = "0.9.42"
+sha2 = "0.11.3"
+toml = "1.0"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
 
 [workspace.dependencies.mif-retrieval-core]
 path = "crates/mif-retrieval-core"
+version = "0.1.0"
+
+[workspace.dependencies.mif-retrieval-eval]
+path = "crates/mif-retrieval-eval"
 version = "0.1.0"
 
 [profile.dev]

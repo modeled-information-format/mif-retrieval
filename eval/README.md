@@ -1,0 +1,64 @@
+# Evaluation data
+
+| Path | Holds |
+| --- | --- |
+| `allow-list.toml` | The edge types, wording, scopes, and exclusions the gold-set generator uses, per corpus |
+| `gold.lock` | The commit each gold set was generated from, and the instant (`now`) its questions are asked at |
+| `gold/*.jsonl` | The gold sets, one item per line (`GoldItem` in `mif-retrieval-eval`) |
+
+## Regenerating
+
+```sh
+mif-retrieval eval generate --corpus fixtures/corpus --name fixture
+mif-retrieval eval generate --corpus fixtures/proving/corpus --name proving
+mif-retrieval eval generate --corpus ../design-patterns-for-ai
+```
+
+The last reads the commit in `gold.lock` from the checkout (or from
+`MIF_RETRIEVAL_GOLD_CORPUS`), so uncommitted changes there have no effect. The
+same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
+`gold/proving.jsonl` does not match its corpus.
+
+## How items are made
+
+- Questions come from the typed edges in the allow-list that are valid at
+  `now`, and from each document's definition. A hop is used only when it has
+  one answer.
+- An edge authored several times with different validity periods is one edge,
+  valid in each of them.
+- A question is dropped when the document it asks about has another edge of the
+  same type to a document that no question may name (an excluded type or
+  folder, a title two documents share, a dangling target): a reader could
+  answer with that one. A list is dropped when such a document belongs in it.
+- A bridge is dropped when an allowed edge joins its two ends directly.
+- Bridge, comparison, and aggregation questions are dropped when the top BM25
+  passage is the answer document or names every answer. Passages come from
+  `mif_embed`, split with an estimate of four tokens to three words so that no
+  model is needed.
+- A template over `max_per_template` keeps items from each edge-type sequence
+  in turn.
+- Negative questions ask for an edge that a document's entity type usually
+  has and this document does not, or for a two-edge path whose ends exist but
+  do not meet.
+- A temporal question's answer on its date differs from the answer at `now`.
+
+## Limits to know when reading results
+
+- **No temporal items for `design-patterns-for-ai`.** In the pinned commit no
+  document has a `validUntil`, and every edge that changes over time is a
+  `relates-to`. Temporal retrieval is measured on the proving vault instead:
+  300 questions, 92 of them held out (design decision D33).
+- **The proving vault is invented and regular.** Its documents of one type read
+  alike, so its scores are for comparing arms, not for predicting how well
+  retrieval does on real notes.
+- **Temporal questions ask about the day a change took effect**, the hardest
+  day to get right. None asks about a day in the middle of a period.
+- **Split.** Requirement 13.6 puts every item with one edge-type sequence in
+  one split. The design assigns splits within each template, which would let
+  the same sequence land on both sides in two templates. Here a sequence keeps
+  the split its first template gave it, so a template can hold out more or
+  less than 30%.
+- A definition question has no edges; its split key is
+  `definition:<entity type>`.
+- Negative questions are checked against edges only. Prose can still answer
+  one, which the owner's review is there to catch.
