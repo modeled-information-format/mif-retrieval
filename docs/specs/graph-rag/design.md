@@ -1,0 +1,1031 @@
+---
+id: 4e71d49d-2c4a-4846-ac5a-03b60b14f8e1
+type: semantic
+created: '2026-12-16T18:50:46Z'
+modified: '2026-12-17T00:00:00Z'
+namespace: spec/kiro/design/graph-rag
+title: 'Design: Graph Retrieval for MIF'
+tags:
+  - kiro
+  - design
+  - graph-rag
+  - retrieval
+  - mif-retrieval
+temporal:
+  '@type': TemporalMetadata
+  validFrom: '2026-12-16T00:00:00Z'
+  ttl: P3M
+  recordedAt: '2026-12-16T18:50:46Z'
+provenance:
+  '@type': Provenance
+  sourceType: agent_inferred
+  trustLevel: moderate_confidence
+  wasAttributedTo:
+    '@id': urn:mif:role:maintainer
+    '@type': prov:Agent
+relationships:
+  - type: derived-from
+    target: /docs/specs/graph-rag/requirements.md
+  - type: realized-by
+    target: /docs/specs/graph-rag/tasks.md
+  - type: relates-to
+    target: /docs/specs/graph-rag-scale/design.md
+citations:
+  - '@type': Citation
+    citationType: repository
+    citationRole: source
+    title: mif-rs 0.15.0 workspace (mif-store, mif-embed, mif-mcp, mif-ontology, mif-rh)
+    url: https://github.com/modeled-information-format/mif-rs
+  - '@type': Citation
+    citationType: repository
+    citationRole: source
+    title: mif-release 0.3.0 (output and loader contracts, graph output, release format)
+    url: https://github.com/modeled-information-format/mif-release
+  - '@type': Citation
+    citationType: specification
+    citationRole: source
+    title: MIF specification 1.5.0
+    url: https://mif-spec.dev
+  - '@type': Citation
+    citationType: paper
+    citationRole: methodology
+    title: HippoRAG 2, arXiv 2502.14802
+    url: https://arxiv.org/abs/2502.14802
+  - '@type': Citation
+    citationType: paper
+    citationRole: supports
+    title: GraphRAG-Bench, arXiv 2506.05690
+    url: https://arxiv.org/abs/2506.05690
+  - '@type': Citation
+    citationType: paper
+    citationRole: supports
+    title: RAG vs. GraphRAG, arXiv 2502.11371
+    url: https://arxiv.org/abs/2502.11371
+  - '@type': Citation
+    citationType: paper
+    citationRole: methodology
+    title: 2WikiMultiHopQA, COLING 2020
+    url: https://aclanthology.org/2020.coling-main.580
+  - '@type': Citation
+    citationType: paper
+    citationRole: supports
+    title: Retrieval Pivot Attacks, arXiv 2602.08668
+    url: https://arxiv.org/html/2602.08668
+ontology:
+  '@type': OntologyReference
+  id: mif-docs
+  version: 1.1.0
+  uri: https://mif-spec.dev/ontologies/mif-docs
+entity:
+  name: Graph Retrieval for MIF
+  entity_type: design-spec
+---
+
+# Design: Graph Retrieval for MIF
+
+## Overview
+
+`mif-retrieval` is a Rust workspace that owns one retrieval index format and
+one retrieval pipeline over Modeled Information Format (MIF) documents. It
+depends on the published `mif-rs` crates for parsing, projection, ontology
+resolution, validation, passage splitting, and problem details, and
+reimplements none of them (Requirement 20.2).
+
+This design is the **working concept**: the whole use case on one machine
+(Requirement 21). It has four layers and a harness:
+
+1. **Ingest** turns MIF documents, or a verified `mif-release` release, into
+   rows: document metadata, passages with contextual headers, typed edges,
+   entities, and aliases (Requirements 1, 2, 16, 17, 18).
+2. **The store** is one SQLite file behind one `RetrievalStore` trait
+   (Requirements 3, 11).
+3. **The pipeline** filters, retrieves hybrid candidates, optionally expands
+   through the graph with personalized PageRank (PPR), fuses, reranks, and
+   assembles context with claim checks (Requirements 4 to 10).
+4. **The server** exposes eight typed tools over the Model Context Protocol
+   (MCP) on standard input and output (Requirement 12).
+5. **The evaluation harness** measures every stage against the
+   hybrid-plus-reranker baseline on a gold set generated from authored typed
+   paths. Graph stages are adopted per question type only where they pass the
+   gate (Requirements 13 to 15).
+
+Serving teams and enterprises, hosted models, audit, purge, and community
+summaries are designed in the [scale design](../graph-rag-scale/design.md).
+Nothing here depends on them; they build on the store trait and the pipeline
+defined here.
+
+## Decision log
+
+Every decision below was settled by the owner on 2026-12-16 or 2026-12-17
+unless marked as derived. A change to any of them needs a new recorded owner
+decision. Decision numbers are shared with the scale design, which holds D4 to
+D7, D19, D21, D22, and D29 to D31.
+
+| # | Decision | Basis |
+| --- | --- | --- |
+| D1 | Code and plan live in a new repository, `mif-retrieval`, instantiated from `mif-repo-template` with Copier, following `mif-release`'s workspace conventions | Owner |
+| D2 | `mif-retrieval` owns its whole index schema (its own file, default `.mif/retrieval.db`) with its own `user_version` migrations. `mif-store` and `mif-mcp` stay unchanged | Owner |
+| D3 | SQLite is the only backend on every tier. No PostgreSQL or Aurora | Owner |
+| D8 | Runtime models are local candle models. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
+| D9 | Default embedding model `Alibaba-NLP/gte-modernbert-base` (768 dimensions); `Qwen/Qwen3-Embedding-0.6B` truncated to 512 dimensions selectable; `sentence-transformers/all-MiniLM-L6-v2` kept as the phase 0 baseline | Owner |
+| D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
+| D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
+| D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
+| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite | Owner |
+| D14 | The starting gate thresholds are binding exit gates | Owner |
+| D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 10 minutes per 10,000 documents | Owner |
+| D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
+| D17 | License MIT, matching `mif-rs` and `mif-release` | Derived from D1 |
+| D18 | Naive date-times are read as Coordinated Universal Time (UTC); string ordering compares UTF-16 code units, as the plugin's JavaScript `<` does; device-local access reinforcement is not used. Where the plugin uses local time or `localeCompare`, the parity suite avoids those inputs | Derived from Requirements 6.4 and 7.5 |
+| D20 | Every document's scope comes from `scopes.toml` rules (namespace prefix or path glob to scope, first match wins, optional default); an unmatched document with no default is skipped and reported | Derived from Requirements 1.10 and 11 |
+| D23 | The `mif-release` loader is named `retrieval-index` (crate `mif-release-loader-retrieval-index`), so it cannot be confused with a generic index | Derived from Requirement 17 |
+| D24 | The fast fixture suite in `just check` uses committed precomputed vectors and the small reranker; the configured models run in `just eval-full` before each merge that touches the pipeline and in every phase gate | Owner |
+| D25 | Entity merges are proposals at tier `AutoClassifyEligible`; a maintainer accepts each one. Nothing merges on its own, consistent with `mif-ontology`'s rule that no tier auto-writes | Owner |
+| D26 | With no reader model (D16), the evidence gate is recall only: evidence recall over the assembled context at least 0.8; evidence precision is reported and not gated until a reader exists | Owner |
+| D27 | The working concept (this spec set) runs and passes its acceptance on one machine before any scale work starts | Owner |
+| D28 | Until the `mif-retrieval` crates are published, the `retrieval-index` loader lives on a `mif-release` branch built against the local `mif-retrieval` checkout | Derived from D27 and `mif-release`'s crates.io-only dependency rule |
+| D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph SRC["Sources"]
+    V["MIF documents, Markdown canonical"]
+    REL["Verified mif-release release: graph/records.jsonld, index.json"]
+    ONT["Ontologies and bundle config"]
+  end
+  subgraph WS["mif-retrieval workspace"]
+    ING["mif-retrieval-ingest"]
+    EMB["mif-retrieval-models: Embedder, Reranker"]
+    ST[("mif-retrieval-store: SQLite index")]
+    GR["mif-retrieval-graph: traversal, PPR"]
+    PL["mif-retrieval-pipeline: filter, hybrid, graph, fuse, rerank, assemble, claims"]
+    MCP["mif-retrieval-mcp: eight tools over stdio"]
+    EV["mif-retrieval-eval: gold set, arms, gates"]
+    CLI["mif-retrieval-cli: the mif-retrieval binary"]
+  end
+  subgraph UP["Published crates used"]
+    RS["mif-core, mif-frontmatter, mif-ontology, mif-schema, mif-problem, mif-embed"]
+  end
+  LD["mif-release branch: retrieval-index loader"]
+  V --> ING
+  REL --> LD --> ING
+  ONT --> ING
+  RS --> ING
+  ING --> EMB
+  ING --> ST
+  ST --> GR
+  ST --> PL
+  GR --> PL
+  EMB --> PL
+  PL --> MCP
+  EV --> PL
+  CLI --> ING
+  CLI --> MCP
+  CLI --> EV
+```
+
+### Workspace
+
+| Crate | Responsibility | Requirements |
+| --- | --- | --- |
+| `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, the `RetrievalStore` trait, problem types | 1, 3, 9, 11 |
+| `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (gte-modernbert-base, Qwen3-Embedding-0.6B, MiniLM through `mif-embed`, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
+| `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
+| `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
+| `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, PPR | 7, 8 |
+| `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, supersession folding, claim checks, changes | 4 to 10 |
+| `mif-retrieval-mcp` | The MCP server on rmcp 3.13 over standard input and output | 12 |
+| `mif-retrieval-eval` | Gold-set generator, arms runner, metrics, statistics, calibration, gates, reports | 13, 14, 15 |
+| `mif-retrieval-cli` | The `mif-retrieval` binary | All |
+
+Workspace settings copy `mif-release`: edition 2024, `rust-version = "1.95"`,
+`license = "MIT"`, `unsafe_code = "forbid"`, clippy `all`, `pedantic`,
+`nursery`, and `cargo` at warn with `-D warnings` in `just check`, and `unwrap_used`,
+`expect_used`, `panic`, `todo`, `print_stdout`, and `print_stderr` denied in
+library code. `deny.toml` copies `mif-rs`'s license allow list and allows only
+the crates.io registry.
+
+## Components and interfaces
+
+### Core types and the store trait (satisfies Requirements 3, 7, 9, 11)
+
+```rust
+pub struct DocId(String);            // "urn:mif:<uuid>", lowercased
+pub struct Scope { pub tenant: String, pub acl: String }
+pub struct Principal { pub subject: String, pub scopes: BTreeSet<Scope> }
+pub struct Instant(chrono::DateTime<chrono::Utc>);
+
+pub enum EdgeOrigin { Relationship, EntityReference, Citation, Lineage, BodyLink }
+
+pub struct Edge {
+    pub origin_doc: DocId,               // the document that authored the edge
+    pub src: DocId, pub dst: Option<DocId>, pub dst_raw: String,
+    pub edge_type: String, pub strength: f32, pub origin: EdgeOrigin,
+    pub role: Option<String>, pub derived: bool, pub ord: u32,
+    pub valid_from: Option<Instant>, pub valid_until: Option<Instant>,
+    pub metadata: serde_json::Value,
+}
+
+pub trait RetrievalStore {
+    fn doc(&self, id: &DocId, who: &Principal) -> Result<Option<DocMeta>, StoreError>;
+    fn lexical(&self, q: &LexicalQuery, who: &Principal) -> Result<Vec<Ranked>, StoreError>;
+    fn dense(&self, q: &DenseQuery, who: &Principal) -> Result<Vec<Ranked>, StoreError>;
+    fn edges(&self, id: &DocId, dir: Direction, who: &Principal, at: Instant)
+        -> Result<Vec<Edge>, StoreError>;
+    fn sections(&self, id: &DocId, who: &Principal) -> Result<Vec<Section>, StoreError>;
+    fn changes(&self, since: Instant, until: Instant, who: &Principal)
+        -> Result<Vec<Change>, StoreError>;
+    fn index_meta(&self) -> Result<IndexMeta, StoreError>;
+}
+```
+
+Every method takes the principal, and every implementation filters on
+`acl_scope` inside the SQL statement, so no unscoped row reaches Rust
+(Requirement 11.1). The concept keeps every scope in one index file, so
+ranking over several scopes is one query over one corpus and its BM25
+statistics (Requirement 11.4); an edge into a scope the principal does not
+hold is masked by the same `acl_scope` filter on its target.
+
+**Scope assignment** (D20). `scopes.toml` lists rules in order; each has a
+`namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. The
+first match wins; an optional `default` applies when none matches; with no
+default, the document is skipped and listed in the build report (Requirement
+1.10). The default file has the rules `_shared/**` to `local/_shared` and
+everything else to `local/_local`.
+
+**Principal** (Requirement 11.3). The server acts for one implicit local
+principal holding the scopes `local/_local` and `local/_shared`, or the scopes
+listed under `[principal]` in the local configuration.
+
+### Edge-type registry (satisfies Requirement 1.6)
+
+Built at ingest from three sources, in this order of precedence: the bundle's
+`.mif/config.yaml` relationship-type declarations (`inverse`, `symmetric`),
+the resolved ontology's `relationships.<name>.symmetric`, and the core table
+below from the specification's section 8.2. Type names are compared after
+normalizing to lowercase kebab-case, so the section 8.2 spelling
+`DerivedFrom` and the section 8.5 and schema spelling `derived-from` are one
+type.
+
+| Type | Inverse token | Symmetric | Default type weight |
+| --- | --- | --- | --- |
+| `supersedes` | `superseded-by` | no | 1.0 |
+| `part-of` | `contains` | no | 0.9 |
+| `implements` | `implemented-by` | no | 0.9 |
+| `derived-from` | `derives` | no | 0.8 |
+| `conflicts-with` | itself | yes | 0.7 |
+| `uses` | `used-by` | no | 0.7 |
+| `created` | `created-by` | no | 0.5 |
+| `mentioned-in` | `mentions` | no | 0.4 |
+| `relates-to` | itself | yes | 0.3 |
+| Any ontology or bundle type | declared inverse, else none | as declared | 0.8 |
+| Origin `entity-reference` | `referenced-by` | no | 0.6 |
+| Origin `citation` | `cited-by` | no | 0.5 |
+| Origin `lineage` | `source-of` | no | 0.5 |
+| Origin `body-link` | none | no | 0.3 |
+
+A stored inverse edge has `derived = 1`, the inverse token as its type, the
+same strength, and the same `origin_doc` as the edge it inverts, so an update
+to the authoring document replaces both. The lineage inverse is `source-of`,
+not `derives`, so a lineage edge is never confused with an authored
+`derived-from`. Phase 3 compares these weights against uniform weights (all
+1.0); the typed weights are kept only if they beat uniform by at least 1 point
+of multi-hop all-evidence recall@10 on the tuning split, otherwise uniform
+weights become the default.
+
+### Validity, freshness, and trust (satisfies Requirements 5.2, 5.3, 9)
+
+- **Began:** `validFrom`, else `recordedAt`, else `created`.
+- **Expiry:** the earlier of `validUntil` and (`recordedAt`, else `created`)
+  plus `ttl`.
+- **State at instant `at`:** `not-yet-valid` when `validFrom > at`; `expired`
+  when expiry `<= at`; `timeless` when the decay model is `none`, absent, or
+  missing a parameter; otherwise `fresh` when strength is at least 0.75,
+  `ageing` when at least 0.5, else `stale`.
+- **Strength:** `none` 1; `exponential` `2^(-t/halfLife)` (D11); `linear`
+  `max(0, 1 - t/ttl)`; `step` 1 when `t < ttl`, else 0.
+  `t = max(0, at - since)` where `since` is the latest of
+  `temporal.decay.lastReinforced`, `temporal.lastAccessed`, `recordedAt`, and
+  `created`. Durations use Y = 365 days, M = 30 days, W = 7 days, as the
+  plugin does.
+- **Standing:** `superseded` when a document in force declares `supersedes`
+  to it; current version found by breadth-first search over replacements in
+  UTF-16 code-unit order (D18), as in the plugin's `currentVersion`.
+- **Freshness factor** (switchable): `1 - 0.2 + 0.2 * strength`; timeless
+  documents get 1.
+- **Trust factor** (switchable): `verified` 1.0, `user_stated` 0.95,
+  `high_confidence` 0.9, `moderate_confidence` 0.75, `low_confidence` 0.5,
+  `uncertain` 0.3, absent 0.75.
+- **Retired release records** (Requirement 9.5): `valid_until` is set to the
+  release manifest's `release.date`, the committer date of the source commit.
+- **Edge validity:** an edge is valid at `at` when both endpoints are valid at
+  `at` (the intersection of their validity) and, when the relationship's
+  `metadata` carries `validFrom` or `validUntil` as date-times, within that
+  window too. Ingest reads these two `metadata` keys now, as bundle
+  convention; U2 proposes them to the specification without changing this
+  reading (Requirement 19.2).
+- **Access reinforcement:** `temporal.accessCount` and
+  `temporal.reinforcementHistory` are stored for parity with the plugin's
+  reading of them; the index never increments them (D18).
+
+Each switch is decided once, in phase 3, on the tuning split, and is adopted
+per question type only if it raises that type's primary metric by at least 1
+point without lowering single-hop recall@10 by more than 1 point. Until then
+both switches are off, and PPR leaves the trust factor out of its edge
+weights (Requirement 8.2).
+
+### Date expressions (satisfies Requirement 6.3)
+
+The query parser recognizes these forms, case-insensitively, and nothing else;
+an unrecognized form leaves the query without an instant:
+
+| Form | Example | Instant |
+| --- | --- | --- |
+| ISO 8601 date or date-time | `2026-03-01`, `2026-03-01T12:00Z` | That instant; a date is its start in UTC |
+| Year and month | `March 2026`, `2026-03` | Start of the month |
+| Year | `in 2025` | Start of the year |
+| Quarter | `Q3 2025` | Start of the quarter |
+| Prefix `as of`, `before`, `after`, `on`, `since`, `until` | `as of 2026-01-15` | The instant of the following form; `before` means the instant minus 1 second |
+| Relative | `3 months ago`, `last year`, `yesterday` | Relative to the request time, using D18's duration units |
+
+The grammar is a hand-written parser in `mif-retrieval-pipeline` with a table
+test per form; a query that names two instants uses the first.
+
+### Ingest (satisfies Requirements 1, 2, 16, 17.1, 18)
+
+**Reading.** Markdown is read with `mif-frontmatter` into the canonical
+JSON-LD projection and validated with `mif-schema` at the document's declared
+level. A release record from `graph/records.jsonld` is converted to Markdown
+with `mif-frontmatter`'s lossless emitter and then follows the same path.
+
+**Scope.** Each document's scope is assigned from `scopes.toml` before any row
+is written (D20).
+
+**Sanitizing** (Requirement 16.1), before splitting: remove HTML comments,
+Obsidian comments (text between two double-percent markers), zero-width
+characters (U+200B to U+200D, U+2060, U+FEFF), and Unicode tag characters
+(U+E0000 to U+E007F). The removed byte count is recorded per document.
+
+**Personal-data scan** (Requirements 16.2, 16.3): Rust regular expressions
+for email addresses, North American and E.164 telephone numbers, United States
+Social Security numbers (`\b\d{3}-\d{2}-\d{4}\b` excluding 000, 666, and 9xx
+areas), and 13 to 19 digit card numbers that pass the Luhn check. Findings go
+to the build report with document, line, and kind, never the matched text.
+
+**Extraction**:
+
+| Source field | Row | Notes |
+| --- | --- | --- |
+| `id`, `@id` | `doc_meta.id` | Lowercased `urn:mif:<uuid>` |
+| Namespace, concept type, entity type, ontology | `doc_meta` | Resolved ontology version from `mif-ontology` |
+| `temporal`, `temporal.decay` | `doc_meta` | `currentStrength` read, then the `strength` alias |
+| `temporal.accessCount`, `temporal.reinforcementHistory` | `doc_meta.access_count`, `doc_meta.reinforcement_history` | Read only, never incremented |
+| `provenance.trustLevel`, `confidence`, `sourceType` | `doc_meta` | |
+| `relationships[]` | `edges`, origin `relationship` | `strength` default 1.0; `metadata` kept, its `validFrom` and `validUntil` read into the edge |
+| `entities[]` | `entity_mentions`, `edges` origin `entity-reference` | Entity resolved to an `entities` row |
+| `citations[]` whose `url` resolves to an indexed document | `edges` origin `citation`, `role` = `citationRole` | Other citations stored in `citations` |
+| `provenance.wasDerivedFrom`, `wasGeneratedBy` | `edges` origin `lineage` | Only when the target resolves or is a `urn:mif:` |
+| Level 1 links under `## Relationships` | `edges` origin `body-link` | Only when no frontmatter relationship has the same target |
+| `aliases[]`, entity `aliases` and `exemplars` | `aliases` | Feeds the full-text alias index |
+| `summary` | `doc_meta.summary` | Used in context lines |
+| Release file `release` | `doc_meta.release` | The release version the record was last loaded from |
+
+Every edge row also records `origin_doc`, the document whose frontmatter or
+body produced it, and `indexed_at`. An incremental update deletes the rows
+whose `origin_doc` is the changed document, derived inverses included, and
+writes the new ones in the same transaction; the full-text triggers keep
+`passage_fts` and `alias_fts` in step in that transaction (Requirement 2).
+
+**Read-only serving** (Requirement 16.4). Only the indexer opens the index
+file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
+`PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
+so readers can create the shared-memory file they need. Edges carry no
+provenance of their own: their trust is that of their `origin_doc`, read
+through a join.
+
+**Target resolution** (Requirement 1.4) ports the plugin's `resolveTarget`:
+strip a `#fragment` and trim; `urn:mif:<uuid>` resolves by identifier; any
+other `urn:` or an `http`, `https`, or `mailto` target is external and kept
+dangling; otherwise strip angle brackets, percent-decode, join to the bundle
+root when it starts with `/` or to the source's folder otherwise, normalize
+`.` and `..`, and treat a path that escapes the root as external. A path
+resolves through the `sources` table (path to identifier). A release record
+resolves paths through the source path U3 adds to the release graph output.
+
+**Contextual headers** (Requirement 4.3). Each passage's embedded and indexed
+text is the header below, then a newline, then the passage body:
+
+```text
+{title} | {entity_type} | {namespace}
+{section heading}
+Related: {type} {target title}; {type} {target title}; …   (up to 6, frontmatter order)
+```
+
+The header is capped at 64 tokens of the active embedder's tokenizer, dropping
+relationship lines first and then the namespace. Passages come from
+`mif_embed::passages::passages`, which takes a token-counting function, so it
+is called with the active embedder's `count_tokens` (level 1 to 3 headings,
+about 200-token packing, 32-token overlap, 256-token maximum, Relationships
+and Navigation sections skipped). The indexer uses each passage's `body`
+(which holds the passage text without the 32-token overlap) and never edits
+`Passage.text`, whose first line is `title: heading`, the title alone, or
+nothing, depending on what the document has. Header plus body stays under 320
+tokens, within every configured model's input limit except MiniLM's 256;
+the MiniLM baseline (phase 0 only) embeds `Passage.text` unchanged, as
+`mif-store` does.
+
+**Entity linking and merge proposals** (Requirements 6.1, 6.2, 18). Exact
+alias matches link at tier `AutoClassifyEligible`. Otherwise the query or
+mention is embedded and compared with every entity type's `embedding_doc()`
+and with each entity's embedding text (its name, its aliases, and its
+definition, joined by newlines), and `mif_ontology::confidence::assign_tier`
+classifies the best match with the index's `CalibrationConfig`. A match at
+tier 1 between two distinct entities is written to `entity_merges` with status
+`proposed` and its evidence; nothing merges until
+`mif-retrieval entities accept <merge-id>` sets it `accepted` (D25);
+`mif-retrieval entities unmerge <merge-id>` reverses an accepted merge. Lower
+tiers are listed in the build report for review.
+
+**Calibration.** The defaults are `mif-ontology`'s (0.85 floor and 0.05 margin
+for tier 1, 0.60 for tier 2). `mif-retrieval-eval calibrate` recalibrates them
+per embedding model with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
+method, ported into this repository because `mif-rh`'s `CalibrationSample` is
+non-exhaustive and is built only from stamped findings. Its labels are the
+gold items' entity links that the owner accepted in review (task 0.4.5); its
+targets are `mif-rh`'s defaults, top-1 precision 0.95 for tier 1 and a
+gold-in-candidates rate of 0.5 for tier 2. The output is a
+`mif_ontology::CalibrationConfig` stored beside `models.toml`.
+
+### Models (satisfies Requirements 3.4, 5)
+
+```rust
+pub trait Embedder: Send + Sync {
+    fn id(&self) -> &ModelId;                 // repository and pinned revision
+    fn dims(&self) -> usize;
+    fn count_tokens(&self, text: &str) -> usize;
+    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError>;
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError>;
+}
+pub trait Reranker: Send + Sync {
+    fn id(&self) -> &ModelId;
+    fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError>;
+}
+```
+
+| Implementation | Mechanism |
+| --- | --- |
+| `GteModernBert` | `candle_transformers::models::modernbert::ModernBert`; pooling read from the model's `1_Pooling/config.json` at the pinned revision; L2-normalized; 768 dimensions |
+| `Qwen3Embedding` | `candle_transformers::models::qwen3::Model`; last-token pooling; first 512 dimensions, then L2-normalized; each query preceded by the line `Instruct: Given a question, retrieve passages from MIF documents that answer it` and the label `Query:` |
+| `MiniLm` | Wraps `mif_embed::Embedder` unchanged, for the phase 0 baseline; its revision is whatever the pinned `mif-embed` version loads, recorded in `index_meta` |
+| `Qwen3Reranker` | `candle_transformers::models::qwen3::ModelForCausalLM`; prompt template copied verbatim from the model card at the pinned revision; score = softmax of the `yes` and `no` logits at the last position |
+| `MiniLmCrossEncoder` | `candle_transformers::models::bert::BertModel` with the checkpoint's `classifier` linear layer applied to the pooled output; score = that logit |
+
+**Using Qwen3 in candle 0.11.** `qwen3::Model::forward` takes `&mut self` and
+appends to a key-value cache on every call; `Model::clear_kv_cache` is not
+public, and the model builds only a causal mask, with no padding mask. So
+`Qwen3Embedding` keeps one pristine `Model` behind a `Mutex` and clones it
+(`Model` derives `Clone`) for each text, embedding one text per forward pass;
+`Qwen3Reranker` holds its `ModelForCausalLM` behind a `Mutex` and calls its
+public `clear_kv_cache` after each query-passage pair. This keeps both traits
+`Send + Sync` with `&self` methods. Batching is not used for Qwen3 models.
+
+Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
+as `mif-embed` does, at revisions pinned in `models.toml`; the loader checks
+each checkpoint's tensor names against what the candle model expects (for
+example the `model.` prefix) and fails with the names that differ. Each
+candle implementation has a reference test: vectors (or scores) computed once
+by the model's published Python reference for 20 fixed texts are committed,
+and the Rust output must reach cosine similarity of at least 0.999 with each
+(scores within 1e-3).
+
+**Cached vectors** (D24). `just eval-cache` writes the fixture corpus's
+passage and query vectors for the default embedder to
+`eval/cache/<model>-<revision>.bin` with the fixture's content hash. In
+`just check`, `eval-ci` reads those vectors instead of loading the embedder,
+fails if the hash differs from the fixture, and reranks with
+`MiniLmCrossEncoder`, so the fast suite runs in seconds. The configured
+models run in `eval-full` and in every phase gate.
+
+### Store schema, version 1 (satisfies Requirements 1, 2, 3)
+
+```sql
+PRAGMA journal_mode = WAL;
+CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE sources (path TEXT PRIMARY KEY, doc_id TEXT NOT NULL, content_hash TEXT NOT NULL);
+CREATE TABLE doc_meta (
+  id TEXT PRIMARY KEY, acl_scope TEXT NOT NULL, source TEXT NOT NULL,
+  title TEXT, namespace TEXT, concept_type TEXT, entity_type TEXT,
+  ontology_id TEXT, ontology_version TEXT, summary TEXT,
+  created TEXT, modified TEXT, valid_from TEXT, valid_until TEXT, recorded_at TEXT, ttl TEXT,
+  decay_model TEXT, half_life TEXT, decay_strength REAL, last_reinforced TEXT, last_accessed TEXT,
+  access_count INTEGER, reinforcement_history TEXT,
+  trust_level TEXT, confidence REAL, source_type TEXT, release TEXT,
+  content_hash TEXT NOT NULL, pii_findings INTEGER NOT NULL DEFAULT 0, indexed_at TEXT NOT NULL);
+CREATE INDEX doc_meta_scope_ns ON doc_meta (acl_scope, namespace);
+CREATE INDEX doc_meta_validity ON doc_meta (valid_from, valid_until);
+CREATE TABLE sections (doc_id TEXT NOT NULL, ord INTEGER NOT NULL, heading TEXT, text TEXT NOT NULL,
+  start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, PRIMARY KEY (doc_id, ord));
+CREATE TABLE passages (id INTEGER PRIMARY KEY, doc_id TEXT NOT NULL, ord INTEGER NOT NULL,
+  section INTEGER, heading TEXT, header TEXT NOT NULL, body TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, UNIQUE (doc_id, ord));
+CREATE VIRTUAL TABLE passage_fts USING fts5(header, body, content='passages', content_rowid='id',
+  tokenize = 'unicode61');
+CREATE TRIGGER passages_ai AFTER INSERT ON passages BEGIN
+  INSERT INTO passage_fts (rowid, header, body) VALUES (new.id, new.header, new.body); END;
+CREATE TRIGGER passages_ad AFTER DELETE ON passages BEGIN
+  INSERT INTO passage_fts (passage_fts, rowid, header, body)
+  VALUES ('delete', old.id, old.header, old.body); END;
+CREATE TRIGGER passages_au AFTER UPDATE ON passages BEGIN
+  INSERT INTO passage_fts (passage_fts, rowid, header, body)
+  VALUES ('delete', old.id, old.header, old.body);
+  INSERT INTO passage_fts (rowid, header, body) VALUES (new.id, new.header, new.body); END;
+CREATE TABLE edges (origin_doc TEXT NOT NULL, origin TEXT NOT NULL, ord INTEGER NOT NULL,
+  derived INTEGER NOT NULL DEFAULT 0, src_id TEXT NOT NULL, dst_id TEXT, dst_raw TEXT NOT NULL,
+  type TEXT NOT NULL, strength REAL NOT NULL, role TEXT,
+  valid_from TEXT, valid_until TEXT, metadata TEXT, indexed_at TEXT NOT NULL,
+  PRIMARY KEY (origin_doc, origin, ord, derived));
+CREATE INDEX edges_src_type ON edges (src_id, type);
+CREATE INDEX edges_dst_type ON edges (dst_id, type);
+CREATE INDEX edges_dangling ON edges (dst_raw) WHERE dst_id IS NULL;
+CREATE TABLE entities (urn TEXT PRIMARY KEY, entity_type TEXT NOT NULL, name TEXT NOT NULL,
+  source_doc TEXT);
+CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target));
+CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
+  tokenize = 'unicode61');
+CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
+CREATE TRIGGER aliases_ad AFTER DELETE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias); END;
+CREATE TRIGGER aliases_au AFTER UPDATE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias);
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
+CREATE TABLE entity_mentions (doc_id TEXT NOT NULL, entity_urn TEXT NOT NULL, role TEXT,
+  PRIMARY KEY (doc_id, entity_urn));
+CREATE TABLE entity_merges (merge_id TEXT PRIMARY KEY, kept TEXT NOT NULL, merged TEXT NOT NULL,
+  evidence TEXT NOT NULL, tier TEXT NOT NULL, status TEXT NOT NULL,
+  proposed_at TEXT NOT NULL, accepted_at TEXT, reversed_at TEXT);
+CREATE TABLE citations (doc_id TEXT NOT NULL, ord INTEGER NOT NULL, url TEXT NOT NULL,
+  title TEXT, role TEXT, citation_type TEXT, relevance REAL, PRIMARY KEY (doc_id, ord));
+PRAGMA user_version = 1;
+```
+
+Passages and aliases have an `INTEGER PRIMARY KEY`, so their row identifiers,
+which the full-text tables point at, survive `VACUUM`. The triggers keep the
+external-content full-text tables in step with every insert, delete, and
+update (Requirement 2.6). `entities.source_doc` and `aliases.source_doc` name
+the document an entity or alias came from, so a removed document's entity
+rows and aliases are deleted with it.
+
+Vectors are little-endian `f32` with no header, as `mif-store` stores them.
+Migrations follow `mif-store`'s pattern: one `MIGRATE_Vn_SQL` constant per
+version applied in an immediate transaction, with a read-only fallback that
+opens the file without migrating it and serves it with the queries this design
+defines for its stored version (Requirements 3.1, 3.2). Each later schema
+version will state the queries it adds and how a reader of an older version
+does without them. Refusing a file whose `user_version` is newer than the
+binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
+it. `index_meta` holds the keys `schema_version`, `embedder`,
+`embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
+(JSON), `source_commit`, `release_version`, `scope`, and `built_at`
+(Requirement 1.7).
+
+Dense search is a brute-force scan of passages in the principal's scopes,
+keeping each document's best passage by cosine.
+
+### Graph primitives (satisfies Requirement 7)
+
+The graph is loaded per query from `edges` for the principal's scopes, masked
+at the query instant. Primitive semantics port the plugin's
+`src/engine/traverse.ts`, with these normative rules:
+
+| Primitive | Defaults and caps | Normative order |
+| --- | --- | --- |
+| `expand_neighborhood` | depth 1 (max 2), nodes 25 (max 60), edges 240, direction either | Start, then breadth-first discovery; each node's edges by type, outgoing before incoming, then far-end source path, all in UTF-16 code-unit order; edges between frontier nodes at the last hop added after the walk |
+| `find_path` | max hops 4 (1 to 6), limit 3 (max 5) | Shortest paths only; next nodes by lowercased title, then source path |
+| `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
+| `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
+| `list_changes` | limit 50 (max 200) | Port of `changesBetween`: time, kind, from, to |
+
+A hidden node (expired or not yet valid at the instant, unless
+`include_expired`) is never expanded through; the start node is never hidden.
+Unresolved edges are counted in `omitted.unresolved`. Responses are not
+shrunk by a character limit inside the engine; the MCP layer pages instead.
+
+**Parity** (Requirement 7.5) compares node sets, edge sets, path sets, and the
+normative orders above with the plugin's test expectations from
+`tests/traverse.test.ts` and `tests/mcp-graph.test.ts`, and with the plugin's
+answers over the pinned `design-patterns-for-ai` commit. The plugin is pinned
+by commit in `eval/plugin.lock` (starting at `50a12c8`). Orders compare UTF-16
+code units, as the plugin's `<` does (D18). Rust's `to_lowercase` and
+JavaScript's `toLowerCase` differ for a few characters; titles with such
+characters are listed in `docs/reference/plugin-parity.md` with every other
+intended difference, and the parity corpus check reports any it meets.
+
+### Personalized PageRank (satisfies Requirements 8.1 to 8.3)
+
+- **Nodes:** documents, passages, and entities in the principal's scopes.
+- **Edges:** every valid typed edge with weight `strength × type weight`,
+  multiplied by the trust factor of the source document only where the trust
+  switch is adopted for the question type; document to its passages and back
+  at weight 1.0; document to entity at the `entity-reference` weight. Each
+  node's outgoing weights are normalized to sum to 1.
+- **Subgraph:** nodes within 3 hops of any seed, at most 20,000 nodes in
+  breadth-first order.
+- **Personalization:** the best passages of the hybrid top 50 documents,
+  weighted by their documents' fused scores, plus linked entities at 1.0 for
+  tier 1 and 0.5 for tier 2; normalized to sum to 1.
+- **Iteration:** power iteration, damping `d` (the probability of following an
+  edge) chosen in phase 3 from {0.5, 0.85} by all-evidence recall@10 on the
+  tuning split (ties go to 0.5), at most 100 iterations, stopping at L1 change
+  below 1e-6.
+- **Output:** documents ranked by their own mass plus their best passage's
+  mass, top 50, fused with the lexical and dense lists by RRF at constant 60.
+
+### Pipeline and routing (satisfies Requirements 4 to 10)
+
+```mermaid
+flowchart TB
+  q["Query, principal, as_of"] --> u["Understand: aliases, entity linking, date parsing, filters"]
+  u --> f["Pre-filters inside SQL: scope, namespace, types, validity"]
+  f --> h["Hybrid: BM25 and dense, RRF 60, top 50"]
+  h --> r{"Route"}
+  r -->|"factual, aggregate"| rr["Rerank top rerank_candidates, freshness and trust factors when adopted"]
+  r -->|"relational, multi-hop, temporal"| g["PPR over the masked typed graph"]
+  g --> fu["RRF of lexical, dense, PPR"]
+  fu --> rr
+  rr --> a["Assemble: whole sections, relationship lines, supersession folding, conflicts surfaced, untrusted envelope"]
+  a --> out["Results with citations and support status"]
+```
+
+Routing is a deterministic classifier, evaluated in this order:
+
+1. **Temporal**: `as_of` given, a parsed date expression, or one of the words
+   when, before, after, as of, current, previous, replaced, superseded,
+   latest, or still.
+2. **Aggregate**: how many, list all, every, which … most, or all of. In the
+   concept, aggregate questions take the hybrid path; the community route is
+   in the scale design.
+3. **Relational or multi-hop**: two or more linked entities at tier 2 or
+   better, or one linked entity plus a relation term (any relationship-type
+   token, its words, or depends, related, connected, between, path, causes,
+   leads to).
+4. **Factual**: anything else.
+
+Phase 3 writes `routing.toml`, which records for each question type whether
+its graph arm passed the adoption gate. A type that failed routes to the
+hybrid path (Requirement 8.5).
+
+**Context assembly**: each result carries its whole best section (through the
+`sections` table), up to six relationship lines, its authored citations with
+roles, its freshness and standing, and its `conflicts-with` neighbors as
+titles. Superseded hits fold under the current version as the plugin's
+`foldHits` does, with at most three superseded notes. The assembled context
+is cut at 2,000 tokens.
+
+**Untrusted envelope** (Requirement 10.5). Every document-derived string is
+placed under an `untrusted` object in the response, and its text is wrapped as
+`<retrieved-content doc="…">…</retrieved-content>`. Before wrapping, every
+case-insensitive occurrence of `<retrieved-content` or `</retrieved-content`
+inside the text has its `<` replaced by `&lt;`, and the `doc` attribute value
+is the document identifier, which can hold no quote or angle bracket. A fixture
+canary contains a closing tag to test this.
+
+**Claim check** (Requirements 10.3, 10.4) ports the figure and date extraction
+and the "stated" rules of the plugin's `src/engine/claims.ts`, applied to the
+draft answer the agent submits with `check_claims`, against the evidence of
+the identifiers it cites. The plugin's own `check_claims` checks a vault
+concept's claims against what that concept cites; this tool reuses its rules
+on a draft answer instead. The response holds `checks: "figures-and-dates"`;
+`supported`; a `sentences` list giving, for each sentence, `checked` (false
+when it has no figure or date), the cited identifiers whose text states its
+figures and dates, and whether it is supported; and the cited identifiers that
+do not resolve to a document the principal can read. The server keeps no
+session state, so the check needs only the answer and its cited identifiers.
+
+**Abstention**: for a question routed to the graph stage whose linked entities
+have no connecting path within `max_hops`, or whose top reranked score is
+below `abstain_threshold`, the response is `supported: false` with reason
+`insufficient-evidence`. Phase 3 sets `abstain_threshold` on the tuning split
+to maximize abstention accuracy with at most 2% false abstentions on
+answerable questions.
+
+### MCP server (satisfies Requirement 12)
+
+| Tool | Main inputs | Notes |
+| --- | --- | --- |
+| `mif_retrieval_search` | `query` or `similar_to`, `min_cosine`, filters (`namespace`, `entity_type`, `concept_type`), `mode` (hybrid, semantic, graph, auto), `include_expired`, `limit`, `offset`, `as_of` | `auto` uses the router |
+| `mif_retrieval_get_concept` | `concept`, `section`, `include`, `max_chars`, `as_of` | |
+| `mif_retrieval_list_relationships` | the plugin's inputs: `concept`, `combine`, `depth`, `direction`, `types`, `path`, `path_to`, `neighbor_counts`, `counts_only`, `include_expired`, `limit`, `offset`, `as_of` | |
+| `mif_retrieval_expand_neighborhood` | `id`, `depth`, `types`, `direction`, `include_expired`, `include_text`, `limit`, `as_of` | Inputs as the plugin's |
+| `mif_retrieval_find_path` | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `limit`, `as_of` | Inputs as the plugin's |
+| `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
+| `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
+| `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
+
+The plugin's `detail` and `response_format` inputs are left out: every
+response is structured content with a fixed shape. The server uses rmcp 3.13
+(the version `mif-rs` resolves) over standard input and output, with a fixed
+`tools/list` order and strict argument schemas. It negotiates the protocol
+revision a client asks for among 2025-06-18, 2025-11-25, and 2026-07-28
+(rmcp's `LATEST`), so clients that still send `initialize` work; the server
+keeps no state between calls under any of them (Requirement 12.5).
+
+### mif-release integration (satisfies Requirement 17)
+
+The loader crate `mif-release-loader-retrieval-index` (loader name
+`retrieval-index`, D23) is written in a `mif-release` worktree on a branch,
+following its guide `docs/how-to/write-a-loader.md`: generic over a transport
+(`RetrievalIndex<T = LocalFile>`), registered in
+`crates/mif-release-cli/src/load.rs`, documented in
+`docs/reference/loaders/retrieval-index.md`, and held to the conformance kit
+(D28). Until the `mif-retrieval` crates are on crates.io, it depends on
+`mif-retrieval-ingest` and `mif-retrieval-store` by path on the local
+checkout, so it runs locally and is not merged (Requirement 17.4). Both
+repositories use the same `mif-rs` version (0.15.0); the branch runs
+`mif-release`'s own `just check`, including `cargo deny`.
+
+- **`describe`** names the parts read (the `graph` output and `index.json`)
+  and the configuration: `index` (path of the index file), `scopes` (path of
+  `scopes.toml`), and `models` (path of `models.toml`).
+- **`plan`** reads `graph/records.jsonld` for each record's projection and
+  `index.json` for each record's `status`. Matching on the permanent key, it
+  plans `create` (key absent from the index), `retire` (status `retired` and
+  the index row still valid), `unchanged` (same content hash as the indexed
+  row), and `update` (anything else). The release version is a file-level
+  value, so it never makes a record differ; a new release re-embeds only the
+  records whose content changed.
+- **`apply`** carries out the plan through `mif-retrieval-ingest`. A retired
+  record gets `valid_until` set to the manifest's `release.date`; nothing is
+  deleted. `index_meta.release_version` and each touched row's
+  `doc_meta.release` record the release version.
+- **`drift`** lists every key whose index row differs from the release: rows
+  missing, rows the release does not hold, content hashes that differ, and
+  retired records still valid. Straight after `apply` it reports nothing, as
+  the contract's idempotency rule requires.
+
+Building a release needs a profile. The fixture vault gets
+`fixtures/release/profile.yaml`, mapping each fixture entity type to a
+contract and its status attribute (`proposed`, `active` to `accepted`,
+`superseded` and `retired` to `retired`), modelled on `mif-release`'s fixture
+profile.
+
+### Evaluation harness (satisfies Requirements 13 to 15)
+
+**Gold set.** `mif-retrieval eval generate --corpus <dir> --commit <sha>`
+enumerates typed paths of length 1 to 3 over the allow-list in
+`eval/allow-list.toml` and fills six templates. It drops bridge, comparison,
+and aggregation questions that BM25 top-1 answers, and multi-hop templates
+that collapse to one hop, and writes `eval/gold/<corpus>-<commit>.jsonl` with
+each item's hop documents, path, gold entity links, answer, abstain flag,
+`as_of`, and principal.
+
+| Template | Path | Question type | Primary metric |
+| --- | --- | --- | --- |
+| Single fact | One edge, or one entity's definition | Single-hop | recall@10 |
+| Bridge | 2 or 3 edges through intermediate documents | Multi-hop | all-evidence recall@10 |
+| Comparison | Two documents sharing an edge type to a common target | Multi-hop | all-evidence recall@10 |
+| Aggregation | Every document with a given edge to one target | Aggregate | recall@50 |
+| Temporal | A path read at an `as_of` from validity fields | Temporal | all-evidence recall@10 at the instant |
+| Negative | A path that does not exist | Abstain | abstention accuracy |
+
+**Split.** Each item's split key is its path's sequence of edge types (for
+example `implements>part-of`); items with the same key share a split. Keys are
+ordered by their SHA-256 and assigned to the held-out split until it holds
+30% of the items, separately within each template, so mixed-type paths never
+straddle the split (Requirement 13.6).
+
+**Owner review.** The owner reviews a sample of at least 150 items from the
+`design-patterns-for-ai` set, stratified by template; `eval review` records
+`accept`, `reject`, or `fix` for each item and for each gold entity link. The
+set is accepted when at least 90% of the sampled items are accepted. Rejected
+items are removed; a template with more than 20% of its sampled items rejected
+is corrected and regenerated, and its sample reviewed again, before the set is
+accepted.
+
+**Arms.**
+
+1. BM25: SQLite FTS5 over passage header and body.
+2. Dense.
+3. Hybrid: arms 1 and 2 fused by RRF at constant 60.
+4. Arm 3 plus the reranker (the baseline).
+5. Arm 4 plus one-hop typed expansion: the top 10 of arm 3 are expanded one hop
+   over valid typed edges, the neighbors ranked by edge weight times the
+   seed's fused score, fused with arm 3 by RRF, then reranked.
+6. Arm 4 plus PPR, as the pipeline runs it.
+7. Graph only: PPR seeded by linked entities alone, with no passage seeds; an
+   item with no linked entity returns nothing.
+
+Toggles: decay on and off, trust on and off, supersession folding on and off,
+typed versus uniform weights, damping 0.5 versus 0.85.
+
+Phase 0 has no index of its own yet, so it builds the baseline from what
+exists: arm 1 is an FTS5 table the eval crate builds over `mif_embed`
+passages; arms 2 and 3 are `mif-store`'s `Semantic` and `Hybrid` modes through
+its public API (it has no BM25-only mode). The BM25 top-1 filter uses the eval
+crate's FTS5 table. The phase 0 crate `mif-retrieval-core` already holds a
+minimal edge reader and the `resolveTarget` port, so the generator can walk
+typed paths.
+
+Every arm returns at most 2,000 tokens of context, counted with the fixed
+`all-MiniLM-L6-v2` tokenizer whatever the embedder, so budgets compare
+equally.
+
+**Metrics.** Deterministic only by default (D16):
+
+- recall@k and all-evidence recall@k at k = 10 and 50 (all-evidence: every
+  gold hop document is in the top k), nDCG@10, and mean reciprocal rank.
+- Path correctness, for arms 5 to 7 only: the share of 2-hop items whose gold
+  path's edges all appear among the edges the arm returned.
+- Entity-linking accuracy against each item's accepted gold entity links.
+- Evidence recall and precision: the documents in the assembled context (at
+  most 2,000 tokens) against the gold hop documents (D26).
+- Abstention accuracy on negative items, leakage@k per principal, and
+  injection canaries.
+- Pivot depth (the most hops from a permitted seed at which a forbidden
+  document was reached, 0 when none) and amplification factor (documents
+  returned per document seeded), from the retrieval pivot attack work.
+- Latency: warm is the median of five runs after one discarded run with the
+  models loaded; cold is the first query after process start, models
+  included.
+- Build cost: index build time and size per 1,000 documents.
+
+**Statistics.** Paired bootstrap with 10,000 resamples gives 95% intervals of
+each arm's difference from its comparison arm. Adoption tests are one-sided
+(the graph arm is better) McNemar tests on per-question wins, and every test in
+one phase gate is corrected together with the Holm-Bonferroni method at a
+family-wise alpha of 0.05. The regression gate fails when the 95% interval of
+the difference from the stored baseline lies wholly below zero.
+
+**Sanity runs** (Requirement 13.7): a pinned 200-question sample of
+MultiHop-RAG and a pinned 100-question slice of FRAMES run whenever the
+pipeline or harness changes, to show the pipeline runs end to end on outside
+data; their scores are reported and never used to adopt a stage.
+
+**Gates** (D14, D15, D26):
+
+| Gate | Threshold | Runs | Active from |
+| --- | --- | --- | --- |
+| Forbidden documents returned | 0 | Every `just check` | Phase 1 |
+| Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every `just check` | Phase 1 |
+| Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
+| Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
+| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
+| Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
+| Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
+| Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
+| p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Every full run and phase gates | Phase 1 |
+| Index build | At most 10 minutes per 10,000 documents | Phase gates | Phase 1 |
+| Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every `just check` | Phase 1 |
+
+A stored baseline changes only by a recorded owner decision (Requirement
+14.4), committed with the new `eval/baselines/*.json`.
+
+**Reranker choice** (D10). Phase 1 measures `Qwen3Reranker` and
+`MiniLmCrossEncoder` at 50, 20, and 10 candidates on the
+`design-patterns-for-ai` corpus and adopts the pair (reranker, candidates)
+with the best single-hop recall@10 among those within the 800 ms warm budget.
+If none meets the budget, the latency gate fails, the phase does not exit, and
+the owner is told with the measurements.
+
+**Where it runs** (D32). Everything runs on the owner's machine. `just check`
+runs the fast suite on the committed fixture corpus with cached vectors (D24)
+before every merge into the local `main`; the repository's `.githooks`
+(enabled by `just hooks`) run it from Git's `pre-merge-commit` hook.
+`just eval-full` and the phase gates read the `design-patterns-for-ai` checkout
+from `MIF_RETRIEVAL_GOLD_CORPUS` and the plugin checkout from
+`MIF_RETRIEVAL_PLUGIN_REPO`. Both are existing local clones, so no token or
+GitHub App is involved. Each run fails, naming both commits, if a clone is not
+at the commit pinned in `eval/gold.lock` or `eval/plugin.lock`; the fast suite
+needs neither clone. Latency gates run on the owner's arm64 Mac with
+models on the CPU, as the median of five runs, and the report records the
+machine. CI, the `ci` App, and scheduled runs are scale task S0.2.
+
+**Future addition (approved deferral, D16):** a `Judge` trait and a `Reader`
+trait exist in `mif-retrieval-eval` with no implementation, so faithfulness and
+generated-answer metrics can be added later without changing the harness.
+
+### Concept acceptance (satisfies Requirement 21)
+
+`just acceptance` runs the whole use case on one machine, with no network
+access other than fetching pinned models and the pinned corpus:
+
+1. Build a release of the fixture vault with `mif-release` from the local
+   branch, using `fixtures/release/profile.yaml`, and `mif-release verify` it.
+2. Load it with `mif-release load retrieval-index` into a fresh index.
+3. Start `mif-retrieval serve --stdio` and drive it with an MCP client (the
+   `rmcp` client in `mif-retrieval-eval`), asking every held-out fixture gold
+   question through `mif_retrieval_search`, the graph tools, and
+   `mif_retrieval_check_claims`.
+4. Index the pinned `design-patterns-for-ai` commit directly and answer its
+   held-out gold set the same way.
+5. Write `eval/reports/acceptance-<date>.json` and a Markdown summary for the
+   owner, with every gate active at phase 4 and the result of each.
+
+The tutorial `docs/tutorials/run-the-concept.md` walks a reader through the
+same steps by hand.
+
+## Data models
+
+| Model | Fields | Stored in |
+| --- | --- | --- |
+| `DocMeta` | As the `doc_meta` table | `doc_meta` |
+| `Edge` | As above | `edges` |
+| `Entity` | `urn`, `entity_type`, `name`, `source_doc`, aliases | `entities`, `aliases` |
+| `MergeProposal` | `merge_id`, `kept`, `merged`, `evidence`, `tier`, `status` (proposed, accepted, reversed), `proposed_at`, `accepted_at`, `reversed_at` | `entity_merges` |
+| `IndexMeta` | The `index_meta` keys | `index_meta` |
+| `GoldItem` | `id`, `template`, `question_type`, `question`, `answer`, `hops` (documents per hop), `path` (edges), `split_key`, `entities` (gold entity links), `abstain`, `as_of`, `principal`, `split`, `review` | `eval/gold/*.jsonl` |
+| `RunReport` | Arm, metrics by question type with intervals, gates passed and failed, index and model versions, corpus commit, plugin commit | `eval/reports/*.json` |
+
+## Error handling
+
+Every error is an RFC 9457 problem document built with `mif-problem`.
+
+| Failure | Handling | Requirement |
+| --- | --- | --- |
+| Invalid document | Skipped; earlier rows kept; problem in the build report | 1.8 |
+| Unmatched scope with no default | Document skipped; listed in the build report | 1.10 |
+| Unresolved edge target | Stored dangling; listed in the build report | 1.5 |
+| Partial incremental update | Transaction rolled back for that document | 2.5 |
+| Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
+| Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
+| Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
+| Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
+| Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
+| Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
+| Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
+
+## Testing strategy
+
+- **Unit tests** in each crate for extraction, target resolution, header
+  building, sanitizing, personal-data detection, scope assignment, date
+  expressions, validity and freshness (numerically against the plugin's
+  `tests/golden/decay.json`, which already uses the half-life formula), RRF,
+  PPR on hand-computed graphs, routing, envelope escaping, and claim checks.
+- **Parity tests** transcribe the plugin's expectations from
+  `tests/traverse.test.ts`, `tests/mcp-graph.test.ts`,
+  `tests/validity.test.ts`, and `tests/claims.test.ts` into Rust tests over
+  the same fixture notes. The parity step builds the plugin at the
+  commit in `eval/plugin.lock` and runs its Node harness
+  `evals/mcp-client/memory-vault.ts`, which serves the plugin's tools without
+  Obsidian through its test stub, over the pinned corpus, and compares its
+  `mif_vault_*` answers with `mif_retrieval_*` answers. This step is part of
+  `just eval-full`.
+- **Model reference tests** check cosine at least 0.999 (scores within 1e-3)
+  against committed reference outputs, and check the Qwen3 clone-per-call and
+  cache-clearing paths give the same output on repeated calls.
+- **Store tests** cover each migration, read-only open, the newer-version
+  refusal, incremental replacement by `origin_doc`, full-text consistency
+  after insert, update, delete, and `VACUUM`, and concurrent readers during a
+  write.
+- **Access-control tests** build a fixture corpus with three scopes and a
+  principal configuration per combination; every tool and every arm runs as
+  every principal, and leakage@k must be zero, including through graph pivots
+  from a permitted seed.
+- **Injection and hidden-text tests** plant canaries in visible text, HTML
+  comments, Obsidian comments, zero-width runs, tag characters, and a closing
+  `retrieved-content` tag.
+- **Loader tests** use the `mif-release` conformance kit and its fixture vault,
+  including `drift` straight after `apply`.
+- **Acceptance** runs as described above through `just acceptance`, from a
+  fresh local clone of the repository, and by hand from the tutorial.
+- **Evaluation** runs as described above.
+
+## Upstream changes
+
+| # | Repository | Change | Needed by |
+| --- | --- | --- | --- |
+| U2 | `MIF` | Five additive ADRs (ADR-023 onward): relationship `inverse` and `weight`; normative `discovery.strategies`; conformance levels for ontology, entity, core provenance, document references, tags, and aliases; one decay formula (`2^(-t/halfLife)`) with the `strength` alias retired; optional relationship validity in `metadata` | Requirement 19 |
+| U3 | `mif-release` | Add each record's source path to `graph/records.jsonld` as an additive field (output version 0.1.0 to 0.2.0); the graph output carries none today, and the loader needs it to resolve path targets | Task 4.1 |
+| U4 | `mif-release` | The `mif-release-loader-retrieval-index` crate, on a branch until the `mif-retrieval` crates are published (D28) | Task 4.2 |
+
+There is no U1: `mif_embed::passages::passages` already takes a
+token-counting function, so no `mif-rs` change is needed. Until U2 is released
+in the specification and in `mif-rs`, inverse, weight, and relationship
+validity come only from bundle configuration, relationship `metadata`, and the
+defaults above (Requirement 19.2).
+
+All three stay local until the concept acceptance is recorded (D32): U2 as
+draft issue texts under `docs/proposals/` and ADRs on a branch in a `MIF`
+worktree, U3 and U4 on branches in `mif-release` worktrees. Opening their
+issues and pull requests is scale task S0.2.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| The local reranker is too slow on a laptop CPU | D10's two rerankers and three candidate counts; the gate tells the owner with measurements if none fits |
+| ModernBERT or Qwen3 output in candle differs from the reference | Reference tests at cosine 0.999; tensor-name check at load; MiniLM stays available |
+| Qwen3 without batching is slow to index | Index build gate; gte-modernbert-base, which batches, is the default |
+| The gold set favors graph-shaped questions | Single-hop and negative templates; the held-out split; owner review of at least 150 items with an acceptance rule; MultiHop-RAG and FRAMES sanity runs |
+| Plugin parity drifts | Parity is limited to the normative rules; the plugin is pinned by commit; differences are recorded in `docs/reference/plugin-parity.md` |
+| Graph expansion opens a pivot path to forbidden documents | Masking at every hop, pivot depth and amplification metrics, access-control tests for every tool and arm |
+| The loader cannot merge into `mif-release` while crates are unpublished | D28 keeps it on a branch; publishing and merging are in the scale spec set |
+
+## Relationships
+
+- derived-from [Requirements](/docs/specs/graph-rag/requirements.md)
+- realized-by [Tasks](/docs/specs/graph-rag/tasks.md)
+- relates-to [Scale design](/docs/specs/graph-rag-scale/design.md)
