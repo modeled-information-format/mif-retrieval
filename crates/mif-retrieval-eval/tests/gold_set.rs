@@ -15,20 +15,31 @@ mod gold_set {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    fn fixture() -> Corpus {
-        Corpus::from_dir(&root().join("fixtures/corpus")).unwrap()
+    /// The corpora kept in this repository, by name and folder.
+    const CORPORA: [(&str, &str); 2] = [
+        ("fixture", "fixtures/corpus"),
+        ("proving", "fixtures/proving/corpus"),
+    ];
+
+    /// Each corpus kept here, with its committed gold set.
+    fn kept() -> impl Iterator<Item = (&'static str, Corpus, Vec<GoldItem>)> {
+        CORPORA.into_iter().map(|(name, folder)| {
+            let corpus = Corpus::from_dir(&root().join(folder)).unwrap();
+            (name, corpus, gold(&format!("{name}.jsonl")))
+        })
     }
 
     fn gold(file: &str) -> Vec<GoldItem> {
         read_gold(&root().join("eval/gold").join(file)).unwrap()
     }
 
-    fn now() -> Instant {
+    fn now(name: &str) -> Instant {
         let lock = GoldLock::load(&root().join("eval/gold.lock")).unwrap();
-        lock.corpus("fixture").unwrap().now
+        lock.corpus(name).unwrap().now
     }
 
-    /// Every committed gold file: the fixture's, and the pinned vault's.
+    /// Every committed gold file: those of the corpora kept here, and the
+    /// pinned vault's.
     fn all() -> Vec<(String, Vec<GoldItem>)> {
         let lock = GoldLock::load(&root().join("eval/gold.lock")).unwrap();
         let commit = lock
@@ -39,12 +50,16 @@ mod gold_set {
         let vault = format!("design-patterns-for-ai-{}.jsonl", &commit.unwrap()[..12]);
         vec![
             ("fixture".to_string(), gold("fixture.jsonl")),
+            ("proving".to_string(), gold("proving.jsonl")),
             ("vault".to_string(), gold(&vault)),
         ]
     }
 
-    /// The targets of `src`'s `kind` edges whose window, with both ends',
-    /// holds `at`, read straight from the corpus.
+    /// Edge types that read the same from either end.
+    const SYMMETRIC: [&str; 2] = ["conflicts-with", "seedlib:pollinates-with"];
+
+    /// The documents `src` has a `kind` edge to, read straight from the
+    /// corpus, where the edge and both its ends are valid at `at`.
     fn targets(corpus: &Corpus, src: &DocId, kind: &str, at: Instant) -> BTreeSet<DocId> {
         let valid =
             |id: &DocId| Window::of_document(&corpus.get(id).unwrap().projection).contains(at);
@@ -55,26 +70,32 @@ mod gold_set {
             };
             e.edge_type == kind && own.contains(at)
         };
-        let doc = corpus.get(src).unwrap();
-        doc.edges
-            .iter()
+        corpus
+            .edges()
             .filter(holds)
-            .filter_map(|e| e.dst.clone())
+            .filter_map(|e| {
+                let dst = e.dst.as_ref()?;
+                let back = dst == src && SYMMETRIC.contains(&kind);
+                let forward = (e.src == *src).then_some(dst);
+                forward.or_else(|| back.then_some(&e.src)).cloned()
+            })
             .filter(|dst| valid(src) && valid(dst))
             .collect()
     }
 
     #[test]
-    fn the_committed_fixture_set_is_current() {
+    fn the_committed_sets_are_current() {
         let rules = AllowList::load(&root().join("eval/allow-list.toml")).unwrap();
-        let rules = rules.rules("fixture").unwrap();
-        let made = generate("fixture", &fixture(), rules, now()).unwrap();
-        let committed = std::fs::read_to_string(root().join("eval/gold/fixture.jsonl")).unwrap();
-        assert!(
-            to_jsonl(&made.items).unwrap() == committed,
-            "eval/gold/fixture.jsonl is out of date: run \
-             `mif-retrieval eval generate --corpus fixtures/corpus --name fixture`"
-        );
+        for (name, folder) in CORPORA {
+            let corpus = Corpus::from_dir(&root().join(folder)).unwrap();
+            let made = generate(name, &corpus, rules.rules(name).unwrap(), now(name)).unwrap();
+            let file = root().join(format!("eval/gold/{name}.jsonl"));
+            assert!(
+                to_jsonl(&made.items).unwrap() == std::fs::read_to_string(file).unwrap(),
+                "eval/gold/{name}.jsonl is out of date: run \
+                 `mif-retrieval eval generate --corpus {folder} --name {name}`"
+            );
+        }
     }
 
     #[test]
@@ -121,22 +142,44 @@ mod gold_set {
     }
 
     #[test]
-    fn the_fixture_set_has_every_template() {
-        let items = gold("fixture.jsonl");
-        for template in Template::ALL {
-            let count = items.iter().filter(|i| i.template == template).count();
-            assert!(count >= 10, "{}: {count}", template.as_str());
+    fn each_set_has_enough_of_every_template() {
+        for (name, all, held) in [("fixture", 10, 1), ("proving", 60, 20)] {
+            let items = gold(&format!("{name}.jsonl"));
+            for template in Template::ALL {
+                let of: Vec<_> = items.iter().filter(|i| i.template == template).collect();
+                let out = of.iter().filter(|i| i.split == Split::HeldOut).count();
+                let what = format!("{name} {}: {}, {out} held out", template.as_str(), of.len());
+                assert!(of.len() >= all && out >= held, "{what}");
+            }
         }
+    }
+
+    /// The proving vault exists to measure temporal retrieval.
+    #[test]
+    fn the_proving_set_can_measure_temporal_questions() {
+        let items = gold("proving.jsonl");
+        let temporal: Vec<_> = items
+            .iter()
+            .filter(|i| i.template == Template::Temporal)
+            .collect();
+        let held = temporal.iter().filter(|i| i.split == Split::HeldOut);
+        assert!(held.count() >= 80);
+        let keys: BTreeSet<_> = temporal.iter().map(|i| &i.split_key).collect();
+        assert!(keys.len() >= 10, "{keys:?}");
     }
 
     #[test]
     fn bridges_follow_real_edges_and_have_one_answer() {
-        let (corpus, now) = (fixture(), now());
-        let items = gold("fixture.jsonl");
+        for (name, corpus, items) in kept() {
+            check_bridges(&corpus, &items, now(name));
+        }
+    }
+
+    fn check_bridges(corpus: &Corpus, items: &[GoldItem], now: Instant) {
         for item in items.iter().filter(|i| i.template == Template::Bridge) {
             assert_eq!(item.hops.len(), item.path.len() + 1, "{}", item.question);
             for edge in &item.path {
-                let found = targets(&corpus, &edge.src, &edge.edge_type, now);
+                let found = targets(corpus, &edge.src, &edge.edge_type, now);
                 assert!(found.contains(&edge.dst), "{}", item.question);
             }
             let last = &item.hops[item.hops.len() - 1];
@@ -147,8 +190,12 @@ mod gold_set {
 
     #[test]
     fn temporal_answers_hold_at_the_instant_and_not_now() {
-        let (corpus, now) = (fixture(), now());
-        let items = gold("fixture.jsonl");
+        for (name, corpus, items) in kept() {
+            check_temporal(&corpus, &items, now(name));
+        }
+    }
+
+    fn check_temporal(corpus: &Corpus, items: &[GoldItem], now: Instant) {
         let mut versions = 0;
         for item in items.iter().filter(|i| i.template == Template::Temporal) {
             let at = item.as_of.unwrap();
@@ -169,7 +216,7 @@ mod gold_set {
             let held = |at| -> BTreeSet<_> {
                 item.path
                     .iter()
-                    .flat_map(|e| targets(&corpus, &e.src, &e.edge_type, at))
+                    .flat_map(|e| targets(corpus, &e.src, &e.edge_type, at))
                     .collect()
             };
             assert!(
@@ -183,49 +230,49 @@ mod gold_set {
 
     #[test]
     fn negatives_have_no_edge_to_find() {
-        let corpus = fixture();
-        let items = gold("fixture.jsonl");
+        for (name, corpus, items) in kept() {
+            check_negatives(&corpus, &items, now(name));
+        }
+    }
+
+    /// Nothing answers a negative at `now`; a path that once held may.
+    fn check_negatives(corpus: &Corpus, items: &[GoldItem], now: Instant) {
         for item in items.iter().filter(|i| i.template == Template::Negative) {
             let types: Vec<&str> = item.split_key.split('>').collect();
-            let start = corpus.get(&item.entities[0].target).unwrap();
-            let firsts: Vec<_> = start
-                .edges
-                .iter()
-                .filter(|e| e.edge_type == types[0])
-                .collect();
-            if types.len() == 1 {
-                assert!(firsts.is_empty(), "{}", item.question);
+            let start = &item.entities[0].target;
+            let firsts = targets(corpus, start, types[0], now);
+            let Some(second) = types.get(1) else {
+                let edges = &corpus.get(start).unwrap().edges;
+                let any = edges.iter().any(|e| e.edge_type == types[0]);
+                assert!(!any, "{}", item.question);
                 continue;
-            }
+            };
             let end = &item.entities[1].target;
             let reached = firsts
                 .iter()
-                .filter_map(|e| corpus.get(e.dst.as_ref()?))
-                .flat_map(|middle| &middle.edges)
-                .any(|e| e.edge_type == types[1] && e.dst.as_ref() == Some(end));
-            assert!(!reached, "{}", item.question);
+                .any(|middle| targets(corpus, middle, second, now).contains(end));
+            assert!(!firsts.is_empty() && !reached, "{}", item.question);
         }
     }
 
     #[test]
     fn each_principal_can_read_its_evidence() {
-        let corpus = fixture();
         let rules = AllowList::load(&root().join("eval/allow-list.toml")).unwrap();
-        let rules = rules.rules("fixture").unwrap();
         let board: Scope = "local/board".parse().unwrap();
-        let mut with_board = 0;
-        for item in gold("fixture.jsonl") {
-            let docs = item
-                .hops
-                .iter()
-                .flatten()
-                .chain(item.entities.iter().map(|e| &e.target));
-            for id in docs {
+        for (name, corpus, items) in kept() {
+            let rules = rules.rules(name).unwrap();
+            let reads = |item: &GoldItem, id: &DocId| {
                 let scope = rules.scope(&corpus.get(id).unwrap().path);
-                assert!(item.principal.holds(scope), "{}", item.question);
+                item.principal.holds(scope)
+            };
+            for item in &items {
+                let mut evidence = item.hops.iter().flatten();
+                assert!(evidence.all(|id| reads(item, id)), "{}", item.question);
+                let named = item.entities.iter().all(|e| reads(item, &e.target));
+                assert!(named, "{}", item.question);
             }
-            with_board += usize::from(item.principal.holds(&board));
+            let with_board = items.iter().filter(|i| i.principal.holds(&board)).count();
+            assert!(with_board > 0 && with_board < items.len(), "{name}");
         }
-        assert!(with_board > 0 && with_board < gold("fixture.jsonl").len());
     }
 }

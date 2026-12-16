@@ -10,13 +10,14 @@
 
 ```sh
 mif-retrieval eval generate --corpus fixtures/corpus --name fixture
+mif-retrieval eval generate --corpus fixtures/proving/corpus --name proving
 mif-retrieval eval generate --corpus ../design-patterns-for-ai
 ```
 
-The second reads the commit in `gold.lock` from the checkout (or from
+The last reads the commit in `gold.lock` from the checkout (or from
 `MIF_RETRIEVAL_GOLD_CORPUS`), so uncommitted changes there have no effect. The
-same inputs give the same bytes. A test fails when `gold/fixture.jsonl` does
-not match the fixture corpus.
+same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
+`gold/proving.jsonl` does not match its corpus.
 
 ## How items are made
 
@@ -45,7 +46,13 @@ not match the fixture corpus.
 
 - **No temporal items for `design-patterns-for-ai`.** In the pinned commit no
   document has a `validUntil`, and every edge that changes over time is a
-  `relates-to`. Temporal retrieval is measured on the fixture only.
+  `relates-to`. Temporal retrieval is measured on the proving vault instead:
+  300 questions, 92 of them held out (design decision D33).
+- **The proving vault is invented and regular.** Its documents of one type read
+  alike, so its scores are for comparing arms, not for predicting how well
+  retrieval does on real notes.
+- **Temporal questions ask about the day a change took effect**, the hardest
+  day to get right. None asks about a day in the middle of a period.
 - **Split.** Requirement 13.6 puts every item with one edge-type sequence in
   one split. The design assigns splits within each template, which would let
   the same sequence land on both sides in two templates. Here a sequence keeps

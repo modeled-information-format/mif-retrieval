@@ -1,5 +1,9 @@
 # Fixtures
 
+There are two corpora: `corpus/`, below, is small and written by hand for
+tests and the fast suite; [`proving/`](proving/README.md) is larger and built
+by a script to measure retrieval over facts that change.
+
 Everything here is invented. The Quillmere Seed Library, its people, crops,
 rules, and every contact detail do not exist.
 

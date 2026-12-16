@@ -16,7 +16,7 @@ edges.
 ## Status
 
 In development: phase 0 of the working concept. The workspace, the core types,
-the edge reader, the fixture corpus, and the gold-set generator exist; there is
+the edge reader, two invented test corpora, and the gold-set generator exist; there is
 no index or query command yet. The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
