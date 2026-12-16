@@ -13,13 +13,17 @@ Documentation for `mif-retrieval`, organized by
 
 ## Development plan
 
-The Kiro spec set for the graph retrieval implementation.
+Two Kiro spec sets. The working concept runs the whole use case on one
+machine; the scale set starts only after the concept's acceptance passes.
 
 | Document | Summary |
 | --- | --- |
-| [Requirements](specs/graph-rag/requirements.md) | What the system must do, as numbered EARS acceptance criteria |
-| [Design](specs/graph-rag/design.md) | How it is built, with the owner's decision log |
-| [Tasks](specs/graph-rag/tasks.md) | The ordered, gated implementation plan |
+| [Concept requirements](specs/graph-rag/requirements.md) | What the concept must do, as numbered EARS acceptance criteria |
+| [Concept design](specs/graph-rag/design.md) | How it is built, with the owner's decision log |
+| [Concept tasks](specs/graph-rag/tasks.md) | The ordered, gated plan, ending in the concept acceptance |
+| [Scale requirements](specs/graph-rag-scale/requirements.md) | Team and enterprise serving, audit, purge, hosted models, communities |
+| [Scale design](specs/graph-rag-scale/design.md) | Scope files, OAuth, Litestream, snapshots, audit keys, purge |
+| [Scale tasks](specs/graph-rag-scale/tasks.md) | Phases S0 to S3, after the concept |
 
 ---
 

@@ -2,7 +2,7 @@
 id: c5eeeda9-a97f-4dd9-a169-986595647011
 type: semantic
 created: '2026-12-16T18:50:46Z'
-modified: '2026-12-16T20:30:00Z'
+modified: '2026-12-17T00:00:00Z'
 namespace: spec/kiro/requirements/graph-rag
 title: 'Requirements: Graph Retrieval for MIF'
 tags:
@@ -28,6 +28,8 @@ relationships:
     target: /docs/specs/graph-rag/design.md
   - type: realized-by
     target: /docs/specs/graph-rag/tasks.md
+  - type: relates-to
+    target: /docs/specs/graph-rag-scale/requirements.md
 ontology:
   '@type': OntologyReference
   id: mif-docs
@@ -46,10 +48,18 @@ entity:
 Format (MIF) documents and answers queries through one retrieval pipeline:
 hybrid lexical and dense retrieval, an optional graph stage over the
 relationships the documents author, reranking, and context assembly with
-claim checks. The same index schema and pipeline serve an individual on a
-laptop, a team on a shared server, and an enterprise, behind one store trait.
-The Markdown documents stay the only source of truth: every index is derived
-and rebuilds from them.
+claim checks. The Markdown documents stay the only source of truth: every
+index is derived and rebuilds from them.
+
+This spec set is the **working concept**: the whole use case running locally
+on one machine. A vault, or a mif-release release of it, is indexed; the index
+is served to an agent over the Model Context Protocol (MCP) on standard input
+and output; and the evaluation harness shows, on the owner's own documents,
+where the graph stages beat the hybrid baseline. Serving teams and
+enterprises (shared servers, replication, snapshots, audit, purge, hosted
+models) and corpus-wide community summaries are specified separately in the
+[scale spec set](../graph-rag-scale/requirements.md), whose work starts only
+after the concept's acceptance (Requirement 21) passes.
 
 The graph stages are adopted per question type only where they beat the hybrid
 baseline on an in-house gold set built from the documents' own typed edges.
@@ -61,7 +71,7 @@ Terms used throughout:
 | Term | Meaning |
 | --- | --- |
 | Index | The SQLite database `mif-retrieval` builds and reads |
-| Principal | The authenticated caller a query is asked as |
+| Principal | The caller a query is asked as; locally, the one implicit local principal |
 | Scope | An access-control partition: a tenant plus an access list |
 | Arm 4 | The baseline: hybrid retrieval with reciprocal rank fusion (RRF) plus the reranker |
 | Gold set | The evaluation questions generated from authored typed paths |
@@ -130,6 +140,9 @@ rebuild, so that the index stays current at low cost.
    re-embed it.
 5. IF an incremental update fails partway, THEN the indexer SHALL roll back the
    whole document's update in one transaction.
+6. WHEN the indexer replaces or removes a document's rows, the indexer SHALL
+   remove that document's text from the full-text indexes in the same
+   transaction.
 
 ### 3. Evolve the store schema without breaking readers
 
@@ -141,8 +154,9 @@ that older releases still read the index.
 1. WHEN the indexer opens an index whose `PRAGMA user_version` is below the
    current schema version, the indexer SHALL apply each pending migration in
    order inside one immediate transaction.
-2. IF the index file is read-only, THEN the reader SHALL open it at its stored
-   version and SHALL use only the queries that version supports.
+2. IF the index file is read-only, THEN the reader SHALL open it without
+   migrating it and SHALL serve it with the queries the design defines for
+   its stored schema version.
 3. IF the index's schema version is newer than the reader supports, THEN the
    reader SHALL refuse to open it and SHALL return a problem naming both
    versions.
@@ -167,8 +181,6 @@ filters, so that fact lookups succeed without any graph stage.
    contextual header built from frontmatter: title, entity type, namespace,
    section heading, and up to six relationship lines naming the type and the
    target's title.
-4. WHERE the hosted model option is configured for an index, the pipeline SHALL
-   embed queries with the same hosted model that built the index.
 
 ### 5. Rerank candidates
 
@@ -237,9 +249,10 @@ questions to use the graph, so that answers that span documents are found.
 1. WHEN a query is routed to the graph stage, the pipeline SHALL run
    personalized PageRank (PPR) over the typed-edge graph seeded from the
    hybrid hits and the linked entities.
-2. WHILE computing PPR, the pipeline SHALL weight each edge by its strength,
-   its type weight, and the trust factor of its source document, and SHALL
-   mask every edge or node invalid at the query instant.
+2. WHILE computing PPR, the pipeline SHALL weight each edge by its strength
+   and its type weight, and by the trust factor of its source document where
+   the trust switch is adopted for the question type, and SHALL mask every
+   edge or node invalid at the query instant.
 3. WHEN PPR finishes, the pipeline SHALL fuse the lexical, dense, and PPR
    rankings with RRF before reranking.
 4. WHEN a query is classified as a factual lookup, the pipeline SHALL skip the
@@ -279,14 +292,16 @@ that I can write a supported answer and withhold an unsupported one.
 2. WHEN the pipeline returns a document, the pipeline SHALL include its
    authored citations with their roles.
 3. WHEN an agent submits a draft answer with the identifiers it cites, the
-   pipeline SHALL return, for every sentence, the cited identifiers whose
-   evidence supports it, and SHALL report every sentence whose figures or
-   dates no cited document states and every cited identifier that does not
-   resolve to a document the principal can read.
+   pipeline SHALL check the figures and dates in each sentence, SHALL return
+   for each such sentence the cited identifiers that state them, SHALL mark a
+   sentence with no figure or date as not checked, and SHALL report every
+   sentence whose figures or dates no cited document states and every cited
+   identifier that does not resolve to a document the principal can read.
 4. IF the claim check finds an unsupported sentence, THEN the pipeline SHALL
    return `supported: false` with the sentences, so the agent withholds them.
 5. WHEN the pipeline returns retrieved text, the pipeline SHALL wrap it in
-   delimiters that mark it as untrusted data, apart from any instruction.
+   delimiters that mark it as untrusted data, apart from any instruction, and
+   SHALL neutralize any occurrence of those delimiters inside the text.
 
 ### 11. Enforce access at every step
 
@@ -299,18 +314,11 @@ ranking and at every hop, so that no principal sees content they cannot read.
    before any candidate document, passage, node, or edge enters ranking.
 2. WHILE traversing the graph, the pipeline SHALL check the principal's scopes
    at every hop and SHALL NOT expand through a node or edge outside them.
-3. The pipeline SHALL NOT serve a precomputed summary or community report
-   derived from documents in more than one scope to a principal who cannot
-   read every source scope.
-4. WHERE more than one tenant is served, the server SHALL store each scope in
-   its own index file and SHALL reject a query that names no tenant.
-5. IF the principal's identity cannot be established, THEN the server SHALL
-   reject the request before reading any index.
-6. WHILE the server runs on the individual tier, the server SHALL act for one
-   implicit local principal holding the scopes the local configuration lists.
-7. WHEN a principal holds more than one scope, the pipeline SHALL rank across
-   all of that principal's scope files as one corpus and SHALL follow an edge
-   into another scope only when the principal holds that scope.
+3. The server SHALL act for one implicit local principal holding the scopes
+   the local configuration lists.
+4. WHEN the principal holds more than one scope, the pipeline SHALL rank the
+   documents of all those scopes as one corpus and SHALL follow an edge into
+   another scope only when the principal holds that scope.
 
 ### 12. Serve one tool surface over MCP
 
@@ -324,14 +332,12 @@ that any Model Context Protocol (MCP) client can use the index.
    `list_dependents`, `check_claims`, and `list_changes`, each prefixed
    `mif_retrieval_`. Every tool except `check_claims` and `list_changes`
    SHALL accept `as_of`; `list_changes` SHALL accept `since` and `until`.
-2. WHEN the server runs on the individual tier, the server SHALL serve over
-   standard input and output.
-3. WHEN the server runs on the team or enterprise tier, the server SHALL serve
-   over streamable HTTP and SHALL accept only OAuth 2.1 bearer tokens whose
-   issuer, audience, expiry, and signature it verifies.
-4. The server SHALL list its tools in a fixed order.
-5. IF a tool call carries an unknown argument, THEN the server SHALL refuse it
+2. The server SHALL serve over standard input and output.
+3. The server SHALL list its tools in a fixed order.
+4. IF a tool call carries an unknown argument, THEN the server SHALL refuse it
    with a problem naming the argument.
+5. WHEN a client asks for protocol revision 2025-06-18, 2025-11-25, or
+   2026-07-28, the server SHALL serve that revision.
 
 ### 13. Measure against the baseline with a gold set
 
@@ -353,12 +359,13 @@ that the graph is adopted only where it helps.
    budget against the same index version.
 5. WHEN the harness reports, the harness SHALL report recall@k, normalized
    discounted cumulative gain (nDCG), mean reciprocal rank, all-evidence
-   recall@10, path correctness, entity-linking accuracy, citation precision
-   and recall, abstention accuracy, leakage@k per principal, pivot depth and
+   recall@10, path correctness, entity-linking accuracy, evidence recall and
+   precision, abstention accuracy, leakage@k per principal, pivot depth and
    amplification factor, and latency, by question type, with paired bootstrap
    95% intervals and McNemar tests.
-6. The harness SHALL hold out 30% of the gold set, split by edge type, and
-   SHALL never use the held-out split for tuning.
+6. The harness SHALL hold out 30% of the gold set, assigning every item whose
+   path has the same sequence of edge types to the same split, and SHALL
+   never use the held-out split for tuning.
 7. WHEN the pipeline or harness changes, the harness SHALL run a pinned
    MultiHop-RAG sample and a pinned FRAMES slice as a check that the pipeline
    runs end to end, and SHALL NOT use their scores for adoption.
@@ -375,34 +382,29 @@ quality and security never slip silently.
    deterministic gold-set suite on the fixture corpus.
 2. IF any access-control test returns a forbidden document or any injection
    canary escapes its untrusted delimiters, THEN CI SHALL fail.
-3. IF any deterministic metric falls below its gate, or drops by more than the
-   bootstrap 95% interval against the stored baseline, THEN CI SHALL fail.
+3. IF any deterministic metric falls below its gate, or its paired bootstrap
+   95% interval against the stored baseline lies wholly below zero, THEN CI
+   SHALL fail.
 4. The gates SHALL be the thresholds listed in the design; a change to a
    threshold or to a stored baseline SHALL require a recorded owner decision.
-5. WHEN phase 4 has passed, the project SHALL run a red-team exercise against
-   the team and enterprise tiers each quarter and SHALL record its findings.
+5. WHILE CI runs the fixture suite, the suite SHALL use committed precomputed
+   vectors and the small reranker; the configured models SHALL run in the
+   nightly suite and in every phase gate.
 
-### 15. Report cost and latency
+### 15. Report latency and build cost
 
-**User Story:** As the owner, I want cost and latency reported per release, so
-that each tier stays within budget.
+**User Story:** As the owner, I want latency and build cost reported per
+release, so that the concept stays usable on one machine.
 
 **Acceptance Criteria:**
 
-1. WHEN a release is cut, the harness SHALL report index build time, size,
-   and cost per 1,000 documents, incremental re-index time per changed
-   document, p50 and p95 retrieval latency warm and cold, and tokens returned
-   per query.
-2. IF p95 retrieval latency exceeds its tier budget (individual 800 ms warm,
-   team 1.2 s, enterprise 1.5 s at 10 queries per second) in the harness that
-   measures that tier, THEN the gate that harness feeds SHALL fail: the
-   individual budget on every release, the team budget in the nightly
-   replication harness and the phase 4 gate, and the enterprise budget in the
-   phase 5 gate.
+1. WHEN a release is cut, the harness SHALL report index build time and size
+   per 1,000 documents, incremental re-index time per changed document, p50
+   and p95 retrieval latency warm and cold, and tokens returned per query.
+2. IF p95 warm retrieval latency exceeds 800 ms, or exceeds 1.5 times arm 4's
+   p95 in the same run, THEN the release gate SHALL fail.
 3. IF an index build exceeds 10 minutes per 10,000 documents on one machine,
    THEN the release gate SHALL fail.
-4. IF an enterprise run costs more than 1.00 US dollar per 1,000 queries
-   excluding generation tokens, THEN the phase 5 gate SHALL fail.
 
 ### 16. Protect the index's content
 
@@ -420,136 +422,49 @@ handled before indexing, so that retrieval cannot be used to inject or leak.
    record each finding in the build report.
 3. WHERE `pii.block` is on, the indexer SHALL exclude a document with a
    finding from the index.
-4. IF a hosted model is configured and a document has a personal-data
-   finding, THEN the indexer SHALL NOT send that document's text to the
-   hosted model.
-5. The deployment SHALL grant write access to a scope's index file, replica
-   prefix, and snapshot prefix only to that scope's indexer identity, and the
-   index SHALL record for every edge its authoring document, whose provenance
-   and trust level it stores.
+4. The server SHALL open the index read-only, and the index SHALL record for
+   every edge its authoring document, whose provenance and trust level it
+   stores.
 
-### 17. Record an audit trail
+### 17. Connect to mif-release
 
-**User Story:** As a compliance reviewer, I want every answer traceable, so
-that any answer can be reproduced and examined.
-
-**Acceptance Criteria:**
-
-1. WHEN the team or enterprise server answers a query, the server SHALL write
-   an audit record holding the query, the principal, the scope, the retrieved
-   document identifiers and content hashes, the traversal path, the index
-   version, the model versions, the request hash, and the returned citations,
-   and SHALL hold no retrieved document text.
-2. WHERE the enterprise tier is configured, the server SHALL deliver audit
-   records as JSON Lines objects to an Amazon Simple Storage Service (S3)
-   bucket with Object Lock in compliance mode.
-3. IF the audit record cannot be written to durable local storage before
-   the response is returned, THEN the server SHALL fail the request.
-4. WHERE the enterprise tier is configured, the server SHALL store the query
-   text encrypted with the tenant's audit data key from AWS Key Management
-   Service (KMS) beside its SHA-256 hash.
-
-### 18. Keep data in place
-
-**User Story:** As a data owner, I want derived data held where its source is
-held, so that residency and retention rules carry over.
-
-**Acceptance Criteria:**
-
-1. The deployment SHALL store each scope's index file, replicas, snapshots,
-   and audit records in the AWS Region configured for that scope.
-2. WHEN a purge of a source document is ordered, the indexer SHALL delete its
-   derived rows from the live index and SHALL publish a replacement snapshot or
-   re-seed the replica without it, and the purge identity SHALL delete every
-   earlier snapshot and replica generation that holds it.
-3. WHEN a purge order covers audit query text, the purge identity SHALL
-   schedule the tenant's audit data key for deletion.
-
-### 19. Replicate the team tier's index
-
-**User Story:** As a team, I want a shared index that every reader holds
-locally, so that queries stay fast and the index survives a lost host.
-
-**Acceptance Criteria:**
-
-1. WHILE the team indexer runs, Litestream SHALL replicate the index's
-   write-ahead log (WAL) to the scope's S3 prefix.
-2. WHEN a reader starts or its poll interval elapses, the reader SHALL restore
-   the latest replica to a new local file and SHALL swap to it atomically.
-3. IF a restore fails, THEN the reader SHALL keep serving the last good copy
-   and SHALL report its age.
-4. WHILE a reader's copy is older than the staleness limit, the reader SHALL
-   mark every response stale.
-
-### 20. Publish enterprise index snapshots
-
-**User Story:** As an enterprise platform owner, I want each index published as
-an immutable, attested artifact, so that readers serve only verified indexes.
-
-**Acceptance Criteria:**
-
-1. WHEN the enterprise indexer builds an index from a verified mif-release
-   release, the indexer SHALL write the index file and a manifest holding its
-   SHA-256 digest, schema version, models, ontology versions, release
-   version, and scope.
-2. WHEN a snapshot is built in CI, the build SHALL attest the index file and
-   the manifest with build provenance.
-3. WHEN a promotion job verifies a snapshot's attestation and digest, the job
-   SHALL write the scope's `current.json` pointer to it.
-4. WHEN a reader sees a new `current.json`, the reader SHALL download the
-   snapshot, verify its digest against the manifest, and swap to it
-   atomically.
-5. IF digest verification fails, THEN the reader SHALL keep the previous
-   snapshot and SHALL report the failure.
-
-### 21. Connect to mif-release
-
-**User Story:** As a release owner, I want releases to feed both the index and a
-managed knowledge base, so that one master serves every consumer.
+**User Story:** As a release owner, I want a verified release to feed the
+index, so that the index holds exactly what was released.
 
 **Acceptance Criteria:**
 
 1. WHEN `mif-release load` runs the `retrieval-index` loader on a verified
-   release, the loader SHALL build or update the scope's index from
-   `graph/records.jsonld`, matching documents on the permanent key.
+   release, the loader SHALL build or update the index from
+   `graph/records.jsonld` and the record statuses in `index.json`, matching
+   documents on the permanent key.
 2. The loader SHALL never delete a document; it SHALL mark a retired record
    invalid from the release's `release.date`.
-3. WHEN the phase 5 run happens, the existing `kb` loader SHALL run against a
-   real Amazon Bedrock managed knowledge base in the AWS account the owner
-   names, and the run SHALL record the observed create, update, unchanged, and
-   retire actions.
+3. The loader SHALL implement the loader contract's `describe`, `plan`,
+   `apply`, and `drift` verbs and SHALL pass its conformance kit, including
+   the idempotency rule.
+4. WHILE the `mif-retrieval` crates are not published to crates.io, the loader
+   SHALL be built against the local `mif-retrieval` checkout on a
+   `mif-release` branch and SHALL NOT be merged into `mif-release`.
 
-### 22. Resolve entities reversibly
+### 18. Resolve entities reversibly
 
-**User Story:** As a maintainer, I want entity merges recorded with evidence, so
-that a wrong merge can be undone.
+**User Story:** As a maintainer, I want entity merges proposed with evidence and
+applied only when I accept them, so that a wrong merge never happens silently
+and can be undone.
 
 **Acceptance Criteria:**
 
-1. WHEN the indexer merges two entity mentions into one entity, the indexer
-   SHALL record the merge with the alias or similarity evidence and its
-   confidence tier.
-2. WHEN a merge is reversed, the indexer SHALL restore both entities and their
+1. WHEN entity resolution finds two entities that match at tier
+   `AutoClassifyEligible`, the indexer SHALL record a merge proposal with the
+   alias or similarity evidence and the tier, and SHALL NOT merge them.
+2. WHEN a maintainer accepts a merge proposal, the indexer SHALL merge the two
+   entities and SHALL record the merge with its evidence.
+3. WHEN a merge is reversed, the indexer SHALL restore both entities and their
    edges.
-3. The indexer SHALL merge automatically only at tier `AutoClassifyEligible`
-   and SHALL list lower tiers for review.
+4. The indexer SHALL list matches below tier `AutoClassifyEligible` for review
+   and SHALL never propose or apply a merge for them.
 
-### 23. Offer summaries for corpus-wide questions
-
-**User Story:** As an agent, I want summaries of document groups, so that
-corpus-wide questions can be answered.
-
-**Acceptance Criteria:**
-
-1. WHERE communities are switched on, the indexer SHALL group documents by
-   namespace and by ontology metapath, never by an inferred clustering written
-   silently.
-2. WHEN a community summary is built, the indexer SHALL build it within one
-   scope only.
-3. WHERE the community arm does not beat arm 4 on aggregate questions under the
-   gate, the pipeline SHALL NOT route aggregate questions to it.
-
-### 24. Propose the specification changes the design needs
+### 19. Propose the specification changes the design needs
 
 **User Story:** As a specification owner, I want the gaps the design found
 proposed additively, so that the specification and the tools agree.
@@ -567,7 +482,7 @@ proposed additively, so that the specification and the tools agree.
    project SHALL implement the behavior from bundle configuration or index
    defaults only, without writing new fields into documents.
 
-### 25. Build and release like the organization's other tools
+### 20. Build and release like the organization's other tools
 
 **User Story:** As an organization maintainer, I want this repository to follow
 the conventions of `mif-rs` and `mif-release`, so that it is built, verified,
@@ -581,12 +496,32 @@ and released the same way.
 2. The repository SHALL depend on `mif-rs` crates only by crates.io version
    and SHALL NOT reimplement parsing, projection, ontology resolution,
    validation, or problem details.
-3. The repository SHALL pin every GitHub Action to a full commit SHA, SHALL
-   publish binaries and container images only through the template's attested
-   release pipeline, and SHALL publish crates through crates.io Trusted
-   Publishing with attestation, as `mif-rs` does.
+3. The repository SHALL pin every GitHub Action to a full commit SHA and SHALL
+   build the `mif-retrieval` binary through the template's attested release
+   pipeline, which SHALL publish nothing without an owner's go-ahead.
 4. `just check` SHALL run formatting, clippy with warnings denied, tests, the
    documentation build, `cargo deny`, and the deterministic evaluation gates
    (`just eval-ci`).
 5. IF a test would call a cloud service, THEN the test SHALL use an in-memory
-   stand-in instead, except the phase 5 acceptance runs.
+   stand-in instead.
+
+### 21. Run the whole use case on one machine
+
+**User Story:** As the owner, I want the full use case demonstrated locally
+before anything is planned for teams or enterprises, so that later decisions
+rest on something that runs.
+
+**Acceptance Criteria:**
+
+1. WHEN the concept acceptance runs on one machine, the run SHALL build and
+   verify a mif-release release of the fixture vault, load it with the
+   `retrieval-index` loader, serve the index over MCP on standard input and
+   output, answer the held-out gold set through an MCP client, and write the
+   run report.
+2. WHEN the concept acceptance runs against the pinned `design-patterns-for-ai`
+   commit, the run SHALL index the vault directly, answer the held-out gold
+   set through an MCP client, and pass every gate the design marks active.
+3. The run SHALL need no network access other than downloading pinned models
+   and the pinned corpus, and SHALL use no cloud service.
+4. WHEN the acceptance passes, the project SHALL record the result for the
+   owner, and the scale spec set's work SHALL NOT start before it.

@@ -15,20 +15,22 @@ edges.
 
 ## Status
 
-Planning. No code yet. The development plan is a Kiro spec set:
+Planning. No code yet. The development plan is two Kiro spec sets. The first
+is the working concept, the whole use case running on one machine; the second
+takes it to teams and enterprises and starts only after the concept's
+acceptance passes.
 
-| Document | Holds |
-| --- | --- |
-| [Requirements](docs/specs/graph-rag/requirements.md) | 25 numbered requirements with EARS acceptance criteria |
-| [Design](docs/specs/graph-rag/design.md) | The decision log, crates, schema, algorithms, tiers, evaluation, and upstream changes |
-| [Tasks](docs/specs/graph-rag/tasks.md) | Phases 0 to 6, each ending in a gate |
+| Spec set | Requirements | Design | Tasks |
+| --- | --- | --- | --- |
+| Working concept | [21 requirements](docs/specs/graph-rag/requirements.md) | [Design](docs/specs/graph-rag/design.md) | [Phases 0 to 4](docs/specs/graph-rag/tasks.md) |
+| Team and enterprise scale | [10 requirements](docs/specs/graph-rag-scale/requirements.md) | [Design](docs/specs/graph-rag-scale/design.md) | [Phases S0 to S3](docs/specs/graph-rag-scale/tasks.md) |
 
 ## Relation to other MIF tools
 
 | Repository | Relation |
 | --- | --- |
 | [`mif-rs`](https://github.com/modeled-information-format/mif-rs) | Supplies parsing, projection, ontology resolution, validation, passage splitting, and problem details, consumed from crates.io |
-| [`mif-release`](https://github.com/modeled-information-format/mif-release) | Releases feed the enterprise index through a `retrieval-index` loader |
+| [`mif-release`](https://github.com/modeled-information-format/mif-release) | Releases feed the index through a `retrieval-index` loader |
 | [`MIF`](https://github.com/modeled-information-format/MIF) | The specification; the plan proposes five additive changes |
 
 ## License
