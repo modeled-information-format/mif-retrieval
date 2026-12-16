@@ -81,6 +81,8 @@ default_scope = "local/_local"
 exclude_types = ["changelog", "task-plan"]
 # Test data of the vault's own tools.
 exclude_folders = ["_tools"]
+# The home page: every hub leads there.
+no_bridge_to = ["README.md"]
 
 [design-patterns-for-ai.nouns]
 anti-pattern = "anti-pattern"

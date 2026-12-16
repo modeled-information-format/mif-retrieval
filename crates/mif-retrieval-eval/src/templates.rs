@@ -104,7 +104,8 @@ pub(crate) fn bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
                 return None;
             }
             // From such a step on, the answer does not depend on the path so far.
-            if path.iter().any(|l| fixed.contains(&l.step())) {
+            let fixed = path.iter().any(|l| fixed.contains(&l.step()));
+            if fixed || graph.rules.no_bridge_to.contains(&last.dst.path) {
                 return None;
             }
             Some(Draft {

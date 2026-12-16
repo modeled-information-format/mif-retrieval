@@ -7,8 +7,8 @@ mod gold_set {
 
     use mif_retrieval_core::{DocId, Edge, Instant, Scope, Window};
     use mif_retrieval_eval::{
-        AllowList, Corpus, EntityLink, GoldItem, GoldLock, Split, Template, generate, read_gold,
-        to_jsonl,
+        AllowList, Corpus, EntityLink, GoldItem, GoldLock, ReviewStatus, Split, Template,
+        apply_reviews, generate, read_gold, read_reviews, to_jsonl,
     };
 
     fn root() -> PathBuf {
@@ -152,6 +152,19 @@ mod gold_set {
                 assert!(of.len() >= all && out >= held, "{what}");
             }
         }
+    }
+
+    #[test]
+    fn the_owner_has_accepted_the_pinned_vaults_set() {
+        let file = root().join("eval/reviews/design-patterns-for-ai.jsonl");
+        let records = read_reviews(&file).unwrap();
+        let (_, items) = all().pop().unwrap();
+        let status = ReviewStatus::new(&records, &items);
+        assert_eq!(status.open(), Vec::<String>::new());
+        assert_eq!(status.stale, Vec::<String>::new());
+        let mut marked = items.clone();
+        apply_reviews(&mut marked, &records);
+        assert!(marked == items, "the gold file does not carry the reviews");
     }
 
     /// The proving vault exists to measure temporal retrieval.

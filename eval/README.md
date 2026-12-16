@@ -4,6 +4,7 @@
 | --- | --- |
 | `allow-list.toml` | The edge types, wording, scopes, and exclusions the gold-set generator uses, per corpus |
 | `gold.lock` | The commit each gold set was generated from, and the instant (`now`) its questions are asked at |
+| `reviews/*.jsonl` | The owner's verdicts on sampled items; generating a set applies them |
 | `gold/*.jsonl` | The gold sets, one item per line (`GoldItem` in `mif-retrieval-eval`) |
 
 ## Regenerating
@@ -18,6 +19,19 @@ The last reads the commit in `gold.lock` from the checkout (or from
 `MIF_RETRIEVAL_GOLD_CORPUS`), so uncommitted changes there have no effect. The
 same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
 `gold/proving.jsonl` does not match its corpus.
+
+## Reviewing
+
+```sh
+mif-retrieval eval review --name design-patterns-for-ai
+mif-retrieval eval review --name design-patterns-for-ai --reject ID --note "why"
+```
+
+The first shows where the review stands. A set is accepted when at least 150
+items are reviewed, 90% of them are accepted, and no question type has more
+than 20% of its sample rejected. A rejected item leaves the set. The sample of
+`design-patterns-for-ai` was checked item by item against the pinned commit by
+the coding agent, and the owner accepted its recommended verdicts.
 
 ## How items are made
 
