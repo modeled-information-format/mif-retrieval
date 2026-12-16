@@ -8,7 +8,15 @@ mod git_corpus {
     use mif_retrieval_eval::{Corpus, EvalError};
 
     fn git(repo: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let mut command = Command::new("git");
+        // Git sets these for hooks, and they win over `-C`: without this, a
+        // test run from a hook would commit to the repository being merged.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let ok = command
             .args([
                 "-c",
                 "user.name=Test",

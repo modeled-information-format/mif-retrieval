@@ -166,12 +166,27 @@ fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) -> Result<
     Ok(())
 }
 
-pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<String, EvalError> {
+/// Variables that point Git at a repository and win over `-C`. Git sets some
+/// of them for hooks, and this repository's hooks run the tests.
+const GIT_LOCATION_VARS: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+];
+
+fn git(repo: &Path, args: &[&str]) -> Result<String, EvalError> {
     let fail = |reason: String| EvalError::Git {
         repo: repo.display().to_string(),
         reason,
     };
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    for name in GIT_LOCATION_VARS {
+        command.env_remove(name);
+    }
+    let out = command
         .arg("-C")
         .arg(repo)
         .args(args)
