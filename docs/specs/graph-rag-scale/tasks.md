@@ -109,7 +109,8 @@ owner.
   - [ ] S1.3.1 `AuditRecord` with no document text, appended and fsync'd before each response;
         failure returns HTTP 503
   - [ ] S1.3.2 Segments closing at 5 seconds or 1,000 records; the shipper with delete after
-        confirmed upload; start-up shipping; the 10-minute backlog warning
+        confirmed upload; start-up shipping; the 10-minute backlog warning where the S3 sink is configured, tested
+        against MinIO
   - [ ] S1.3.3 Crash test between the append and the response
   - _Requirements: 2.1, 2.3; Design: Audit, Decision log D21_
 
@@ -139,13 +140,15 @@ owner.
   - [ ] S1.7.1 The `otel` feature, off until `server.toml` switches it on: spans for stages and for
         calls to S3 and the token issuer, `traceparent`, the sampling ratio, the team tier's
         metrics, the bounded queue with its drop count, and the Region check; lift the
-        `opentelemetry` ban in `deny.toml`
+        `opentelemetry` ban in `deny.toml`; build the server image with the feature, and test an
+        export from that image
   - [ ] S1.7.2 `trace_id` in logs and the audit record; the `readiness`, `limit`,
-        `refresh_failed`, and `telemetry_dropped` events; the canary, hanging-endpoint, and telemetry-off tests
+        `refresh_failed`, and `telemetry_dropped` events; the canary, hanging-endpoint, and
+        telemetry-off tests
   - [ ] S1.7.3 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
   - [ ] S1.7.4 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
         runbook per rule under `docs/runbooks/`, the CI checks, and the rule test with Prometheus
-        in containers
+        and MinIO in containers
   - _Requirements: 11.1 to 11.6, 11.8, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
     log D36, D37, D38_
 
@@ -209,7 +212,9 @@ owner.
   - [ ] S2.5.4 `docs/how-to/deploy-enterprise.md` applying every file with the `aws` CLI
   - [ ] S2.5.5 KMS spans, the missing-keys metric, the `audit_keys` readiness reason, the
         `AuditKeysMissing` example rule and its runbook, with their tests
-  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1, 11.1, 12.1 to 12.4; Design: Audit, Infrastructure
+  - [ ] S2.5.6 The enterprise default targets in the example rules, each changeable, with the rule
+        test run against them
+  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1, 11.1, 12.1 to 12.5; Design: Audit, Infrastructure
     files, Telemetry, Health and alerts, Decision log D6, D7, D19_
 
 - [ ] S2.6 Implement the purge

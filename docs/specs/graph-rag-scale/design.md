@@ -258,8 +258,8 @@ append or the `fsync` fails, the request fails with HTTP 503 (Requirement
 each closed segment and uploads it to
 `s3://<audit-bucket>/audit/<tenant>/<yyyy>/<mm>/<dd>/<server>-<ulid>.jsonl.gz`,
 deleting the local segment only after S3 confirms the upload; segments left
-over at start-up are shipped first. A segment older than 10 minutes logs a
-`limit` warning (see Telemetry). The bucket has Object Lock in compliance mode
+over at start-up are shipped first. Where the S3 sink is configured, a
+segment older than 10 minutes logs a `limit` warning (see Telemetry). The bucket has Object Lock in compliance mode
 with a default retention the adopter sets to their records policy. On the
 team tier the records stay in the local spool, as JSON Lines, unless the S3
 sink is configured.
@@ -463,7 +463,7 @@ volume. Metrics count every request and are exported every 60 seconds.
 | `mif_retrieval_ready` | Gauge: 1 while `/readyz` answers 200, otherwise 0 | None |
 | `mif_retrieval_index_age_seconds` | Gauge: the greatest copy age among the served scopes | None |
 | `mif_retrieval_index_refresh_failures_total` | Counter | `kind` (poll, restore, verification) |
-| `mif_retrieval_audit_backlog_seconds` | Gauge: age of the oldest unshipped segment | None |
+| `mif_retrieval_audit_backlog_seconds` | Gauge: age of the oldest unshipped segment; absent without the S3 sink | None |
 | `mif_retrieval_replication_log_bytes` | Gauge: the largest WAL file, from the indexer | None |
 | `mif_retrieval_audit_keys_missing` | Gauge: tenants with no keys for the coming quarter, from the daily `audit-keys` job | None |
 | `mif_retrieval_hosted_model_calls_total`, `mif_retrieval_hosted_model_tokens_total` | Counter | `model`, `outcome` |
@@ -480,9 +480,10 @@ task exports with a 5-second timeout. A full queue drops the span and counts
 it. The drop count is also in the log, since a broken endpoint cannot receive
 it.
 
-**Residency** (Requirement 11.6). A reader serves scopes of one Region only
-(Requirement 3.1), and refuses to start when the Region configured for its
-telemetry endpoint is another.
+**Residency** (Requirement 11.6). The `[telemetry]` table names the
+endpoint's Region. With telemetry on, the server, the indexer, and the
+`audit-keys` job each refuse to start when any scope they handle is configured
+for another Region, so scopes in two Regions need a process in each.
 
 ### Health and alerts (satisfies Requirement 12)
 
