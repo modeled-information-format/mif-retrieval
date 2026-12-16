@@ -237,7 +237,16 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 5.1 to 5.4, 9.4, 15.2; Design: Validity, freshness, and trust, Reranker choice,
     Decision log D10, D11_
 
-- [ ] 1.9 Phase 1 gate: the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
+- [ ] 1.9 Implement logging
+  - [ ] 1.9.1 The event types in `mif-retrieval-core`; the JSON writer for standard error or
+        `--log-file`, `--log-level`, the filter that drops library events, and the panic hook
+  - [ ] 1.9.2 Stage times returned by the pipeline, logged by the server, and reported by the
+        harness; the indexer's `index` event
+  - [ ] 1.9.3 The canary tests for the indexer and the pipeline; `deny.toml` banning the
+        `opentelemetry` crates
+  - _Requirements: 22.1 to 22.6; Design: Logging, Testing strategy, Decision log D35_
+
+- [ ] 1.10 Phase 1 gate: the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
       arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on
       `design-patterns-for-ai`, with no fixture question type dropping by more than 1 point);
       build time and warm p95 within budget; every gate marked active from phase 1 passes
@@ -299,8 +308,11 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
   - [ ] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
-  - _Requirements: 10.5, 12.1 to 12.5, 16.4; Design: MCP server, Untrusted envelope, Read-only
-    serving_
+  - [ ] 2.5.4 One `request` event per tool call and a `stage` warning per fallback or failure; the
+        canary tests over the running server at the most verbose level, with standard output
+        holding only protocol messages
+  - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,
+    Read-only serving, Logging_
 
 - [ ] 2.6 Draft the specification proposals
   - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR

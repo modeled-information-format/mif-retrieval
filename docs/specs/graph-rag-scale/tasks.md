@@ -83,6 +83,9 @@ owner.
         and `scan` gate, and open its pull request on `mif-release`
   - _Requirements: 9.1, 9.2; Design: Publishing, the loader, and the knowledge base_
 
+- [ ] S0.4 Set the availability and error-rate targets **(owner)**
+  - _Requirements: 12.5; Design: Health and alerts_
+
 ## Phase S1: The team tier
 
 - [ ] S1.1 Split scopes into files and rank them as one corpus
@@ -135,22 +138,35 @@ owner.
         built and attested by the release pipeline
   - _Requirements: 9.4; Design: Publishing, the loader, and the knowledge base_
 
-- [ ] S1.7 Measure the team tier
-  - [ ] S1.7.1 p95 at 10 queries per second on the pinned corpus split into 10 scopes, in the
+- [ ] S1.7 Add telemetry, health checks, and alerts
+  - [ ] S1.7.1 The `otel` feature: spans for stages and outside calls, `traceparent`, the server's
+        own sampling, the metrics table, the bounded queue with its drop count, and the Region check;
+        lift the `opentelemetry` ban in `deny.toml`
+  - [ ] S1.7.2 `trace_id` in logs and the audit record; the canary and hanging-endpoint tests
+  - [ ] S1.7.3 `/livez` and `/readyz`, with tests for each reason to be not ready
+  - [ ] S1.7.4 `deploy/alerts.yml`, one runbook per alert under `docs/runbooks/`, the CI checks, and
+        the delivery test with Prometheus and Alertmanager in containers
+  - [ ] S1.7.5 Name the recipient of each alert **(owner)**
+  - _Requirements: 11.1 to 11.6, 12.1 to 12.4; Design: Telemetry, Health and alerts, Decision log
+    D36, D37_
+
+- [ ] S1.8 Measure the team tier
+  - [ ] S1.8.1 p95 at 10 queries per second on the pinned corpus split into 10 scopes, in the
         nightly MinIO job
-  - [ ] S1.7.2 If S1.7.1's p95 exceeds 1.2 s and the profile shows dense search as the largest
+  - [ ] S1.8.2 If S1.8.1's p95 exceeds 1.2 s and the profile shows dense search as the largest
         share, add a `usearch` sidecar per scope file, rebuilt at index time and checked against
         brute force for recall of at least 0.99; otherwise record the measurement and the profile
   - _Requirements: 7.1; Design: Budgets and gates_
 
-- [ ] S1.8 Phase S1 gate: zero leakage across all access-control, pivot, and cross-scope tests; team
-      p95 within 1.2 s; restore and stale-copy tests pass
-  - _Requirements: 1, 4, 7.1; Design: Budgets and gates_
+- [ ] S1.9 Phase S1 gate: zero leakage across all access-control, pivot, and cross-scope tests; team
+      p95 within 1.2 s; restore and stale-copy tests pass; every team alert reaches its
+      recipient; no canary in telemetry
+  - _Requirements: 1, 4, 7.1, 11.4, 12.4; Design: Budgets and gates_
 
-- [ ] S1.9 Start the quarterly red-team exercise **(owner schedules)**
-  - [ ] S1.9.1 Write `docs/how-to/red-team.md` with the design's attack list and the evidence to
+- [ ] S1.10 Start the quarterly red-team exercise **(owner schedules)**
+  - [ ] S1.10.1 Write `docs/how-to/red-team.md` with the design's attack list and the evidence to
         keep
-  - [ ] S1.9.2 Run it against the team tier and record findings under `docs/security/red-team/`;
+  - [ ] S1.10.2 Run it against the team tier and record findings under `docs/security/red-team/`;
         repeat each quarter and against the enterprise tier once phase S2 passes
   - _Requirements: 10.2; Design: Budgets and gates_
 
@@ -210,13 +226,16 @@ owner.
   - [ ] S2.7.3 Measure p95 at 10 queries per second, the cost per 1,000 queries, and the index cost
         per 1,000 documents, by the design's line items
   - [ ] S2.7.4 Run a purge end to end in the named account and keep its audit record
-  - _Requirements: 3.3, 7.2, 7.3, 7.5, 9.3; Design: Budgets and gates, Publishing, the loader, and
-    the knowledge base, Purge_
+  - [ ] S2.7.5 Run the alert delivery test in the named account against the real recipients, and
+        include telemetry in the cost report
+  - _Requirements: 3.3, 7.2, 7.3, 7.5, 9.3, 11.7, 12.4; Design: Budgets and gates, Publishing, the
+    loader, and the knowledge base, Purge, Health and alerts_
 
 - [ ] S2.8 Phase S2 gate: enterprise p95 within 1.5 s; cost at most 1.00 US dollar per 1,000
       queries; the first real `kb` run confirms direct ingestion; snapshot verification refuses
-      tampered and overwritten files; the purge leaves no copy
-  - _Requirements: 3, 5, 7, 9.3; Design: Budgets and gates_
+      tampered and overwritten files; the purge leaves no copy; every enterprise alert reaches
+      its recipient
+  - _Requirements: 3, 5, 7, 9.3, 12.4; Design: Budgets and gates_
 
 ## Phase S3: Communities for corpus-wide questions
 
