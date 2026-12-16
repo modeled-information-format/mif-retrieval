@@ -28,6 +28,7 @@ homepage = "https://mif-spec.dev"
 mif-core = "0.15.0"
 mif-frontmatter = "0.15.0"
 mif-problem = "0.15.0"
+mif-schema = "0.15.0"
 
 regex = "1.13.2"
 thiserror = "2.0.18"
@@ -35,6 +36,10 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
 serde_norway = "0.9.42"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
+
+[workspace.dependencies.mif-retrieval-core]
+path = "crates/mif-retrieval-core"
+version = "0.1.0"
 
 [profile.dev]
 debug = 1
