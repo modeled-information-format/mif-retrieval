@@ -114,7 +114,7 @@ GitHub Actions OIDC token.
 
 ## Verifying gate-verdict attestations
 
-Beyond provenance + SBOM (verified with `--repo`, above), this template
+Beyond provenance + SBOM (verified with `--repo`, above), this repository
 seam-signs a verdict for every artifact-characterizing gate, bound to the subject
 digest: **SAST** (CodeQL), **SCA** (OSV), and **IaC/license** (Trivy) in
 `release.yml`, and **DAST** (ZAP) in `dast.yml`. Each is signed by the central

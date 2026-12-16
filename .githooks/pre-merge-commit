@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Every gate before a merge commit. Enable with `just hooks`.
+set -euo pipefail
+exec just check

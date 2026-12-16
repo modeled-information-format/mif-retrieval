@@ -33,7 +33,7 @@ Task-oriented. Follow these when you want to accomplish a specific goal.
 
 | Guide | Summary |
 | --- | --- |
-| [Instantiate with Copier](how-to/instantiate-with-copier.md) | Stand up a new project from this template and pull future improvements with `copier update` |
+| [Instantiate with Copier](how-to/instantiate-with-copier.md) | How this repository was generated from its template, and how to pull future improvements with `copier update` |
 
 ---
 
@@ -51,7 +51,7 @@ run.
 
 ## Explanation
 
-Discursive background. Read these to understand why the template is structured
+Discursive background. Read these to understand why the release pipeline is structured
 the way it is.
 
 | Explanation | Summary |

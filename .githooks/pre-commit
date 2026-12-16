@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Formatting and lints before every commit. Enable with `just hooks`.
+set -euo pipefail
+exec just fmt-check lint

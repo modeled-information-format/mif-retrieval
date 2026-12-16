@@ -1,0 +1,142 @@
+//! Instants: points in time in UTC (design decision D18).
+
+use std::fmt;
+use std::str::FromStr;
+
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::CoreError;
+
+/// A point in time, in Coordinated Universal Time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Instant(pub DateTime<Utc>);
+
+/// Date-time forms without an offset, tried in order.
+const NAIVE_FORMATS: &[&str] = &[
+    "%Y-%m-%dT%H:%M:%S%.f",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d %H:%M:%S%.f",
+    "%Y-%m-%d %H:%M",
+];
+
+impl Instant {
+    /// Parses an ISO 8601 date or date-time.
+    ///
+    /// A date-time with an offset or `Z` is converted to UTC. A date-time
+    /// without one is read as UTC, not as local time (D18). A date alone is
+    /// the start of that day in UTC.
+    ///
+    /// ```
+    /// use mif_retrieval_core::Instant;
+    ///
+    /// let z = Instant::parse("2026-03-01T12:00:00Z").unwrap();
+    /// assert_eq!(Instant::parse("2026-03-01T12:00:00").unwrap(), z);
+    /// assert_eq!(Instant::parse("2026-03-01T14:00:00+02:00").unwrap(), z);
+    /// assert_eq!(Instant::parse("2026-03-01").unwrap().to_string(), "2026-03-01T00:00:00Z");
+    /// assert!(Instant::parse("March 2026").is_err());
+    /// ```
+    pub fn parse(raw: &str) -> Result<Self, CoreError> {
+        let s = raw.trim();
+        if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+            return Ok(Self(dt.with_timezone(&Utc)));
+        }
+        // RFC 3339 requires seconds; ISO 8601 allows `2026-03-01T12:00Z`.
+        if let Some(head) = s.strip_suffix('Z').or_else(|| s.strip_suffix('z'))
+            && let Some(naive) = parse_naive(head)
+        {
+            return Ok(Self(naive.and_utc()));
+        }
+        if let Some(naive) = parse_naive(s) {
+            return Ok(Self(naive.and_utc()));
+        }
+        if let Ok(date) = NaiveDate::parse_from_str(s, "%Y-%m-%d")
+            && let Some(start) = date.and_hms_opt(0, 0, 0)
+        {
+            return Ok(Self(start.and_utc()));
+        }
+        Err(CoreError::InvalidInstant(raw.to_string()))
+    }
+
+    /// The current instant.
+    pub fn now() -> Self {
+        Self(Utc::now())
+    }
+}
+
+fn parse_naive(s: &str) -> Option<NaiveDateTime> {
+    NAIVE_FORMATS
+        .iter()
+        .find_map(|f| NaiveDateTime::parse_from_str(s, f).ok())
+}
+
+impl fmt::Display for Instant {
+    /// RFC 3339 in UTC with `Z`, with fractional seconds only when present.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.to_rfc3339_opts(SecondsFormat::AutoSi, true))
+    }
+}
+
+impl FromStr for Instant {
+    type Err = CoreError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl TryFrom<String> for Instant {
+    type Error = CoreError;
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        Self::parse(&s)
+    }
+}
+
+impl From<Instant> for String {
+    fn from(i: Instant) -> Self {
+        i.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forms() {
+        let want = "2026-03-01T12:00:00Z";
+        for s in [
+            "2026-03-01T12:00:00Z",
+            "2026-03-01T12:00Z",
+            "2026-03-01T12:00",
+            "2026-03-01 12:00:00",
+            "2026-03-01T12:00:00.000Z",
+            " 2026-03-01T07:00:00-05:00 ",
+        ] {
+            assert_eq!(Instant::parse(s).unwrap().to_string(), want, "{s}");
+        }
+        assert_eq!(
+            Instant::parse("2026-03-01T12:00:00.250Z")
+                .unwrap()
+                .to_string(),
+            "2026-03-01T12:00:00.250Z"
+        );
+    }
+
+    #[test]
+    fn rejects() {
+        for s in ["", "2026", "2026-13-01", "yesterday", "2026-02-30"] {
+            assert!(Instant::parse(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn orders_and_serializes() {
+        let a = Instant::parse("2026-01-01").unwrap();
+        let b = Instant::parse("2026-01-01T00:00:01Z").unwrap();
+        assert!(a < b);
+        let json = serde_json::to_string(&a).unwrap();
+        assert_eq!(json, "\"2026-01-01T00:00:00Z\"");
+        assert_eq!(serde_json::from_str::<Instant>(&json).unwrap(), a);
+    }
+}

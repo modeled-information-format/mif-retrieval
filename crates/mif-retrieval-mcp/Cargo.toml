@@ -1,0 +1,18 @@
+[package]
+name = "mif-retrieval-mcp"
+description = "The mif-retrieval Model Context Protocol server over standard input and output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "mcp"]
+categories = ["command-line-utilities"]
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]

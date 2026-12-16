@@ -1,0 +1,29 @@
+//! Core types of `mif-retrieval`.
+//!
+//! This crate holds the data types every other crate of the workspace shares:
+//! document identifiers ([`DocId`]), scopes and principals ([`Scope`],
+//! [`Principal`]), instants ([`Instant`], naive inputs read as UTC), edges
+//! ([`Edge`], [`EdgeOrigin`]), the UTF-16 code-unit string comparator
+//! ([`cmp_utf16`]), problem types ([`CoreError`]), relationship-type
+//! normalization ([`kebab`]), target resolution ([`resolve_target`], a port of
+//! the Obsidian plugin's `resolveTarget`), and a minimal edge reader over MIF
+//! frontmatter ([`read_edges`]).
+//!
+//! Parsing and projection of MIF documents come from `mif-frontmatter`; this
+//! crate reimplements none of it (Requirement 20.2).
+
+mod error;
+mod ids;
+mod instant;
+mod kebab;
+mod reader;
+mod target;
+mod utf16;
+
+pub use error::CoreError;
+pub use ids::{DocId, Principal, Scope};
+pub use instant::Instant;
+pub use kebab::kebab;
+pub use reader::{AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges};
+pub use target::{Target, decode_uri, normalize_bundle_path, resolve_target};
+pub use utf16::cmp_utf16;
