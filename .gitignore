@@ -106,3 +106,8 @@ junit.xml
 
 # Project specific
 *.local
+
+# Evaluation reports, except those kept as the record of a gate
+eval/reports/*
+!eval/reports/phase-*
+!eval/reports/acceptance-*

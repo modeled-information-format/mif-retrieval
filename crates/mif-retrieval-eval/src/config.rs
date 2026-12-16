@@ -122,6 +122,22 @@ pub struct LockedCorpus {
     pub now: Instant,
 }
 
+/// `eval/plugin.lock`: the commit of the Obsidian plugin that parity is
+/// measured against.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginLock {
+    /// The full commit.
+    pub commit: String,
+}
+
+impl PluginLock {
+    /// Reads the file at `path`.
+    pub fn load(path: &Path) -> Result<Self, EvalError> {
+        load_toml(path)
+    }
+}
+
 impl GoldLock {
     /// Reads the file at `path`.
     pub fn load(path: &Path) -> Result<Self, EvalError> {

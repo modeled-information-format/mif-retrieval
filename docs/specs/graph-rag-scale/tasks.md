@@ -109,8 +109,8 @@ owner.
   - [ ] S1.3.1 `AuditRecord` with no document text, appended and fsync'd before each response;
         failure returns HTTP 503
   - [ ] S1.3.2 Segments closing at 5 seconds or 1,000 records; the shipper with delete after
-        confirmed upload; start-up shipping; the 10-minute backlog warning where the S3 sink is configured, tested
-        against MinIO
+        confirmed upload; start-up shipping; the 10-minute backlog warning where the S3
+        sink is configured, tested against MinIO
   - [ ] S1.3.3 Crash test between the append and the response
   - _Requirements: 2.1, 2.3; Design: Audit, Decision log D21_
 

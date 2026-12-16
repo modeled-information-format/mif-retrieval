@@ -30,6 +30,7 @@ mif-embed = "0.15.0"
 mif-frontmatter = "0.15.0"
 mif-problem = "0.15.0"
 mif-schema = "0.15.0"
+mif-store = "0.15.0"
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 regex = "1.13.2"

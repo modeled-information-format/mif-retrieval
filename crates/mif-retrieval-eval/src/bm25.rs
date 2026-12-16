@@ -1,7 +1,7 @@
 //! The BM25 check that removes questions plain keyword search answers.
 
 use mif_retrieval_core::DocId;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use crate::{Corpus, EvalError};
 
@@ -31,6 +31,18 @@ pub fn estimate_tokens(text: &str) -> usize {
 impl Bm25 {
     /// Indexes every passage of `corpus`.
     pub fn build(corpus: &Corpus) -> Result<Self, EvalError> {
+        let passages = corpus.docs().iter().flat_map(|doc| {
+            mif_embed::passages::passages(&doc.projection, &estimate_tokens)
+                .into_iter()
+                .map(|passage| (doc.id.as_str(), passage.text))
+        });
+        Self::of_passages(passages)
+    }
+
+    /// Indexes `(document, text)` pairs.
+    pub fn of_passages<'a>(
+        passages: impl IntoIterator<Item = (&'a str, impl AsRef<str>)>,
+    ) -> Result<Self, EvalError> {
         let mut db = Connection::open_in_memory()?;
         db.execute_batch(
             "CREATE VIRTUAL TABLE passages USING fts5(doc UNINDEXED, text, tokenize = 'unicode61')",
@@ -38,13 +50,8 @@ impl Bm25 {
         let tx = db.transaction()?;
         {
             let mut insert = tx.prepare("INSERT INTO passages (doc, text) VALUES (?1, ?2)")?;
-            let passages = corpus.docs().iter().flat_map(|doc| {
-                mif_embed::passages::passages(&doc.projection, &estimate_tokens)
-                    .into_iter()
-                    .map(|passage| (doc.id.as_str(), passage.text))
-            });
             for (doc, text) in passages {
-                insert.execute(params![doc, text])?;
+                insert.execute(params![doc, text.as_ref()])?;
             }
         }
         tx.commit()?;
@@ -53,28 +60,37 @@ impl Bm25 {
 
     /// The top passage for `question`, matching any of its words.
     pub fn top(&self, question: &str) -> Result<Option<Hit>, EvalError> {
+        Ok(self.search(question, 1)?.into_iter().next())
+    }
+
+    /// The best `limit` documents for `question`, each with its best passage.
+    pub fn search(&self, question: &str, limit: usize) -> Result<Vec<Hit>, EvalError> {
         let query: Vec<String> = question
             .split(|c: char| !c.is_alphanumeric())
             .filter(|word| !word.is_empty())
             .map(|word| format!("\"{word}\""))
             .collect();
         if query.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        let row: Option<(String, String)> = self
-            .db
-            .query_row(
-                "SELECT doc, text FROM passages WHERE passages MATCH ?1 \
-                 ORDER BY bm25(passages), rowid LIMIT 1",
-                params![query.join(" OR ")],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        row.map(|(doc, text)| {
-            DocId::parse(&doc)
-                .map(|doc| Hit { doc, text })
-                .map_err(|e| EvalError::InvalidCorpus(e.to_string()))
-        })
-        .transpose()
+        let mut statement = self.db.prepare(
+            "SELECT doc, text FROM passages WHERE passages MATCH ?1 \
+             ORDER BY bm25(passages), rowid",
+        )?;
+        let mut rows = statement.query(params![query.join(" OR ")])?;
+        let mut hits: Vec<Hit> = Vec::new();
+        while hits.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let doc: String = row.get(0)?;
+            let doc = DocId::parse(&doc).map_err(|e| EvalError::InvalidCorpus(e.to_string()))?;
+            if hits.iter().all(|hit| hit.doc != doc) {
+                hits.push(Hit {
+                    doc,
+                    text: row.get(1)?,
+                });
+            }
+        }
+        Ok(hits)
     }
 }

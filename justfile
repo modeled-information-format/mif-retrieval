@@ -38,17 +38,28 @@ msrv:
 hooks:
     git config core.hooksPath .githooks
 
-# Fast evaluation on the fixture corpus. Nothing to evaluate until task 0.5.4.
+# Fast evaluation: the fixture corpus with cached vectors, so no model is needed
 eval-ci:
-    @echo "eval-ci: SKIPPED, no harness yet (concept task 0.5.4)"
+    cargo run -q -p mif-retrieval-cli -- eval run --name fixture --corpus fixtures/corpus \
+        --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
+    @echo "eval-ci: no arm fell below its baseline"
 
-# Write the fixture's cached vectors (concept task 1.5.5)
+# Write the fixture's cached vectors
 eval-cache:
-    @echo "eval-cache: not implemented yet (concept task 1.5.5)" >&2; exit 1
+    cargo run -q --release -p mif-retrieval-cli -- eval run --name fixture \
+        --corpus fixtures/corpus --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
-# Full evaluation on the pinned local clones (concept task 0.5.4)
+# Full evaluation: the proving vault and the pinned local clones, with latency. Needs
+# MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
 eval-full:
-    @echo "eval-full: not implemented yet (concept task 0.5.4)" >&2; exit 1
+    : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
+    : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
+    cargo build -q --release -p mif-retrieval-cli
+    target/release/mif-retrieval eval run --name proving --corpus fixtures/proving/corpus \
+        --time 20 --report eval/reports/proving.json
+    target/release/mif-retrieval eval run --name design-patterns-for-ai \
+        --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 \
+        --report eval/reports/design-patterns-for-ai.json
 
 # The concept acceptance run (concept task 4.4.1)
 acceptance:

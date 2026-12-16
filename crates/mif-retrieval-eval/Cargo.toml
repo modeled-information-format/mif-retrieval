@@ -18,6 +18,7 @@ workspace = true
 [dependencies]
 mif-embed.workspace = true
 mif-problem.workspace = true
+mif-store.workspace = true
 mif-retrieval-core.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true

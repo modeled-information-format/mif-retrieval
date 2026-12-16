@@ -1508,6 +1508,7 @@ dependencies = [
  "clap",
  "mif-problem",
  "mif-retrieval-eval",
+ "serde_json",
 ]
 
 [[package]]
@@ -1534,6 +1535,7 @@ dependencies = [
  "mif-problem",
  "mif-retrieval-core",
  "mif-schema",
+ "mif-store",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1577,6 +1579,17 @@ dependencies = [
  "mif-core",
  "mif-problem",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mif-store"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d801b832c401dfdce76adcf4a71109c928faa232d58ddfb5831789c790787c1"
+dependencies = [
+ "mif-problem",
+ "rusqlite",
  "thiserror 2.0.21",
 ]
 

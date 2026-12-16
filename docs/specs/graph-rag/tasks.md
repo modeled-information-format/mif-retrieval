@@ -137,7 +137,8 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving vault and on the
         local clones read from
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
-        named when a clone is not at the commit in `eval/gold.lock` or `eval/plugin.lock`
+        named when a clone lacks the commit in `eval/gold.lock` or is not at the one in
+        `eval/plugin.lock`
   - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
         `eval/sanity/` with their sources and licenses; run them when the pipeline or harness
         changes and report the scores without gating on them

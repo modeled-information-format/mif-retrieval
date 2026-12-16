@@ -1,0 +1,222 @@
+//! The passages of a corpus with their vectors, computed or read from a
+//! committed cache (decision D24).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use mif_embed::{Embedder, passages::Span};
+use mif_retrieval_core::DocId;
+use serde::{Deserialize, Serialize};
+
+use crate::gold::{GoldItem, digest};
+use crate::{Corpus, EvalError};
+
+/// One passage of a document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexedPassage {
+    /// The document.
+    pub doc: DocId,
+    /// The heading the passage stands under.
+    pub heading: Option<String>,
+    /// The text that is embedded: header and body.
+    pub text: String,
+    /// The body alone.
+    pub body: String,
+    /// `(start_char, end_char, start_line, end_line)` in the document's body.
+    pub span: Option<Span>,
+    /// Tokens of `text` by the embedder's tokenizer.
+    pub tokens: usize,
+    /// The vector of `text`.
+    pub vector: Vec<f32>,
+}
+
+/// A corpus's passages and a gold set's questions, embedded by one model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Embedded {
+    /// The model.
+    pub model: String,
+    /// The model files' commit, when known.
+    pub revision: Option<String>,
+    /// What the vectors were computed from; see [`Embedded::source_digest`].
+    pub source: String,
+    /// The passages, by document in path order; a document's first passage is
+    /// its summary.
+    pub passages: Vec<IndexedPassage>,
+    /// The vector of each question.
+    pub questions: BTreeMap<String, Vec<f32>>,
+}
+
+/// The first line of a cache file. The vectors follow it as little-endian
+/// `f32`: one for each passage, then one for each question.
+#[derive(Debug, Serialize, Deserialize)]
+struct Header {
+    model: String,
+    revision: Option<String>,
+    source: String,
+    dim: usize,
+    passages: Vec<HeaderPassage>,
+    questions: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct HeaderPassage {
+    doc: DocId,
+    heading: Option<String>,
+    text: String,
+    body: String,
+    span: Option<[usize; 4]>,
+    tokens: usize,
+}
+
+/// Splits `corpus` into passages and embeds them.
+pub fn embed_corpus(
+    corpus: &Corpus,
+    embedder: &Embedder,
+) -> Result<Vec<IndexedPassage>, EvalError> {
+    let mut passages = Vec::new();
+    for doc in corpus.docs() {
+        let split = embedder.passages(&doc.projection);
+        let texts: Vec<&str> = split.iter().map(|p| p.text.as_str()).collect();
+        let vectors = embedder.embed_passages(&texts)?;
+        for (passage, vector) in split.into_iter().zip(vectors) {
+            passages.push(IndexedPassage {
+                doc: doc.id.clone(),
+                heading: passage.heading,
+                tokens: embedder.token_count(&passage.text)?,
+                text: passage.text,
+                body: passage.body,
+                span: passage.span,
+                vector,
+            });
+        }
+    }
+    Ok(passages)
+}
+
+impl Embedded {
+    /// Puts the embedded `passages` of `corpus` together with the vectors of
+    /// the questions of `items`.
+    pub fn compute(
+        corpus: &Corpus,
+        items: &[GoldItem],
+        passages: Vec<IndexedPassage>,
+        embedder: &Embedder,
+    ) -> Result<Self, EvalError> {
+        let texts: Vec<&str> = items.iter().map(|i| i.question.as_str()).collect();
+        let vectors = embedder.embed_passages(&texts)?;
+        Ok(Self {
+            model: embedder.model_id().to_string(),
+            revision: embedder.model_revision().map(str::to_string),
+            source: Self::source_digest(corpus, items),
+            passages,
+            questions: texts.into_iter().map(str::to_string).zip(vectors).collect(),
+        })
+    }
+
+    /// A digest of every document and question, to tell whether cached vectors
+    /// are still those of this corpus and gold set.
+    pub fn source_digest(corpus: &Corpus, items: &[GoldItem]) -> String {
+        let docs = corpus
+            .docs()
+            .iter()
+            .map(|d| format!("{}\n{}\n{}", d.path, d.projection, d.body));
+        let questions = items.iter().map(|i| i.question.clone());
+        let parts: Vec<String> = docs
+            .chain(questions)
+            .map(|part| digest(&part, 64))
+            .collect();
+        digest(&parts.join("\n"), 64)
+    }
+
+    /// Writes the cache file at `path`.
+    pub fn write(&self, path: &Path) -> Result<(), EvalError> {
+        let header = Header {
+            model: self.model.clone(),
+            revision: self.revision.clone(),
+            source: self.source.clone(),
+            dim: self.passages.first().map_or(0, |p| p.vector.len()),
+            passages: self
+                .passages
+                .iter()
+                .map(|p| HeaderPassage {
+                    doc: p.doc.clone(),
+                    heading: p.heading.clone(),
+                    text: p.text.clone(),
+                    body: p.body.clone(),
+                    span: p
+                        .span
+                        .map(|s| [s.start_char, s.end_char, s.start_line, s.end_line]),
+                    tokens: p.tokens,
+                })
+                .collect(),
+            questions: self.questions.keys().cloned().collect(),
+        };
+        let mut bytes =
+            serde_json::to_vec(&header).map_err(|e| EvalError::Config(e.to_string()))?;
+        bytes.push(b'\n');
+        let vectors = self.passages.iter().map(|p| &p.vector);
+        for value in vectors.chain(self.questions.values()).flatten() {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        crate::write_file(path, &bytes)
+    }
+
+    /// Reads a cache file, failing when it was not computed from `corpus` and
+    /// `items`.
+    pub fn read(path: &Path, corpus: &Corpus, items: &[GoldItem]) -> Result<Self, EvalError> {
+        let bad = |why: &str| EvalError::Config(format!("{}: {why}", path.display()));
+        let bytes = std::fs::read(path).map_err(|source| EvalError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let end = bytes.iter().position(|b| *b == b'\n');
+        let (head, rest) = end
+            .and_then(|end| bytes.split_at_checked(end))
+            .ok_or_else(|| bad("no header line"))?;
+        let header: Header = serde_json::from_slice(head).map_err(|e| bad(&e.to_string()))?;
+        let expected = Self::source_digest(corpus, items);
+        if header.source != expected {
+            return Err(bad(&format!(
+                "out of date: computed from {}, not from this corpus and gold set ({expected}); \
+                 run `just eval-cache`",
+                header.source
+            )));
+        }
+        let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();
+        let numbers: Vec<f32> = numbers.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        if header.dim == 0
+            || numbers.len() != header.dim * (header.passages.len() + header.questions.len())
+        {
+            return Err(bad("the vectors do not match the header"));
+        }
+        let mut vectors = numbers.chunks(header.dim).map(<[f32]>::to_vec);
+        let passages = header
+            .passages
+            .into_iter()
+            .zip(vectors.by_ref())
+            .map(|(p, vector)| IndexedPassage {
+                doc: p.doc,
+                heading: p.heading,
+                text: p.text,
+                body: p.body,
+                span: p
+                    .span
+                    .map(|[start_char, end_char, start_line, end_line]| Span {
+                        start_char,
+                        end_char,
+                        start_line,
+                        end_line,
+                    }),
+                tokens: p.tokens,
+                vector,
+            })
+            .collect();
+        Ok(Self {
+            model: header.model,
+            revision: header.revision,
+            source: header.source,
+            passages,
+            questions: header.questions.into_iter().zip(vectors).collect(),
+        })
+    }
+}
