@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
 # Formatting and lints before every commit. Enable with `just hooks`.
+# Git skips pre-merge-commit when a merge had conflicts and runs this hook on
+# the commit that concludes it, so such a commit gets every gate here.
 set -euo pipefail
+if git rev-parse --quiet --verify MERGE_HEAD >/dev/null; then
+  exec just check
+fi
 exec just fmt-check lint

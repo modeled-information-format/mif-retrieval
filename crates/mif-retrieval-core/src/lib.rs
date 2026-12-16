@@ -24,6 +24,8 @@ pub use error::CoreError;
 pub use ids::{DocId, Principal, Scope};
 pub use instant::Instant;
 pub use kebab::kebab;
-pub use reader::{AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges};
+pub use reader::{
+    AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
+};
 pub use target::{Target, decode_uri, normalize_bundle_path, resolve_target};
 pub use utf16::cmp_utf16;

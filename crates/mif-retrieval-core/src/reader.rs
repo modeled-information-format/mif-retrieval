@@ -3,9 +3,10 @@
 //! It reads the edges a document authors: `relationships[]`, `entities[]`,
 //! `citations[]`, PROV lineage, and body links under `## Relationships`. It
 //! resolves nothing against an index: a [`AuthoredEdge::target`] says what the
-//! text names, and [`AuthoredEdge::into_edge`] turns it into an [`Edge`] with a
-//! caller's path lookup.
+//! text names, and [`resolve_edges`] turns authored edges into [`Edge`]s with a
+//! caller's document lookup.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -101,7 +102,7 @@ pub struct AuthoredEdge {
 }
 
 impl AuthoredEdge {
-    /// Turns the edge into an [`Edge`] from `doc`.
+    /// Turns the edge into an [`Edge`] from `doc`; see [`resolve_edges`].
     ///
     /// `lookup` says which known document a path or concept URN names, and is
     /// not asked about other targets. An edge whose target names no known
@@ -110,7 +111,7 @@ impl AuthoredEdge {
     /// Returns `None` for an unresolved citation, and for unresolved lineage
     /// that is not a `urn:mif:`: those fields also hold free text and outside
     /// identifiers, which are not edges.
-    pub fn into_edge(self, doc: &DocId, lookup: impl Fn(&Target) -> Option<DocId>) -> Option<Edge> {
+    fn into_edge(self, doc: &DocId, lookup: impl Fn(&Target) -> Option<DocId>) -> Option<Edge> {
         let dst = match &self.target {
             Target::ConceptUrn(_) | Target::Path(_) => lookup(&self.target),
             Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
@@ -136,6 +137,36 @@ impl AuthoredEdge {
             metadata: self.metadata,
         })
     }
+}
+
+/// Resolves the edges `doc` authors.
+///
+/// `lookup` says which known document a path or concept URN names. An edge
+/// whose target names no known document is kept dangling (`dst` is `None`),
+/// except an unresolved citation, and unresolved lineage that is not a
+/// `urn:mif:`: those fields also hold free text and outside identifiers.
+///
+/// A body link to a document that a frontmatter relationship already targets
+/// is dropped here, because the relationship may name it by URN and the body
+/// line by path.
+pub fn resolve_edges(
+    doc: &DocId,
+    authored: Vec<AuthoredEdge>,
+    lookup: impl Fn(&Target) -> Option<DocId>,
+) -> Vec<Edge> {
+    let mut edges: Vec<Edge> = authored
+        .into_iter()
+        .filter_map(|e| e.into_edge(doc, &lookup))
+        .collect();
+    let related: BTreeSet<DocId> = edges
+        .iter()
+        .filter(|e| e.origin == EdgeOrigin::Relationship)
+        .filter_map(|e| e.dst.clone())
+        .collect();
+    edges.retain(|e| {
+        e.origin != EdgeOrigin::BodyLink || e.dst.as_ref().is_none_or(|d| !related.contains(d))
+    });
+    edges
 }
 
 /// A MIF document read from Markdown.
@@ -191,7 +222,7 @@ pub fn read_document(path: &str, markdown: &str) -> Result<ReadDocument, CoreErr
 ///
 /// - A citation is read only when its `url` names a concept or a path.
 /// - A lineage value is read only when it names a concept, another
-///   `urn:mif:`, or a path. [`AuthoredEdge::into_edge`] drops a citation or
+///   `urn:mif:`, or a path. [`resolve_edges`] drops a citation or
 ///   lineage path that names no document.
 /// - A body link is an edge only when no frontmatter relationship has the
 ///   same resolved target.
@@ -518,11 +549,7 @@ Text.
         let doc = read_document("sub/c.md", DOC).unwrap();
         let id = doc.id.clone().unwrap();
         let a = DocId::parse("a1a1a1a1-0000-4000-8000-000000000001").unwrap();
-        let edges: Vec<Edge> = doc
-            .edges
-            .into_iter()
-            .filter_map(|e| e.into_edge(&id, known("a.md", &a)))
-            .collect();
+        let edges = resolve_edges(&id, doc.edges, known("a.md", &a));
         assert_eq!(edges[0].dst.as_ref(), Some(&a));
         // The unresolved citation `/sub/d.md` is gone; the rest dangle,
         // the concept URN no document has included.
@@ -551,12 +578,27 @@ Text.
             "citations": [{"url": "doi:10.1000/xyz"}, {"url": "/a.md"}],
         });
         let a = DocId::parse("a1a1a1a1-0000-4000-8000-000000000001").unwrap();
-        let edges: Vec<Edge> = read_edges("sub/c.md", &projection, "")
-            .into_iter()
-            .filter_map(|e| e.into_edge(&a, known("a.md", &a)))
-            .collect();
+        let authored = read_edges("sub/c.md", &projection, "");
+        let edges = resolve_edges(&a, authored, known("a.md", &a));
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].dst_raw, "/a.md");
+    }
+
+    #[test]
+    fn a_body_mirror_of_a_urn_relationship_is_one_edge() {
+        let a = DocId::parse("a1a1a1a1-0000-4000-8000-000000000001").unwrap();
+        let projection = serde_json::json!({
+            "relationships": [{"type": "derived-from", "target": a.as_str()}],
+        });
+        let body = "## Relationships\n\n- derived-from [A](/a.md)\n- uses [T](/tool.md)\n";
+        let lookup = |t: &Target| match t {
+            Target::Path(p) if p == "a.md" => Some(a.clone()),
+            Target::ConceptUrn(_) => Some(a.clone()),
+            _ => None,
+        };
+        let edges = resolve_edges(&a, read_edges("c.md", &projection, body), lookup);
+        let raw: Vec<_> = edges.iter().map(|e| e.dst_raw.as_str()).collect();
+        assert_eq!(raw, [a.as_str(), "/tool.md"]);
     }
 
     #[test]
