@@ -63,6 +63,7 @@ concept's are written "concept Requirement N".
 | Scope file | The index file holding one scope's documents |
 | Indexer identity | The cloud identity that alone writes one scope's files and prefixes |
 | Reader | A server process answering queries from local copies of scope files |
+| Copy age | Time since a reader last confirmed that the copy it serves is the newest replica or snapshot; a copy of an index that has not changed does not age while the checks succeed |
 | Quarter | A calendar quarter in UTC, the period an audit key covers |
 
 ## Requirements
@@ -154,7 +155,7 @@ locally, so that queries stay fast and the index survives a lost host.
    replica to a new local file and SHALL swap to it atomically.
 3. IF a restore fails, THEN the reader SHALL keep serving the last good copy
    and SHALL report its age.
-4. WHILE a reader's copy is older than the staleness limit, the reader SHALL
+4. WHILE a reader's copy age exceeds the staleness limit, the reader SHALL
    mark every response stale.
 
 ### 5. Publish enterprise index snapshots
@@ -283,3 +284,57 @@ attackers find them.
    the team and enterprise tiers each quarter and SHALL record its findings.
 3. IF a test would call a cloud service, THEN the test SHALL use an in-memory
    stand-in or MinIO instead, except the phase S2 acceptance runs.
+
+### 11. Monitor the service
+
+**User Story:** As an operator, I want traces and metrics in the monitoring
+system I already use, so that I can find the stage that makes a request slow
+or fail.
+
+**Acceptance Criteria:**
+
+1. WHERE telemetry is switched on, the server SHALL export traces and metrics
+   over the OpenTelemetry protocol (OTLP) to a configured endpoint, with one
+   span for each pipeline stage and each call to an outside service.
+2. WHEN a request carries W3C trace context, the server SHALL continue that
+   trace, and SHALL write the trace identifier to its logs and the audit
+   record.
+3. WHERE telemetry is switched on, the server SHALL export request rate,
+   errors, latency, fallbacks, index age, audit backlog, and hosted-model
+   usage as metrics.
+4. The server SHALL apply concept Requirement 22.4 to traces and metrics, and
+   SHALL NOT use a principal or document identifier as a metric label.
+5. IF the telemetry endpoint is slow or unreachable, THEN the server SHALL
+   drop telemetry and count what it dropped, and SHALL NOT delay or fail a
+   request.
+6. The deployment SHALL keep each scope's telemetry in the AWS Region
+   configured for that scope.
+7. WHEN the harness reports cost, the report SHALL include the cost of
+   telemetry.
+8. The server SHALL leave telemetry switched off until the deployment switches
+   it on, and WHILE it is off SHALL export nothing and SHALL serve every
+   request, write its logs, and record its audit trail as it does when
+   telemetry is on.
+
+### 12. Know when the service is unhealthy
+
+**User Story:** As an operator, I want health checks and signals my platform
+can act on, so that I learn of a failure before the people who use the service
+do.
+
+**Acceptance Criteria:**
+
+1. The server SHALL offer separate liveness and readiness checks, and SHALL
+   report that it is not ready until it holds a verified index and can write
+   audit records.
+2. The project SHALL supply optional example alert rules for latency over
+   budget, error rate, a server that is not ready, a stale index, a failed
+   restore or verification, audit backlog, replication log size, and missing
+   audit keys.
+3. Each example rule SHALL name a runbook and SHALL NOT name a recipient or a
+   channel; the server SHALL NOT send an alert or open an issue itself, since
+   the adopter's platform decides how a signal is handled.
+4. WHEN a tier's gate runs, a test SHALL cause the condition of every example
+   rule of that tier, and the gate SHALL fail unless each rule fires.
+5. The example rules SHALL use the design's default targets, and the
+   deployment SHALL be able to change each one.

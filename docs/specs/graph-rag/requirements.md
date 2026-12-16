@@ -530,3 +530,25 @@ rest on something that runs.
    and the pinned corpus, and SHALL use no cloud service.
 4. WHEN the acceptance passes, the project SHALL record the result for the
    owner, and the scale spec set's work SHALL NOT start before it.
+
+### 22. Show what the server and the indexer are doing
+
+**User Story:** As an operator, I want structured logs that hold no private
+text, so that a slow or failed request can be explained without exposing what
+was asked or found.
+
+**Acceptance Criteria:**
+
+1. The server and the indexer SHALL write structured JSON logs to standard
+   error or a configured file, and SHALL write nothing to standard output
+   except protocol messages while serving over it.
+2. WHEN a request finishes, the server SHALL log its request identifier, tool,
+   outcome, duration, time per pipeline stage, result count, and index
+   version.
+3. WHEN a stage falls back or fails, the server SHALL log a warning with the
+   request identifier and the problem type.
+4. The server and the indexer SHALL NOT write query text, document text,
+   credentials, or personal-data values to a log at any level.
+5. The concept SHALL send no telemetry off the machine.
+6. WHEN the harness reports latency, the report SHALL break it down by
+   pipeline stage.

@@ -119,7 +119,7 @@ defined here.
 Every decision below was settled by the owner on 2026-12-16 or 2026-12-17
 unless marked as derived. A change to any of them needs a new recorded owner
 decision. Decision numbers are shared with the scale design, which holds D4 to
-D7, D19, D21, D22, and D29 to D31.
+D7, D19, D21, D22, D29 to D31, and D36 to D38.
 
 | # | Decision | Basis |
 | --- | --- | --- |
@@ -147,6 +147,7 @@ D7, D19, D21, D22, and D29 to D31.
 | D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
 | D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; D34 decides multi-hop questions; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
 | D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned vault and the proving vault, and also requires that the graph arm does not score below arm 4 on the pinned vault alone. The pinned vault has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
+| D35 | Structured JSON logs on standard error from phase 1, built from a fixed set of fields, with no query or document text at any level; events from libraries are dropped | Owner (dropping library events derived from review) |
 
 ## Architecture
 
@@ -192,7 +193,7 @@ flowchart LR
 
 | Crate | Responsibility | Requirements |
 | --- | --- | --- |
-| `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, the `RetrievalStore` trait, problem types | 1, 3, 9, 11 |
+| `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, the `RetrievalStore` trait, problem types, log events | 1, 3, 9, 11, 22 |
 | `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (gte-modernbert-base, Qwen3-Embedding-0.6B, MiniLM through `mif-embed`, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
 | `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
 | `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
@@ -735,6 +736,42 @@ revision a client asks for among 2025-06-18, 2025-11-25, and 2026-07-28
 (rmcp's `LATEST`), so clients that still send `initialize` work; the server
 keeps no state between calls under any of them (Requirement 12.5).
 
+### Logging (satisfies Requirement 22)
+
+`mif-retrieval-core` defines the log events as Rust types, and
+`mif-retrieval-cli` writes them with `tracing` and `tracing-subscriber`, one
+JSON object per line, to standard error or to the file named by `--log-file`.
+The level comes from `--log-level` (default `info`). Standard output carries
+only MCP messages while the server runs (Requirement 22.1).
+
+| Event | Level | Fields besides `at` |
+| --- | --- | --- |
+| `request` | info | `request_id`, `tool`, `outcome` (ok, abstained, or a problem type), `duration_ms`, `stages` (milliseconds by stage), `results`, `index_version` |
+| `stage` | warn | `request_id`, `stage`, `fallback` or `failed`, `problem_type` |
+| `index` | info | `run_id`, `added`, `changed`, `removed`, `skipped`, `duration_ms`, `index_version` |
+| `lifecycle` | info | `started` or `stopped`, `version`, `index_version` |
+
+The server makes `request_id`, a ULID, when a request arrives. The stages are
+`understand`, `embed`, `lexical`, `dense`, `graph`, `fuse`, `rerank`, and
+`assemble`; a stage that did not run is absent.
+
+**Nothing private** (Requirement 22.4, D35). An event has no free-text field:
+every string is an enumeration value, a problem type, a version, or an
+identifier the server made. A problem's `detail`, which can quote an argument
+or a document, is returned to the caller and never logged. The subscriber
+accepts events from this workspace's crates only, at every level and whatever
+`RUST_LOG` says, because libraries log content: rmcp 3.13 writes each whole
+request and response at trace level. The panic hook logs the source location
+and not the message. Documents the indexer skips are named in the build
+report, not in the log.
+
+**Nothing leaves the machine** (Requirement 22.5). The concept has no exporter
+and no telemetry dependency; `deny.toml` bans the `opentelemetry` crates until
+the scale work adds them behind a feature.
+
+The pipeline returns its stage times with each result, so the harness reports
+latency by stage from the same numbers the log holds (Requirement 22.6).
+
 ### mif-release integration (satisfies Requirement 17)
 
 The loader crate `mif-release-loader-retrieval-index` (loader name
@@ -941,7 +978,7 @@ same steps by hand.
 | `MergeProposal` | `merge_id`, `kept`, `merged`, `evidence`, `tier`, `status` (proposed, accepted, reversed), `proposed_at`, `accepted_at`, `reversed_at` | `entity_merges` |
 | `IndexMeta` | The `index_meta` keys | `index_meta` |
 | `GoldItem` | `id`, `template`, `question_type`, `question`, `answer`, `hops` (documents per hop), `path` (edges), `split_key`, `entities` (gold entity links), `abstain`, `as_of`, `principal`, `split`, `review` | `eval/gold/*.jsonl` |
-| `RunReport` | Arm, metrics by question type with intervals, gates passed and failed, index and model versions, corpus commit, plugin commit | `eval/reports/*.json` |
+| `RunReport` | Arm, metrics by question type with intervals, latency in total and by stage, gates passed and failed, index and model versions, corpus commit, plugin commit | `eval/reports/*.json` |
 
 ## Error handling
 
@@ -960,6 +997,8 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
 | Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
 | Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
+| Log file cannot be opened | Start-up fails naming the path | 22.1 |
+| Log write fails while serving | The event is dropped; the request is answered | 22.1 |
 
 ## Testing strategy
 
@@ -996,6 +1035,13 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 - **Acceptance** runs as described above through `just acceptance`, from a
   fresh local clone of the repository, and by hand from the tutorial.
 - **Evaluation** runs as described above.
+
+- **Logging tests** run the server and the indexer at the most verbose level
+  over documents and queries holding canary text, a canary credential, and
+  invented personal data, through successful, refused, fallback, and panicking
+  requests. They check that no canary appears in the log, that standard output
+  holds only protocol messages, and that each request logs one `request`
+  event with every field.
 
 ## Upstream changes
 

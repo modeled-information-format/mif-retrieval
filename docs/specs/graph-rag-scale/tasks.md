@@ -109,7 +109,8 @@ owner.
   - [ ] S1.3.1 `AuditRecord` with no document text, appended and fsync'd before each response;
         failure returns HTTP 503
   - [ ] S1.3.2 Segments closing at 5 seconds or 1,000 records; the shipper with delete after
-        confirmed upload; start-up shipping; the 10-minute backlog alert
+        confirmed upload; start-up shipping; the 10-minute backlog warning where the S3 sink is configured, tested
+        against MinIO
   - [ ] S1.3.3 Crash test between the append and the response
   - _Requirements: 2.1, 2.3; Design: Audit, Decision log D21_
 
@@ -117,7 +118,7 @@ owner.
   - [ ] S1.4.1 Pin the latest Litestream 0.5.x release with its checksum; write
         `deploy/litestream.yml` with one `dbs` entry per scope, a singular `replica`, and
         `sync-interval: 1s`, from its configuration reference
-  - [ ] S1.4.2 The WAL-size alert at 256 MB; the `replicator` policy with delete only under its
+  - [ ] S1.4.2 The WAL-size warning at 256 MB; the `replicator` policy with delete only under its
         replica prefix
   - _Requirements: 4.1, 10.1; Design: Team tier: Litestream, Infrastructure files, Decision log D4_
 
@@ -135,22 +136,39 @@ owner.
         built and attested by the release pipeline
   - _Requirements: 9.4; Design: Publishing, the loader, and the knowledge base_
 
-- [ ] S1.7 Measure the team tier
-  - [ ] S1.7.1 p95 at 10 queries per second on the pinned corpus split into 10 scopes, in the
+- [ ] S1.7 Add telemetry, health checks, and example alert rules
+  - [ ] S1.7.1 The `otel` feature, off until `server.toml` switches it on: spans for stages and for
+        calls to S3 and the token issuer, `traceparent`, the sampling ratio, the team tier's
+        metrics, the bounded queue with its drop count, and the Region check; lift the
+        `opentelemetry` ban in `deny.toml`; build the server image with the feature, and test an
+        export from that image
+  - [ ] S1.7.2 `trace_id` in logs and the audit record; the `readiness`, `limit`,
+        `refresh_failed`, and `telemetry_dropped` events; the canary, hanging-endpoint, and
+        telemetry-off tests
+  - [ ] S1.7.3 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
+  - [ ] S1.7.4 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
+        runbook per rule under `docs/runbooks/`, the CI checks, and the rule test with Prometheus
+        and MinIO in containers
+  - _Requirements: 11.1 to 11.6, 11.8, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
+    log D36, D37, D38_
+
+- [ ] S1.8 Measure the team tier
+  - [ ] S1.8.1 p95 at 10 queries per second on the pinned corpus split into 10 scopes, in the
         nightly MinIO job
-  - [ ] S1.7.2 If S1.7.1's p95 exceeds 1.2 s and the profile shows dense search as the largest
+  - [ ] S1.8.2 If S1.8.1's p95 exceeds 1.2 s and the profile shows dense search as the largest
         share, add a `usearch` sidecar per scope file, rebuilt at index time and checked against
         brute force for recall of at least 0.99; otherwise record the measurement and the profile
   - _Requirements: 7.1; Design: Budgets and gates_
 
-- [ ] S1.8 Phase S1 gate: zero leakage across all access-control, pivot, and cross-scope tests; team
-      p95 within 1.2 s; restore and stale-copy tests pass
-  - _Requirements: 1, 4, 7.1; Design: Budgets and gates_
+- [ ] S1.9 Phase S1 gate: zero leakage across all access-control, pivot, and cross-scope tests; team
+      p95 within 1.2 s; restore and stale-copy tests pass; every team example rule
+      fires; no canary in telemetry
+  - _Requirements: 1, 4, 7.1, 11.4, 12.4; Design: Budgets and gates_
 
-- [ ] S1.9 Start the quarterly red-team exercise **(owner schedules)**
-  - [ ] S1.9.1 Write `docs/how-to/red-team.md` with the design's attack list and the evidence to
+- [ ] S1.10 Start the quarterly red-team exercise **(owner schedules)**
+  - [ ] S1.10.1 Write `docs/how-to/red-team.md` with the design's attack list and the evidence to
         keep
-  - [ ] S1.9.2 Run it against the team tier and record findings under `docs/security/red-team/`;
+  - [ ] S1.10.2 Run it against the team tier and record findings under `docs/security/red-team/`;
         repeat each quarter and against the enterprise tier once phase S2 passes
   - _Requirements: 10.2; Design: Budgets and gates_
 
@@ -165,7 +183,9 @@ owner.
   - [ ] S2.2.1 `BedrockEmbedder` and `BedrockReranker` behind the `bedrock` feature, with model
         identifiers per index and the personal-data guard; tests against an in-memory stand-in for
         the SDK client
-  - _Requirements: 6.1, 6.2; Design: Hosted models, Decision log D8_
+  - [ ] S2.2.2 Spans for Amazon Bedrock calls, the hosted-model call and token metrics, and their
+        canary tests
+  - _Requirements: 6.1, 6.2, 11.1, 11.3, 11.4; Design: Hosted models, Telemetry, Decision log D8_
 
 - [ ] S2.3 Build and upload snapshots
   - [ ] S2.3.1 `mif-retrieval snapshot build`: `VACUUM INTO`, rollback-journal mode, and
@@ -179,17 +199,23 @@ owner.
         then `current.json` with both digests, written by the promoter role
   - [ ] S2.4.2 Reader polling, digest checks against `current.json`, atomic swap, `immutable=1`
         open, failure reporting; tampered- and overwritten-file tests
-  - _Requirements: 5.3, 5.4, 5.5; Design: Enterprise tier: snapshots_
+  - [ ] S2.4.3 Copy age and verification failures from snapshots in the metrics and example rules
+  - _Requirements: 5.3, 5.4, 5.5, 11.3, 12.2; Design: Enterprise tier: snapshots, Telemetry, Health
+    and alerts_
 
 - [ ] S2.5 Write the infrastructure files and the audit keys
   - [ ] S2.5.1 `deploy/aws/` bucket configurations and the seven IAM policies; the CI policy checks
   - [ ] S2.5.2 Quarterly per-tenant encryption and HMAC keys: `audit-keys create`, the scheduled job
-        14 days ahead and the 7-day alert; envelope encryption per segment, `GenerateMac` hashes;
-        tests against a KMS stub
+        from 14 days ahead that fails at 7 days; envelope encryption per segment, `GenerateMac`
+        hashes; tests against a KMS stub
   - [ ] S2.5.3 The S3 shipper target with Object Lock compliance mode; Region refusal
   - [ ] S2.5.4 `docs/how-to/deploy-enterprise.md` applying every file with the `aws` CLI
-  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1; Design: Audit, Infrastructure files, Decision log D6,
-    D7, D19_
+  - [ ] S2.5.5 KMS spans, the missing-keys metric, the `audit_keys` readiness reason, the
+        `AuditKeysMissing` example rule and its runbook, with their tests
+  - [ ] S2.5.6 The enterprise default targets in the example rules, each changeable, with the rule
+        test run against them
+  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1, 11.1, 12.1 to 12.5; Design: Audit, Infrastructure
+    files, Telemetry, Health and alerts, Decision log D6, D7, D19_
 
 - [ ] S2.6 Implement the purge
   - [ ] S2.6.1 `mif-retrieval purge`: `secure_delete`, the full row list, community summary rebuild,
@@ -210,13 +236,15 @@ owner.
   - [ ] S2.7.3 Measure p95 at 10 queries per second, the cost per 1,000 queries, and the index cost
         per 1,000 documents, by the design's line items
   - [ ] S2.7.4 Run a purge end to end in the named account and keep its audit record
-  - _Requirements: 3.3, 7.2, 7.3, 7.5, 9.3; Design: Budgets and gates, Publishing, the loader, and
-    the knowledge base, Purge_
+  - [ ] S2.7.5 Run with telemetry on, and include it in the cost report
+  - _Requirements: 3.3, 7.2, 7.3, 7.5, 9.3, 11.7; Design: Budgets and gates, Publishing, the
+    loader, and the knowledge base, Purge, Telemetry_
 
 - [ ] S2.8 Phase S2 gate: enterprise p95 within 1.5 s; cost at most 1.00 US dollar per 1,000
       queries; the first real `kb` run confirms direct ingestion; snapshot verification refuses
-      tampered and overwritten files; the purge leaves no copy
-  - _Requirements: 3, 5, 7, 9.3; Design: Budgets and gates_
+      tampered and overwritten files; the purge leaves no copy; every enterprise example
+      rule fires
+  - _Requirements: 3, 5, 7, 9.3, 12.4; Design: Budgets and gates_
 
 ## Phase S3: Communities for corpus-wide questions
 

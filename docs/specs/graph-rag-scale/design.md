@@ -113,6 +113,9 @@ change needs a new recorded owner decision.
 | D29 | The enterprise reference deployment (instance types, count, Region) is named by the owner when phase S2 starts, before any enterprise measurement | Owner (approved deferral) |
 | D30 | The enterprise tier requires a snapshot-building repository that can produce GitHub artifact attestations: public, or private on GitHub Enterprise Cloud. No second signing path | Owner |
 | D31 | Snapshots and restored replicas are served as immutable private copies (`immutable=1`); snapshots are written in rollback-journal mode | Derived from Requirement 5.1 |
+| D36 | Traces and metrics leave the server over OpenTelemetry (OTLP) only, to an OpenTelemetry Collector; the adopter chooses the monitoring system behind it | Owner |
+| D37 | The tool emits signals and the adopter's platform handles them: no recipients, channels, or alert delivery here. Optional example rules are in the Prometheus format, tested in containers | Owner (the rule format derived) |
+| D38 | Telemetry is off until a deployment switches it on, and the example rules are a separate file that need not be loaded | Owner |
 
 ## Architecture
 
@@ -134,8 +137,9 @@ flowchart LR
 A new crate, `mif-retrieval-dist`, holds snapshot build and verification, the
 restore driver, the audit spool and shipper, the KMS key handling, and the
 purge. `mif-retrieval-mcp` gains the HTTP transport and OAuth behind a `http`
-feature, and `mif-retrieval-models` gains the Amazon Bedrock implementations
-behind a `bedrock` feature.
+feature, `mif-retrieval-models` gains the Amazon Bedrock implementations
+behind a `bedrock` feature, and `mif-retrieval-cli` gains the telemetry
+exporter behind an `otel` feature.
 
 ## Components and interfaces
 
@@ -195,8 +199,8 @@ with one `dbs` entry per scope whose `replica` has
 `url: s3://<bucket>/replicas/<tenant>/<scope>/` and `sync-interval: 1s`.
 Litestream 0.5 writes LTX files identified by transaction identifiers (TXIDs)
 and manages checkpoints itself (`checkpoint-interval` and `truncate-page-n`
-left at their defaults); there are no generations. An alert fires when a
-scope's WAL file exceeds 256 MB.
+left at their defaults); there are no generations. A WAL
+file over 256 MB logs a `limit` warning (see Telemetry).
 
 Every 60 seconds a reader lists the newest LTX file under each served scope's
 replica prefix (one S3 LIST request per scope) and restores only when its TXID
@@ -204,10 +208,12 @@ is higher than the TXID of the copy it serves:
 `litestream restore -o <tmp> <replica-url>`, then `PRAGMA integrity_check`,
 then a rename over a fresh path, and new connections open the new file with
 `immutable=1` while queries on the old file finish (D31). A failed restore
-keeps the last good copy and reports its age; a copy older than 10 minutes
-marks every response `stale: true`. Restore traffic is a full copy per change
-per reader; the nightly MinIO harness measures it, and the cost line items
-count LIST and GET requests and bytes.
+keeps the last good copy and reports its age. The age is the time since a poll
+last found the served copy to be the newest, so it grows when a poll or a
+restore fails and stays under the poll interval while an unchanged index is
+checked. An age over 10 minutes marks every response `stale: true`. Restore
+traffic is a full copy per change per reader; the nightly MinIO harness
+measures it, and the cost line items count LIST and GET requests and bytes.
 
 ### Enterprise tier: snapshots (satisfies Requirement 5)
 
@@ -252,8 +258,8 @@ append or the `fsync` fails, the request fails with HTTP 503 (Requirement
 each closed segment and uploads it to
 `s3://<audit-bucket>/audit/<tenant>/<yyyy>/<mm>/<dd>/<server>-<ulid>.jsonl.gz`,
 deleting the local segment only after S3 confirms the upload; segments left
-over at start-up are shipped first. An alert fires when the spool holds
-segments older than 10 minutes. The bucket has Object Lock in compliance mode
+over at start-up are shipped first. Where the S3 sink is configured, a
+segment older than 10 minutes logs a `limit` warning (see Telemetry). The bucket has Object Lock in compliance mode
 with a default retention the adopter sets to their records policy. On the
 team tier the records stay in the local spool, as JSON Lines, unless the S3
 sink is configured.
@@ -275,9 +281,10 @@ key, so equal queries can be counted within a quarter and no dictionary can
 reverse the hash without the key. The record stores `query_ciphertext`,
 `query_nonce`, `query_hmac`, and the two key ARNs. The command
 `mif-retrieval audit-keys create --quarter <yyyy-qn>`, run by the `audit-keys`
-role, creates every
-tenant's keys for a quarter; a scheduled job runs it 14 days before each
-quarter begins and alerts if any tenant lacks keys 7 days before (Requirement
+role, creates the keys any tenant lacks for a quarter. A scheduled job runs it
+every day: from 14 days before a quarter begins it creates the missing keys,
+and before that it only checks. Each run reports how many tenants lack keys,
+and fails with a `limit` warning if any still does 7 days before (Requirement
 3.6).
 
 ### Purge (satisfies Requirements 3.2 to 3.5)
@@ -340,11 +347,12 @@ IAM policies:
 | `reader` | Get and list under `indexes/` and `replicas/` for its tenants |
 | `replicator` | Put, get, list, and delete under its own `replicas/<tenant>/<scope>/` |
 | `audit-writer` | Put under `audit/<tenant>/`; `kms:GenerateDataKey` and `kms:GenerateMac` on its tenants' audit keys |
-| `audit-keys` | `kms:CreateKey`, `kms:CreateAlias`, `kms:TagResource` for audit keys |
+| `audit-keys` | `kms:CreateKey`, `kms:CreateAlias`, `kms:TagResource` for audit keys; `kms:ListAliases` |
 | `purge` | `s3:DeleteObject` and `s3:DeleteObjectVersion` under `indexes/` and `replicas/`; `kms:DisableKey` and `kms:ScheduleKeyDeletion` on audit keys |
 
 `deploy/litestream.yml` is the team template. CI checks every file is valid
-JSON or YAML, that no policy grants a wildcard resource, that only
+JSON or YAML, that no policy grants a wildcard resource except for
+`kms:CreateKey` and `kms:ListAliases`, which accept no narrower one, that only
 `replicator` and `purge` grant a delete, that only `purge` grants
 `DeleteObjectVersion` or key deletion, and that `indexer-build` cannot put
 without `If-None-Match`.
@@ -416,6 +424,114 @@ attributes the enterprise tier needs, and which limit holds: the 41 entries
 that `mif-release`'s knowledge output reference and code enforce, or the 47
 in its decision record 0008.
 
+### Telemetry (satisfies Requirement 11)
+
+Telemetry is off by default (Requirement 11.8, D38). With `enabled = true` and
+an `endpoint` in the `[telemetry]` table of `server.toml`, the server sends
+traces and metrics over OTLP to an OpenTelemetry Collector, which forwards them
+to whatever the adopter uses (D36). While it is off the server starts no
+exporter and opens no connection for it. The server image includes the `otel`
+feature, so switching telemetry on needs no rebuild.
+
+**Logs** are always on. They stay JSON Lines on standard error, as the concept
+design defines, with `trace_id` added to each request's events and four more
+events, so that a deployment without telemetry can act on its logs alone:
+
+| Event | Level | Fields besides `at` |
+| --- | --- | --- |
+| `readiness` | warn when lost, info when regained | `ready`, `reasons` (any of `index_unverified`, `audit_spool`, `audit_keys`) |
+| `limit` | warn when passed and hourly while it lasts, info when cleared | `limit` (`index_age`, `audit_backlog`, `replication_log`, `audit_keys`), `value`, `threshold` |
+| `refresh_failed` | warn | `kind` (poll, restore, verification), `problem_type` |
+| `telemetry_dropped` | warn, at most once a minute | `signal`, `dropped` |
+
+**Traces** (Requirements 11.1, 11.2). A request has one root span named for its
+tool, a child span for each of the concept's pipeline stages, and a client
+span for each call to S3, KMS, Amazon Bedrock, or the token issuer. A
+`traceparent` header makes the root span a child of the caller's. The server
+ignores `baggage`, and samples by its own ratio (`sample_ratio`, default 0.1)
+whatever the caller's sampled flag says, so that a caller cannot raise the
+volume. Metrics count every request and are exported every 60 seconds.
+
+**Metrics** (Requirement 11.3).
+
+| Metric | Kind | Labels |
+| --- | --- | --- |
+| `mif_retrieval_requests_total` | Counter | `tool`, `outcome` |
+| `mif_retrieval_request_duration_seconds` | Histogram | `tool` |
+| `mif_retrieval_stage_duration_seconds` | Histogram | `stage` |
+| `mif_retrieval_fallbacks_total` | Counter | `stage`, `problem_type` |
+| `mif_retrieval_ready` | Gauge: 1 while `/readyz` answers 200, otherwise 0 | None |
+| `mif_retrieval_index_age_seconds` | Gauge: the greatest copy age among the served scopes | None |
+| `mif_retrieval_index_refresh_failures_total` | Counter | `kind` (poll, restore, verification) |
+| `mif_retrieval_audit_backlog_seconds` | Gauge: age of the oldest unshipped segment; absent without the S3 sink | None |
+| `mif_retrieval_replication_log_bytes` | Gauge: the largest WAL file, from the indexer | None |
+| `mif_retrieval_audit_keys_missing` | Gauge: tenants with no keys for the coming quarter, from the daily `audit-keys` job | None |
+| `mif_retrieval_hosted_model_calls_total`, `mif_retrieval_hosted_model_tokens_total` | Counter | `model`, `outcome` |
+| `mif_retrieval_telemetry_dropped_total` | Counter | `signal` |
+
+**Privacy** (Requirement 11.4). Span attributes and labels come from the same
+fixed fields as log events, so neither can hold query or document text. Scope,
+tenant, principal, and document identifiers are never labels; `/status` and
+the audit record answer questions about one of them. The exporter accepts
+spans from this workspace's crates only.
+
+**Failure** (Requirement 11.5). Spans go to a bounded queue that a background
+task exports with a 5-second timeout. A full queue drops the span and counts
+it. The drop count is also in the log, since a broken endpoint cannot receive
+it.
+
+**Residency** (Requirement 11.6). The `[telemetry]` table names the
+endpoint's Region. With telemetry on, the server, the indexer, and the
+`audit-keys` job each refuse to start when any scope they handle is configured
+for another Region, so scopes in two Regions need a process in each.
+
+### Health and alerts (satisfies Requirement 12)
+
+`/livez` answers 200 while the process can serve HTTP. `/readyz` answers 200
+only when every configured scope has a verified copy, the audit spool accepts
+an append and `fsync`, and, on the enterprise tier, the current quarter's keys
+exist; otherwise it answers 503. Both need no token, and neither names a scope
+or a reason; the reason is in the log. A stale copy stays ready, because
+Requirement 4.4 serves it marked stale.
+
+**Handling a signal is the platform's work** (Requirement 12.3, D37). The tool
+emits logs, traces, metrics, and the two health checks. Who is told, where, and
+what opens a ticket are decided in the adopter's monitoring system, and nothing
+here names a person, a channel, or an issue tracker.
+
+**Default targets** (Requirement 12.5):
+
+| Target | Team | Enterprise |
+| --- | --- | --- |
+| Availability over 30 days | 99.5% (3.6 hours down) | 99.9% (43 minutes down) |
+| Failed requests over 10 minutes | At most 1% | At most 1% |
+| p95 latency over 10 minutes | 1.2 s | 1.5 s |
+
+Availability is the share of time `mif_retrieval_ready` is 1; time with no
+report counts as not ready. A failed request is one the server could not
+answer (HTTP 5xx or an internal problem): a refused token, an invalid argument,
+and an abstention are not failures.
+
+`deploy/alerts.example.yml` holds example rules that an adopter may load,
+change, translate, or leave out:
+
+| Rule | Fires when | Tier |
+| --- | --- | --- |
+| `LatencyOverBudget` | p95 latency is over its target | Both |
+| `ErrorRateHigh` | Failed requests are over their target, with at least 20 requests in the 10 minutes | Both |
+| `NotReady` | A server has been not ready, or has not reported, for 5 minutes | Both |
+| `IndexStale` | Copy age exceeds 10 minutes | Both |
+| `IndexRefreshFailed` | Three polls, restores, or verifications fail within 10 minutes, or any verification fails | Both |
+| `AuditBacklog` | The audit backlog exceeds 10 minutes | Both, where the S3 sink is configured |
+| `ReplicationLogLarge` | The replication log exceeds 256 MB | Team |
+| `AuditKeysMissing` | A tenant lacks keys 7 days before a quarter, or the metric has been absent for 2 days | Enterprise |
+
+Each rule names a runbook under `docs/runbooks/`. CI fails when a rule names no
+runbook, when the runbook does not exist, when a rule names a recipient, or
+when it reads a metric the server does not export. The rule test causes each
+condition against a server in containers and checks that Prometheus reports the
+rule as firing (Requirement 12.4).
+
 ### Budgets and gates (satisfies Requirements 7, 10.2)
 
 | Gate | Threshold | Runs |
@@ -427,12 +543,15 @@ in its decision record 0008.
 | Enterprise cost | At most 1.00 US dollar per 1,000 queries | Phase S2 gate |
 | Snapshot tamper and overwrite | Every tampered or overwritten snapshot refused | Every CI run from phase S2 |
 | Purge residue | No copy of a purged canary in any file, object version, or reader copy | Nightly from phase S2 |
+| Example alert rules | Every rule of the tier fires on its condition | Nightly, and the phase S1 and S2 gates |
+| Private text in telemetry | 0 canaries in logs, traces, and metrics | Every CI run from phase S1 |
 | Community arm | Beats arm 4 on aggregate questions under the concept's multi-hop rule | Phase S3 gate |
 
 **Cost line items.** Per 1,000 queries: Amazon Bedrock embedding and rerank
 calls at list price; KMS `GenerateMac` calls and `GenerateDataKey` calls per
 segment; S3 PUT requests for audit, and GET and LIST requests and bytes for
-replica or snapshot polling; and the reader fleet's instance hours at its
+replica or snapshot polling; telemetry ingestion and storage at the list
+price of the monitoring system in use, or zero with telemetry off; and the reader fleet's instance hours at its
 measured throughput. Index cost per 1,000 documents: embedding calls plus
 build compute. The report states the reference deployment.
 
@@ -448,7 +567,7 @@ under `docs/security/red-team/`.
 | --- | --- | --- |
 | `Manifest` | `scope`, `release_version`, `schema_version`, `embedder`, `reranker`, `ontologies`, `sha256`, `bytes`, `built_at` | `manifest.json` beside each snapshot |
 | `CurrentPointer` | `release`, `index_key`, `index_sha256`, `manifest_key`, `manifest_sha256`, `promoted_at`, `attestation_verified` | `current.json` per scope |
-| `AuditRecord` | `at`, `request_id`, `principal`, `scope`, `tool`, `query` (team) or `query_ciphertext`, `query_nonce`, `query_hmac`, `key_arn`, `hmac_key_arn` (enterprise), `as_of`, `results` (id and content hash), `traversal`, `index_version`, `models`, `request_hash`, `citations` | Audit spool, then audit sink |
+| `AuditRecord` | `at`, `request_id`, `trace_id`, `principal`, `scope`, `tool`, `query` (team) or `query_ciphertext`, `query_nonce`, `query_hmac`, `key_arn`, `hmac_key_arn` (enterprise), `as_of`, `results` (id and content hash), `traversal`, `index_version`, `models`, `request_hash`, `citations` | Audit spool, then audit sink |
 | `SpoolSegment` | First line: `segment_id`, `tenant`, `quarter`, `encrypted_data_key`, `key_arn`; then one `AuditRecord` per line | Local spool, then `audit/` in S3 |
 | `ReaderStatus` | `server`, `scopes` (each with snapshot digest or replica TXID and age) | `/status` endpoint |
 
@@ -462,7 +581,9 @@ under `docs/security/red-team/`.
 | No audit keys for the quarter | Enterprise server refuses to start, or fails requests with HTTP 503 at the quarter change | 3.6 |
 | Restore or snapshot verification fails | Last good copy kept; age and failure reported | 4.3, 5.5 |
 | Snapshot upload would overwrite an object | S3 refuses it; the workflow fails | 5.6 |
-| Region mismatch | Reader refuses to start | 3.1 |
+| Region mismatch, telemetry endpoint included | Reader refuses to start | 3.1, 11.6 |
+| Telemetry endpoint slow or unreachable | Telemetry dropped and counted; requests unaffected | 11.5 |
+| No verified index, or the audit spool cannot be written | `/readyz` answers HTTP 503 | 12.1 |
 | Reader has not confirmed a purge in 15 minutes | Listed in the purge result | 3.4 |
 
 ## Testing strategy
@@ -480,6 +601,13 @@ under `docs/security/red-team/`.
   purge against MinIO (versioned buckets) and a KMS stub, checking that no row,
   free page, full-text segment, object version, or reader copy still holds a
   purged canary.
+- **Telemetry tests** export to an in-process collector: canary text in no
+  span, label, or log; a caller's trace continued into the audit record; and
+  p95 unchanged within 5% while the endpoint hangs or refuses connections.
+- **Telemetry-off tests** check that a server with telemetry off opens no
+  exporter connection and returns the same answers, logs, and audit records.
+- **Rule tests** cause each example rule's condition in containers and check
+  that it fires (Requirement 12.4).
 - **Policy tests** run the CI checks on `deploy/aws/` with policies that
   violate each rule.
 - **No test calls AWS** except the phase S2 acceptance runs (Requirement
@@ -493,7 +621,7 @@ under `docs/security/red-team/`.
 | Litestream 0.5 behavior changes | Exact version pinned with its checksum; the nightly restore test |
 | Attestations unavailable for a private adopter repository | D30 makes it a stated prerequisite, checked in task S2.1 |
 | A purge misses a copy | Secure delete, full-text optimize, versioned deletes, reader confirmation, and the nightly residue gate |
-| Quarter keys missing at a quarter change | Keys created 14 days ahead with an alert at 7 days |
+| Quarter keys missing at a quarter change | Keys created 14 days ahead by a daily job, which fails if keys are missing at 7 days; an example rule covers a job that stops reporting |
 | Graph expansion opens a pivot path to forbidden documents | Cross-scope resolution only among held scopes, masking at every hop, pivot metrics, the quarterly red team |
 
 ## Relationships
