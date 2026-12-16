@@ -111,3 +111,6 @@ junit.xml
 eval/reports/*
 !eval/reports/phase-*
 !eval/reports/acceptance-*
+
+# Article text of the outside question sets: downloaded, never committed
+eval/sanity/corpus/

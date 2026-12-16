@@ -49,16 +49,31 @@ eval-cache:
     cargo run -q --release -p mif-retrieval-cli -- eval run --name fixture \
         --corpus fixtures/corpus --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
+# Score the outside question sets (reported, never gated). The first run downloads their
+# documents and embeds them, which takes about 20 minutes; later runs reuse both.
+eval-sanity:
+    python3 -I eval/sanity/fetch.py
+    cargo build -q --release -p mif-retrieval-cli
+    for name in multihop-rag frames; do \
+        vectors="eval/sanity/corpus/$name.bin"; \
+        if [ -f "$vectors" ]; then how=--vectors; else how=--write-vectors; fi; \
+        target/release/mif-retrieval eval run --name "$name" --eval-dir eval/sanity \
+            --corpus "eval/sanity/corpus/$name" "$how" "$vectors" --no-baseline \
+            --report "eval/reports/sanity-$name.json"; \
+    done
+
 # Full evaluation: the proving vault and the pinned local clones, with latency. Needs
 # MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
-eval-full:
+eval-full: eval-sanity
     : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
     : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
     cargo build -q --release -p mif-retrieval-cli
     target/release/mif-retrieval eval run --name proving --corpus fixtures/proving/corpus \
-        --time 20 --report eval/reports/proving.json
+        --time 20 --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
+        --report eval/reports/proving.json
     target/release/mif-retrieval eval run --name design-patterns-for-ai \
         --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 \
+        --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/design-patterns-for-ai.json
 
 # The concept acceptance run (concept task 4.4.1)

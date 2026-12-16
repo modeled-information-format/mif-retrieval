@@ -123,23 +123,23 @@ Its acceptance, task 4.5, is the entry condition of the
         with at least 80 held-out temporal questions
   - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
-- [ ] 0.5 Build the harness and record the baseline
-  - [ ] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
+- [x] 0.5 Build the harness and record the baseline
+  - [x] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
         tokenizer; arm 1 on the eval crate's FTS5 table; arms 2 and 3 on today's `mif-store`
         `Semantic` and `Hybrid` modes through its public `query` API with MiniLM
-  - [ ] 0.5.2 Deterministic metrics as the design defines them (k = 10 and 50, all-evidence recall,
+  - [x] 0.5.2 Deterministic metrics as the design defines them (k = 10 and 50, all-evidence recall,
         path correctness, entity linking, evidence recall and precision, abstention, leakage,
         pivot depth and amplification, warm and cold latency, build cost); the design's
         statistics (paired bootstrap, one-sided McNemar, Holm-Bonferroni, the regression rule) per
         question type; the `Judge` and `Reader` traits with no implementation
-  - [ ] 0.5.3 `RunReport` JSON and a Markdown summary; store the baseline under `eval/baselines/`; a
+  - [x] 0.5.3 `RunReport` JSON and a Markdown summary; store the baseline under `eval/baselines/`; a
         baseline changes only with a recorded owner decision committed beside it
-  - [ ] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving vault and on the
+  - [x] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving vault and on the
         local clones read from
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
         named when a clone lacks the commit in `eval/gold.lock` or is not at the one in
         `eval/plugin.lock`
-  - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
+  - [x] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
         `eval/sanity/` with their sources and licenses; run them when the pipeline or harness
         changes and report the scores without gating on them
   - _Requirements: 13.4, 13.5, 13.7, 14.1, 14.3, 14.4, 14.5, 15.1; Design: Arms, Metrics,

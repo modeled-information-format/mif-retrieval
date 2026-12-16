@@ -199,7 +199,7 @@ pub struct RunArgs {
     name: String,
     /// A clone of the Obsidian plugin, which must be at the commit in
     /// `plugin.lock`.
-    #[arg(long, env = "MIF_RETRIEVAL_PLUGIN_REPO")]
+    #[arg(long)]
     plugin_repo: Option<PathBuf>,
     /// Read the vectors from this cache file instead of running the model.
     #[arg(long, conflicts_with = "write_vectors")]
@@ -210,6 +210,9 @@ pub struct RunArgs {
     /// Record this run as the baseline, citing the owner decision behind it.
     #[arg(long, value_name = "DECISION")]
     record_baseline: Option<String>,
+    /// Report the scores without a baseline to hold them to.
+    #[arg(long, conflicts_with = "record_baseline")]
+    no_baseline: bool,
     /// Time this many questions on each arm; needs the model.
     #[arg(long, default_value_t = 0, conflicts_with = "vectors")]
     time: usize,
@@ -290,6 +293,8 @@ impl RunArgs {
             .join(format!("{}.json", self.name));
         let (passed, failed) = if let Some(decision) = &self.record_baseline {
             Baseline::new(source.clone(), decision, &items, &scores)?.write(&file)?;
+            (Vec::new(), Vec::new())
+        } else if self.no_baseline {
             (Vec::new(), Vec::new())
         } else {
             Baseline::read(&file)?.check(&source, &items, &scores)?

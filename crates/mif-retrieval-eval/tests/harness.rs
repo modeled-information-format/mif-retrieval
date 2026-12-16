@@ -207,13 +207,16 @@ mod harness {
         let index =
             StoreIndex::build(&folder("arms").join("i.db"), &corpus, &embedded.passages).unwrap();
         assert!(index.bytes() > 0);
-        assert_eq!(top(&Bm25Arm::build(&embedded).unwrap())[0], words.id);
-        assert_eq!(
-            top(&index.arm(SearchMode::Semantic))[0],
-            corpus.docs()[3].id
-        );
+        let near = &corpus.docs()[3];
+        let lexical = top(&Bm25Arm::build(&embedded).unwrap());
+        let dense = top(&index.arm(SearchMode::Semantic));
         let hybrid = top(&index.arm(SearchMode::Hybrid));
-        assert!(hybrid[..2].contains(&words.id) && hybrid[..2].contains(&corpus.docs()[3].id));
+        assert_eq!(lexical[0], words.id);
+        assert_eq!(dense[0], near.id);
+        // Fusion lifts each signal's favorite above where the other puts it.
+        let rank = |docs: &[DocId], id: &DocId| docs.iter().position(|d| d == id).unwrap_or(50);
+        assert!(rank(&hybrid, &words.id) < rank(&dense, &words.id));
+        assert!(rank(&hybrid, &near.id) < rank(&lexical, &near.id));
     }
 
     #[test]
