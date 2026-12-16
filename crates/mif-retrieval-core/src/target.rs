@@ -14,7 +14,9 @@ pub enum Target {
     /// Any other `urn:` (an entity URN, for example), as written.
     OtherUrn(String),
     /// An `http`, `https`, or `mailto` target, or a path escaping the bundle.
-    External,
+    ///
+    /// The text is kept so that two different external targets differ.
+    External(String),
     /// Nothing left after removing the fragment and whitespace.
     Empty,
 }
@@ -146,7 +148,7 @@ fn has_scheme_ci(t: &str, scheme: &str) -> bool {
 ///
 /// assert_eq!(resolve_target("/sub/c.md", "a.md"), Target::Path("sub/c.md".into()));
 /// assert_eq!(resolve_target("../a.md", "sub/c.md"), Target::Path("a.md".into()));
-/// assert_eq!(resolve_target("https://x.org/a.md", "a.md"), Target::External);
+/// assert!(matches!(resolve_target("https://x.org/a.md", "a.md"), Target::External(_)));
 /// ```
 pub fn resolve_target(raw: &str, from: &str) -> Target {
     let head = raw.split('#').next().unwrap_or_default();
@@ -164,7 +166,7 @@ pub fn resolve_target(raw: &str, from: &str) -> Target {
         .iter()
         .any(|s| has_scheme_ci(target, s))
     {
-        return Target::External;
+        return Target::External(target.to_string());
     }
     let unbracketed = target.strip_prefix('<').unwrap_or(target);
     let unbracketed = unbracketed.strip_suffix('>').unwrap_or(unbracketed);
@@ -175,7 +177,8 @@ pub fn resolve_target(raw: &str, from: &str) -> Target {
         let dir = from.rfind('/').map_or("", |k| &from[..k]);
         format!("{dir}/{decoded}")
     };
-    normalize_bundle_path(&joined).map_or(Target::External, Target::Path)
+    normalize_bundle_path(&joined)
+        .map_or_else(|| Target::External(target.to_string()), Target::Path)
 }
 
 #[cfg(test)]
@@ -205,22 +208,28 @@ mod tests {
             resolve_target("urn:mif:entity:person:x", "a.md"),
             Target::OtherUrn(_)
         ));
-        assert_eq!(
+        assert!(matches!(
             resolve_target("https://x.org/a.md", "a.md"),
-            Target::External
-        );
-        assert_eq!(
+            Target::External(_)
+        ));
+        assert!(matches!(
             resolve_target("../../escape.md", "sub/c.md"),
-            Target::External
-        );
+            Target::External(_)
+        ));
     }
 
     #[test]
     fn edge_cases() {
         assert_eq!(resolve_target("", "a.md"), Target::Empty);
         assert_eq!(resolve_target("  #frag", "a.md"), Target::Empty);
-        assert_eq!(resolve_target("MAILTO:x@y.z", "a.md"), Target::External);
-        assert_eq!(resolve_target("HTTPS://x", "a.md"), Target::External);
+        assert!(matches!(
+            resolve_target("MAILTO:x@y.z", "a.md"),
+            Target::External(_)
+        ));
+        assert!(matches!(
+            resolve_target("HTTPS://x", "a.md"),
+            Target::External(_)
+        ));
         assert_eq!(resolve_target("<b c.md>", "d/a.md"), path("d/b c.md"));
         assert_eq!(resolve_target("<b%20c.md>", "d/a.md"), path("d/b c.md"));
         // decodeURI throws on a lone `%`; the text is kept as written, brackets included.

@@ -13,6 +13,10 @@ use crate::CoreError;
 #[serde(try_from = "String", into = "String")]
 pub struct Instant(pub DateTime<Utc>);
 
+/// Date-time forms with a numeric offset but no seconds, which RFC 3339
+/// requires and ISO 8601 does not.
+const OFFSET_FORMATS: &[&str] = &["%Y-%m-%dT%H:%M%:z", "%Y-%m-%d %H:%M%:z"];
+
 /// Date-time forms without an offset, tried in order.
 const NAIVE_FORMATS: &[&str] = &[
     "%Y-%m-%dT%H:%M:%S%.f",
@@ -39,10 +43,18 @@ impl Instant {
     /// ```
     pub fn parse(raw: &str) -> Result<Self, CoreError> {
         let s = raw.trim();
+        if !starts_with_full_date(s) {
+            return Err(CoreError::InvalidInstant(raw.to_string()));
+        }
         if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
             return Ok(Self(dt.with_timezone(&Utc)));
         }
-        // RFC 3339 requires seconds; ISO 8601 allows `2026-03-01T12:00Z`.
+        if let Some(dt) = OFFSET_FORMATS
+            .iter()
+            .find_map(|f| DateTime::parse_from_str(s, f).ok())
+        {
+            return Ok(Self(dt.with_timezone(&Utc)));
+        }
         if let Some(head) = s.strip_suffix('Z').or_else(|| s.strip_suffix('z'))
             && let Some(naive) = parse_naive(head)
         {
@@ -63,6 +75,19 @@ impl Instant {
     pub fn now() -> Self {
         Self(Utc::now())
     }
+}
+
+/// Whether `s` starts with `YYYY-MM-DD`. chrono's `%Y` also accepts shorter
+/// years, which would read `26-12-31` as the year 26.
+fn starts_with_full_date(s: &str) -> bool {
+    s.len() >= 10
+        && s.bytes().take(10).enumerate().all(|(k, b)| {
+            if matches!(k, 4 | 7) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
 }
 
 fn parse_naive(s: &str) -> Option<NaiveDateTime> {
@@ -108,6 +133,8 @@ mod tests {
         for s in [
             "2026-03-01T12:00:00Z",
             "2026-03-01T12:00Z",
+            "2026-03-01T14:00+02:00",
+            "2026-03-01 14:00+02:00",
             "2026-03-01T12:00",
             "2026-03-01 12:00:00",
             "2026-03-01T12:00:00.000Z",
@@ -125,7 +152,16 @@ mod tests {
 
     #[test]
     fn rejects() {
-        for s in ["", "2026", "2026-13-01", "yesterday", "2026-02-30"] {
+        for s in [
+            "",
+            "2026",
+            "2026-13-01",
+            "yesterday",
+            "2026-02-30",
+            "26-12-31",
+            "26-12-31T00:00",
+            "2026-3-1",
+        ] {
             assert!(Instant::parse(s).is_err(), "{s}");
         }
     }

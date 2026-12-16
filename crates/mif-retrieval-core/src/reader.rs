@@ -103,16 +103,24 @@ pub struct AuthoredEdge {
 impl AuthoredEdge {
     /// Turns the edge into an [`Edge`] from `doc`.
     ///
-    /// A concept URN is its own document identifier; `lookup` maps a
-    /// bundle-relative path to one. Anything else, or a failed lookup, leaves
-    /// the edge dangling (`dst` is `None`).
-    pub fn into_edge(self, doc: &DocId, lookup: impl Fn(&str) -> Option<DocId>) -> Edge {
+    /// `lookup` says which known document a path or concept URN names, and is
+    /// not asked about other targets. An edge whose target names no known
+    /// document is dangling (`dst` is `None`).
+    ///
+    /// Returns `None` for an unresolved citation, and for unresolved lineage
+    /// that is not a `urn:mif:`: those fields also hold free text and outside
+    /// identifiers, which are not edges.
+    pub fn into_edge(self, doc: &DocId, lookup: impl Fn(&Target) -> Option<DocId>) -> Option<Edge> {
         let dst = match &self.target {
-            Target::ConceptUrn(urn) => DocId::parse(urn).ok(),
-            Target::Path(path) => lookup(path),
-            Target::OtherUrn(_) | Target::External | Target::Empty => None,
+            Target::ConceptUrn(_) | Target::Path(_) => lookup(&self.target),
+            Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
         };
-        Edge {
+        let kept = match self.origin {
+            EdgeOrigin::Citation => dst.is_some(),
+            EdgeOrigin::Lineage => dst.is_some() || !matches!(self.target, Target::Path(_)),
+            EdgeOrigin::Relationship | EdgeOrigin::EntityReference | EdgeOrigin::BodyLink => true,
+        };
+        kept.then(|| Edge {
             origin_doc: doc.clone(),
             src: doc.clone(),
             dst,
@@ -126,7 +134,7 @@ impl AuthoredEdge {
             valid_from: self.valid_from,
             valid_until: self.valid_until,
             metadata: self.metadata,
-        }
+        })
     }
 }
 
@@ -181,9 +189,10 @@ pub fn read_document(path: &str, markdown: &str) -> Result<ReadDocument, CoreErr
 /// and Markdown body, in the order relationships, entity references,
 /// citations, lineage, body links.
 ///
-/// - A citation is an edge only when its `url` names a concept or a path.
-/// - A lineage value is an edge only when it names a concept, another
-///   `urn:mif:`, or a path.
+/// - A citation is read only when its `url` names a concept or a path.
+/// - A lineage value is read only when it names a concept, another
+///   `urn:mif:`, or a path. [`AuthoredEdge::into_edge`] drops a citation or
+///   lineage path that names no document.
 /// - A body link is an edge only when no frontmatter relationship has the
 ///   same resolved target.
 pub fn read_edges(path: &str, projection: &Value, body: &str) -> Vec<AuthoredEdge> {
@@ -331,7 +340,7 @@ fn lineage(path: &str, projection: &Value) -> Vec<AuthoredEdge> {
             let kept = match &target {
                 Target::Path(_) | Target::ConceptUrn(_) => true,
                 Target::OtherUrn(urn) => urn.starts_with(mif_core::CONCEPT_URN_PREFIX),
-                Target::External | Target::Empty => false,
+                Target::External(_) | Target::Empty => false,
             };
             if kept {
                 let n = out.len();
@@ -499,21 +508,24 @@ Text.
         assert_eq!(links[0].target, Target::Path("tool.md".into()));
     }
 
+    fn known(path: &'static str, id: &DocId) -> impl Fn(&Target) -> Option<DocId> {
+        let id = id.clone();
+        move |t| (*t == Target::Path(path.into())).then(|| id.clone())
+    }
+
     #[test]
-    fn into_edge_resolves_paths_and_urns() {
+    fn into_edge_resolves_known_documents_only() {
         let doc = read_document("sub/c.md", DOC).unwrap();
         let id = doc.id.clone().unwrap();
         let a = DocId::parse("a1a1a1a1-0000-4000-8000-000000000001").unwrap();
         let edges: Vec<Edge> = doc
             .edges
             .into_iter()
-            .map(|e| e.into_edge(&id, |p| (p == "a.md").then(|| a.clone())))
+            .filter_map(|e| e.into_edge(&id, known("a.md", &a)))
             .collect();
         assert_eq!(edges[0].dst.as_ref(), Some(&a));
-        assert_eq!(
-            edges[1].dst.as_ref().map(DocId::as_str),
-            Some("urn:mif:d4d4d4d4-0000-4000-8000-000000000004")
-        );
+        // The unresolved citation `/sub/d.md` is gone; the rest dangle,
+        // the concept URN no document has included.
         let dangling: Vec<_> = edges
             .iter()
             .filter(|e| e.dst.is_none())
@@ -522,13 +534,43 @@ Text.
         assert_eq!(
             dangling,
             [
+                "urn:mif:D4D4D4D4-0000-4000-8000-000000000004",
                 "urn:mif:entity:person:jane-smith",
-                "/sub/d.md",
+                "urn:mif:e5e5e5e5-0000-4000-8000-000000000005",
                 "urn:mif:activity:review",
                 "/tool.md"
             ]
         );
         assert!(edges.iter().all(|e| !e.derived && e.src == id));
+    }
+
+    #[test]
+    fn free_text_lineage_and_citations_are_not_edges() {
+        let projection = serde_json::json!({
+            "provenance": {"wasDerivedFrom": "doi:10.1000/xyz", "wasGeneratedBy": "Weekly review"},
+            "citations": [{"url": "doi:10.1000/xyz"}, {"url": "/a.md"}],
+        });
+        let a = DocId::parse("a1a1a1a1-0000-4000-8000-000000000001").unwrap();
+        let edges: Vec<Edge> = read_edges("sub/c.md", &projection, "")
+            .into_iter()
+            .filter_map(|e| e.into_edge(&a, known("a.md", &a)))
+            .collect();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].dst_raw, "/a.md");
+    }
+
+    #[test]
+    fn body_links_keep_a_different_external_target() {
+        let projection = serde_json::json!({
+            "relationships": [{"type": "relates-to", "target": "https://a.example/x"}],
+        });
+        let body = "## Relationships\n\n- relates-to [A](https://a.example/x)\n- uses [B](https://b.example/y)\n- uses [C](../../out.md)\n";
+        let raw: Vec<String> = read_edges("a.md", &projection, body)
+            .into_iter()
+            .filter(|e| e.origin == EdgeOrigin::BodyLink)
+            .map(|e| e.dst_raw)
+            .collect();
+        assert_eq!(raw, ["https://b.example/y", "../../out.md"]);
     }
 
     #[test]
