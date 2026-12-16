@@ -12,7 +12,7 @@ temporal:
   "@type": "TemporalMetadata"
   validFrom: "2025-02-01T09:00:00Z"
   recordedAt: "2025-02-01T09:00:00Z"
-  ttl: "P1Y"
+  ttl: "P3Y"
   decay:
     model: "step"
 provenance:
