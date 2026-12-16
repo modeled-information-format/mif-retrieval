@@ -27,6 +27,6 @@ pub use gold::{
 };
 pub use review::{
     ACCEPTED_PERCENT, REJECTED_PERCENT, ReviewRecord, ReviewStatus, SAMPLE_SIZE, Tally,
-    apply_reviews, read_reviews, reviews_to_jsonl,
+    apply_reviews, mark_stale, read_reviews, reviews_to_jsonl,
 };
 pub use split::assign_splits;

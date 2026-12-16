@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand};
 use mif_retrieval_eval::{
     AllowList, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
-    ReviewRecord, ReviewStatus, Split, apply_reviews, generate, read_gold, read_reviews,
-    reviews_to_jsonl, to_jsonl,
+    ReviewRecord, ReviewStatus, Split, apply_reviews, generate, mark_stale, read_gold,
+    read_reviews, reviews_to_jsonl, to_jsonl,
 };
 
 #[derive(Debug, Subcommand)]
@@ -69,8 +69,13 @@ impl GenerateArgs {
             Corpus::from_dir(&self.corpus)?
         };
         let mut made = generate(&name, &corpus, allow_list.rules(&name)?, locked.now)?;
-        let reviews = read_reviews(&review_file(&self.eval_dir, &name))?;
-        apply_reviews(&mut made.items, &reviews);
+        let file = review_file(&self.eval_dir, &name);
+        let mut reviews = read_reviews(&file)?;
+        if !reviews.is_empty() {
+            mark_stale(&mut reviews, &made.items);
+            apply_reviews(&mut made.items, &reviews);
+            write(&file, &reviews_to_jsonl(&reviews)?)?;
+        }
         let out = gold_file(&self.eval_dir, &name, locked);
         write(&out, &to_jsonl(&made.items)?)?;
         Ok(summary(&corpus, &made, &out))
@@ -109,15 +114,23 @@ impl ReviewArgs {
         let mut items = read_gold(&gold)?;
         let file = review_file(&self.eval_dir, &self.name);
         let mut records = read_reviews(&file)?;
-        let given = self.verdicts(&items)?;
+        // A rejected item has left the set, but its verdict can still change.
+        let mut known = items.clone();
+        known.extend(
+            records
+                .iter()
+                .filter(|r| !r.stale && r.verdict == Review::Reject)
+                .map(|r| r.item.clone()),
+        );
+        let given = self.verdicts(&known)?;
         if !given.is_empty() {
-            records.retain(|r| given.iter().all(|g| g.id != r.id));
+            records.retain(|r| given.iter().all(|g| g.item.id != r.item.id));
             records.extend(given);
             apply_reviews(&mut items, &records);
             write(&file, &reviews_to_jsonl(&records)?)?;
             write(&gold, &to_jsonl(&items)?)?;
         }
-        Ok(review_summary(&ReviewStatus::new(&records, &items)))
+        Ok(review_summary(&ReviewStatus::new(&records)))
     }
 
     /// The verdicts given on the command line, one for each item.
@@ -153,12 +166,14 @@ impl ReviewArgs {
                 verdict == Review::Accept && !wrong.contains(&(id.as_str(), e.mention.as_str()))
             });
             let record = ReviewRecord {
-                id: id.clone(),
-                template: item.template,
-                question: item.question.clone(),
+                item: GoldItem {
+                    review: None,
+                    ..(*item).clone()
+                },
                 verdict,
                 accepted_links,
                 note: self.note.clone(),
+                stale: false,
             };
             if records.insert(id, record).is_some() {
                 return Err(EvalError::Config(format!("'{id}' is given twice")));
@@ -210,7 +225,10 @@ fn review_summary(status: &ReviewStatus) -> String {
         );
     }
     for id in &status.stale {
-        let _ = writeln!(text, "not counted: {id} is no longer in the set");
+        let _ = writeln!(
+            text,
+            "not counted: {id} is no longer generated as it was reviewed"
+        );
     }
     let open = status.open();
     if open.is_empty() {

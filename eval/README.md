@@ -29,7 +29,9 @@ mif-retrieval eval review --name design-patterns-for-ai --reject ID --note "why"
 
 The first shows where the review stands. A set is accepted when at least 150
 items are reviewed, 90% of them are accepted, and no question type has more
-than 20% of its sample rejected. A rejected item leaves the set. The sample of
+than 20% of its sample rejected. A rejected item leaves the set; a later verdict on it
+brings it back. A verdict holds for the question, answer, and evidence that were
+reviewed: when generating gives anything else, it no longer counts. The sample of
 `design-patterns-for-ai` was checked item by item against the pinned commit by
 the coding agent, and the owner accepted its recommended verdicts.
 

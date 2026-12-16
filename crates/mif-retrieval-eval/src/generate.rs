@@ -7,7 +7,7 @@ use mif_retrieval_core::{Instant, Principal};
 use crate::bm25::Bm25;
 use crate::config::CorpusRules;
 use crate::corpus::{Corpus, CorpusDoc};
-use crate::gold::{EntityLink, GoldItem, PathEdge, Split, Template, digest};
+use crate::gold::{EntityLink, GoldItem, PathEdge, Split, Template, digest, sort_items};
 use crate::graph::Graph;
 use crate::{EvalError, assign_splits, templates};
 
@@ -83,7 +83,7 @@ pub fn generate(
         kept.extend(mine);
     }
     assign_splits(&mut kept);
-    kept.sort_by(|a, b| (a.template, &a.split_key, &a.id).cmp(&(b.template, &b.split_key, &b.id)));
+    sort_items(&mut kept);
     Ok(Generated {
         items: kept,
         counts,

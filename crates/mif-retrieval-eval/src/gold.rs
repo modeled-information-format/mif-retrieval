@@ -179,6 +179,11 @@ pub(crate) fn digest(text: &str, len: usize) -> String {
     hex
 }
 
+/// Puts items in the order a gold file holds them.
+pub(crate) fn sort_items(items: &mut [GoldItem]) {
+    items.sort_by(|a, b| (a.template, &a.split_key, &a.id).cmp(&(b.template, &b.split_key, &b.id)));
+}
+
 /// The items as JSON Lines, one item per line.
 pub fn to_jsonl(items: &[GoldItem]) -> Result<String, EvalError> {
     let mut out = String::new();

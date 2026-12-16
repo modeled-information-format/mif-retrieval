@@ -159,9 +159,8 @@ mod gold_set {
         let file = root().join("eval/reviews/design-patterns-for-ai.jsonl");
         let records = read_reviews(&file).unwrap();
         let (_, items) = all().pop().unwrap();
-        let status = ReviewStatus::new(&records, &items);
+        let status = ReviewStatus::new(&records);
         assert_eq!(status.open(), Vec::<String>::new());
-        assert_eq!(status.stale, Vec::<String>::new());
         let mut marked = items.clone();
         apply_reviews(&mut marked, &records);
         assert!(marked == items, "the gold file does not carry the reviews");
