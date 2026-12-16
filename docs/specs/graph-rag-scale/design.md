@@ -113,9 +113,9 @@ change needs a new recorded owner decision.
 | D29 | The enterprise reference deployment (instance types, count, Region) is named by the owner when phase S2 starts, before any enterprise measurement | Owner (approved deferral) |
 | D30 | The enterprise tier requires a snapshot-building repository that can produce GitHub artifact attestations: public, or private on GitHub Enterprise Cloud. No second signing path | Owner |
 | D31 | Snapshots and restored replicas are served as immutable private copies (`immutable=1`); snapshots are written in rollback-journal mode | Derived from Requirement 5.1 |
-| D36 | Traces and metrics leave the server over OpenTelemetry (OTLP) only, to an OpenTelemetry Collector; the adopter chooses the monitoring system behind it | Owner |
+| D36 | Telemetry leaves the server two ways: traces and metrics sent over OpenTelemetry (OTLP) to an OpenTelemetry Collector, and metrics read from a `/metrics` endpoint. The adopter chooses the monitoring system. Shared servers only, not the concept | Owner |
 | D37 | The tool emits signals and the adopter's platform handles them: no recipients, channels, or alert delivery here. Optional example rules are in the Prometheus format, tested in containers | Owner (the rule format derived) |
-| D38 | Telemetry is off until a deployment switches it on, and the example rules are a separate file that need not be loaded | Owner |
+| D38 | Telemetry export and the metrics endpoint are each off until a deployment switches them on, and the example rules are a separate file that need not be loaded | Owner |
 
 ## Architecture
 
@@ -426,12 +426,25 @@ in its decision record 0008.
 
 ### Telemetry (satisfies Requirement 11)
 
-Telemetry is off by default (Requirement 11.8, D38). With `enabled = true` and
-an `endpoint` in the `[telemetry]` table of `server.toml`, the server sends
-traces and metrics over OTLP to an OpenTelemetry Collector, which forwards them
-to whatever the adopter uses (D36). While it is off the server starts no
-exporter and opens no connection for it. The server image includes the `otel`
-feature, so switching telemetry on needs no rebuild.
+Telemetry is off by default (Requirement 11.8, D38). `server.toml` switches on
+either way out, or both (D36):
+
+| Table | Switches on |
+| --- | --- |
+| `[telemetry.export]` with `enabled = true` and an `endpoint` | Sending traces and metrics over OTLP to an OpenTelemetry Collector, which forwards them to whatever the adopter uses |
+| `[telemetry.metrics]` with `enabled = true` and an optional `listen` address (default `127.0.0.1:9464`) | Serving the metrics below at `/metrics` in the Prometheus text format, which most monitoring systems can read |
+
+While export is off the server starts no exporter and opens no connection for
+it; while the endpoint is off it opens no port for it. The server image
+includes the `otel` feature, so switching either on needs no rebuild.
+
+**The metrics endpoint** (Requirement 11.9) has its own address so that a
+firewall can keep it inside while MCP is reachable outside. It answers
+`/metrics` only, needs no token, and listens on the local machine alone unless
+`listen` says otherwise. What it returns names no tenant, scope, principal, or
+document. The indexer serves one too. The `audit-keys` job ends too soon to be
+read, so its metric is only sent over OTLP; a deployment that only reads
+`/metrics` watches that job's `limit` log event and exit status.
 
 **Logs** are always on. They stay JSON Lines on standard error, as the concept
 design defines, with `trace_id` added to each request's events and four more
@@ -450,7 +463,7 @@ span for each call to S3, KMS, Amazon Bedrock, or the token issuer. A
 `traceparent` header makes the root span a child of the caller's. The server
 ignores `baggage`, and samples by its own ratio (`sample_ratio`, default 0.1)
 whatever the caller's sampled flag says, so that a caller cannot raise the
-volume. Metrics count every request and are exported every 60 seconds.
+volume. Metrics count every request, and export sends them every 60 seconds.
 
 **Metrics** (Requirement 11.3).
 
@@ -480,10 +493,12 @@ task exports with a 5-second timeout. A full queue drops the span and counts
 it. The drop count is also in the log, since a broken endpoint cannot receive
 it.
 
-**Residency** (Requirement 11.6). The `[telemetry]` table names the
-endpoint's Region. With telemetry on, the server, the indexer, and the
-`audit-keys` job each refuse to start when any scope they handle is configured
-for another Region, so scopes in two Regions need a process in each.
+**Residency** (Requirement 11.6). The `[telemetry.export]` table names
+the endpoint's Region. With export on, the server, the indexer, and
+the `audit-keys` job each refuse to start when any scope they handle is
+configured for another Region, so scopes in two Regions need a process in
+each. The server cannot see who reads `/metrics`, so the deployment how-to says
+to read it from within the Region.
 
 ### Health and alerts (satisfies Requirement 12)
 
@@ -524,7 +539,7 @@ change, translate, or leave out:
 | `IndexRefreshFailed` | Three polls, restores, or verifications fail within 10 minutes, or any verification fails | Both |
 | `AuditBacklog` | The audit backlog exceeds 10 minutes | Both, where the S3 sink is configured |
 | `ReplicationLogLarge` | The replication log exceeds 256 MB | Team |
-| `AuditKeysMissing` | A tenant lacks keys 7 days before a quarter, or the metric has been absent for 2 days | Enterprise |
+| `AuditKeysMissing` | A tenant lacks keys 7 days before a quarter, or the metric has been absent for 2 days | Enterprise, with export on |
 
 Each rule names a runbook under `docs/runbooks/`. CI fails when a rule names no
 runbook, when the runbook does not exist, when a rule names a recipient, or
@@ -604,8 +619,11 @@ under `docs/security/red-team/`.
 - **Telemetry tests** export to an in-process collector: canary text in no
   span, label, or log; a caller's trace continued into the audit record; and
   p95 unchanged within 5% while the endpoint hangs or refuses connections.
+- **Metrics endpoint tests** read `/metrics`, compare its names, labels, and
+  values with the metrics table and with what OTLP receives, search it for
+  canaries, and check that the MCP address does not serve it.
 - **Telemetry-off tests** check that a server with telemetry off opens no
-  exporter connection and returns the same answers, logs, and audit records.
+  exporter connection and no metrics port, and returns the same answers, logs, and audit records.
 - **Rule tests** cause each example rule's condition in containers and check
   that it fires (Requirement 12.4).
 - **Policy tests** run the CI checks on `deploy/aws/` with policies that

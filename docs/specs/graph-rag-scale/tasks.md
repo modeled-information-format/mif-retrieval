@@ -142,14 +142,16 @@ owner.
         metrics, the bounded queue with its drop count, and the Region check; lift the
         `opentelemetry` ban in `deny.toml`; build the server image with the feature, and test an
         export from that image
-  - [ ] S1.7.2 `trace_id` in logs and the audit record; the `readiness`, `limit`,
+  - [ ] S1.7.2 The `/metrics` endpoint on its own address, for the server and the indexer, off until
+        switched on, with its tests
+  - [ ] S1.7.3 `trace_id` in logs and the audit record; the `readiness`, `limit`,
         `refresh_failed`, and `telemetry_dropped` events; the canary, hanging-endpoint, and
         telemetry-off tests
-  - [ ] S1.7.3 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
-  - [ ] S1.7.4 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
+  - [ ] S1.7.4 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
+  - [ ] S1.7.5 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
         runbook per rule under `docs/runbooks/`, the CI checks, and the rule test with Prometheus
         and MinIO in containers
-  - _Requirements: 11.1 to 11.6, 11.8, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
+  - _Requirements: 11.1 to 11.6, 11.8, 11.9, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
     log D36, D37, D38_
 
 - [ ] S1.8 Measure the team tier
