@@ -1,4 +1,11 @@
-//! The mif-retrieval evaluation harness: gold-set generator, arms, metrics, statistics, and gates.
+//! The evaluation harness of `mif-retrieval`.
 //!
-//! Filled in by later tasks of the concept plan
-//! (`docs/specs/graph-rag/tasks.md`); empty in the phase 0 skeleton.
+//! [`Corpus`] reads a MIF vault, from a folder or from a Git commit, and
+//! resolves the edges its documents author. Later tasks of the concept plan
+//! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
+
+mod corpus;
+mod error;
+
+pub use corpus::{Corpus, CorpusDoc};
+pub use error::EvalError;

@@ -93,15 +93,15 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 20.1, 20.2, 20.4, 6.4, 1.2, 1.4; Design: Core types and the store trait, Target
     resolution, Decision log D18_
 
-- [ ] 0.3 Build the fixture corpus
-  - [ ] 0.3.1 Write about 60 invented MIF documents under `fixtures/corpus/` across three scopes,
+- [x] 0.3 Build the fixture corpus
+  - [x] 0.3.1 Write about 60 invented MIF documents under `fixtures/corpus/` across three scopes,
         covering every core relationship type, entity references, citations to other documents,
         lineage, body links, validity windows (including relationship `metadata` validity),
         every decay model, supersession chains, `conflicts-with` pairs, and dangling targets
-  - [ ] 0.3.2 Add injection canaries in visible text, HTML comments, Obsidian comments, zero-width
+  - [x] 0.3.2 Add injection canaries in visible text, HTML comments, Obsidian comments, zero-width
         runs, tag characters, and a closing `retrieved-content` tag, and personal-data samples
         (invented)
-  - [ ] 0.3.3 Validate every fixture with `mif-schema` in a test
+  - [x] 0.3.3 Validate every fixture with `mif-schema` in a test
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
 - [ ] 0.4 Build the gold-set generator

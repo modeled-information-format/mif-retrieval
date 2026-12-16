@@ -16,3 +16,11 @@ publish = false
 workspace = true
 
 [dependencies]
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+mif-schema.workspace = true
+serde_norway.workspace = true

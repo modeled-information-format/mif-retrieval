@@ -1,0 +1,46 @@
+//! Problem types of the evaluation harness.
+
+use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
+
+/// An error from the evaluation harness.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum EvalError {
+    /// A file or folder could not be read or written.
+    #[error("cannot access '{path}': {source}")]
+    Io {
+        /// The path.
+        path: String,
+        /// The cause.
+        source: std::io::Error,
+    },
+    /// The corpus cannot be used as a whole.
+    #[error("invalid corpus: {0}")]
+    InvalidCorpus(String),
+    /// A Git command on the corpus checkout failed.
+    #[error("git failed in '{repo}': {reason}")]
+    Git {
+        /// The checkout.
+        repo: String,
+        /// What Git reported.
+        reason: String,
+    },
+}
+
+impl ToProblem for EvalError {
+    fn to_problem(&self) -> ProblemDetails {
+        let (slug, title, status) = match self {
+            Self::Io { .. } => ("io", "File access failed", 500),
+            Self::InvalidCorpus(_) => ("invalid-corpus", "Invalid corpus", 400),
+            Self::Git { .. } => ("git", "Git command failed", 500),
+        };
+        ProblemMeta {
+            slug,
+            version: "v1",
+            title,
+            status,
+            exit_code: 2,
+        }
+        .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+    }
+}
