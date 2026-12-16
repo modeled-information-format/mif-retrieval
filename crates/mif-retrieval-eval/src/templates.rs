@@ -71,6 +71,7 @@ fn clause(rules: &CorpusRules, path: &[&Link<'_>]) -> String {
 
 pub(crate) fn bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
     let forward = graph.forward(now);
+    let fixed = fixed_steps(graph, now);
     let from = |id: &'a DocId| {
         graph
             .rules
@@ -102,6 +103,11 @@ pub(crate) fn bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
             if distinct.len() < stops.len() || graph.adjacent(first.src, last.dst) {
                 return None;
             }
+            // From such a step on, the answer does not depend on the path so far.
+            let fixed = path.iter().any(|l| fixed.contains(&l.step()));
+            if fixed || graph.rules.no_bridge_to.contains(&last.dst.path) {
+                return None;
+            }
             Some(Draft {
                 template: Template::Bridge,
                 question: format!("Which {}?", clause(graph.rules, &path)),
@@ -114,6 +120,23 @@ pub(crate) fn bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
                 as_of: None,
             })
         })
+        .collect()
+}
+
+/// The `(entity type, edge type)` pairs that lead every document of the type to
+/// the same target, so that naming the type gives the answer away.
+fn fixed_steps<'a>(graph: &Graph<'a>, now: Instant) -> BTreeSet<(Option<&'a str>, &'a str)> {
+    let mut steps: BTreeMap<_, (BTreeSet<&DocId>, BTreeSet<&DocId>)> = BTreeMap::new();
+    for link in graph.at(now) {
+        let key = link.step();
+        let (sources, targets) = steps.entry(key).or_default();
+        sources.insert(&link.src.id);
+        targets.insert(&link.dst.id);
+    }
+    steps
+        .into_iter()
+        .filter(|(_, (sources, targets))| sources.len() > 1 && targets.len() == 1)
+        .map(|(key, _)| key)
         .collect()
 }
 

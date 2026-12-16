@@ -4,6 +4,7 @@
 | --- | --- |
 | `allow-list.toml` | The edge types, wording, scopes, and exclusions the gold-set generator uses, per corpus |
 | `gold.lock` | The commit each gold set was generated from, and the instant (`now`) its questions are asked at |
+| `reviews/*.jsonl` | The owner's verdicts on sampled items; generating a set applies them |
 | `gold/*.jsonl` | The gold sets, one item per line (`GoldItem` in `mif-retrieval-eval`) |
 
 ## Regenerating
@@ -19,6 +20,21 @@ The last reads the commit in `gold.lock` from the checkout (or from
 same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
 `gold/proving.jsonl` does not match its corpus.
 
+## Reviewing
+
+```sh
+mif-retrieval eval review --name design-patterns-for-ai
+mif-retrieval eval review --name design-patterns-for-ai --reject ID --note "why"
+```
+
+The first shows where the review stands. A set is accepted when at least 150
+items are reviewed, 90% of them are accepted, and no question type has more
+than 20% of its sample rejected. A rejected item leaves the set; a later verdict on it
+brings it back. A verdict holds for the question, answer, and evidence that were
+reviewed: when generating gives anything else, it no longer counts. The sample of
+`design-patterns-for-ai` was checked item by item against the pinned commit by
+the coding agent, and the owner accepted its recommended verdicts.
+
 ## How items are made
 
 - Questions come from the typed edges in the allow-list that are valid at
@@ -30,7 +46,9 @@ same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
   same type to a document that no question may name (an excluded type or
   folder, a title two documents share, a dangling target): a reader could
   answer with that one. A list is dropped when such a document belongs in it.
-- A bridge is dropped when an allowed edge joins its two ends directly.
+- A bridge is dropped when an allowed edge joins its two ends directly, or when
+  one of its steps leads every document of an entity type to one target: "the
+  hub for the anti-pattern that ..." is the same page whichever it is.
 - Bridge, comparison, and aggregation questions are dropped when the top BM25
   passage is the answer document or names every answer. Passages come from
   `mif_embed`, split with an estimate of four tokens to three words so that no

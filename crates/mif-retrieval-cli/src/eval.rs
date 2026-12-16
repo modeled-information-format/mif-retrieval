@@ -6,13 +6,17 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use mif_retrieval_eval::{
-    AllowList, Corpus, EvalError, Generated, GoldLock, Split, generate, to_jsonl,
+    AllowList, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
+    ReviewRecord, ReviewStatus, Split, apply_reviews, generate, mark_stale, read_gold,
+    read_reviews, reviews_to_jsonl, to_jsonl,
 };
 
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
     /// Generate a corpus's gold set from its typed edges.
     Generate(GenerateArgs),
+    /// Record the owner's verdicts on gold items, and show whether the set is accepted.
+    Review(ReviewArgs),
 }
 
 #[derive(Debug, Args)]
@@ -35,6 +39,7 @@ impl EvalCommand {
     pub fn run(self) -> Result<String, EvalError> {
         match self {
             Self::Generate(args) => args.run(),
+            Self::Review(args) => args.run(),
         }
     }
 }
@@ -58,21 +63,181 @@ impl GenerateArgs {
                 locked.commit.as_deref().unwrap_or("none")
             )));
         }
-        let (corpus, file) = if let Some(commit) = &locked.commit {
-            let short = commit.get(..12).unwrap_or(commit);
-            let corpus = Corpus::from_git(&self.corpus, commit)?;
-            (corpus, format!("{name}-{short}.jsonl"))
+        let corpus = if let Some(commit) = &locked.commit {
+            Corpus::from_git(&self.corpus, commit)?
         } else {
-            (Corpus::from_dir(&self.corpus)?, format!("{name}.jsonl"))
+            Corpus::from_dir(&self.corpus)?
         };
-        let made = generate(&name, &corpus, allow_list.rules(&name)?, locked.now)?;
-        let out = self.eval_dir.join("gold").join(file);
-        std::fs::write(&out, to_jsonl(&made.items)?).map_err(|source| EvalError::Io {
-            path: out.display().to_string(),
-            source,
-        })?;
+        let mut made = generate(&name, &corpus, allow_list.rules(&name)?, locked.now)?;
+        let file = review_file(&self.eval_dir, &name);
+        let mut reviews = read_reviews(&file)?;
+        if !reviews.is_empty() {
+            mark_stale(&mut reviews, &made.items);
+            apply_reviews(&mut made.items, &reviews);
+            write(&file, &reviews_to_jsonl(&reviews)?)?;
+        }
+        let out = gold_file(&self.eval_dir, &name, locked);
+        write(&out, &to_jsonl(&made.items)?)?;
         Ok(summary(&corpus, &made, &out))
     }
+}
+
+#[derive(Debug, Args)]
+pub struct ReviewArgs {
+    /// The corpus's name in the lock.
+    #[arg(long)]
+    name: String,
+    /// Items that are good as generated, with their entity links.
+    #[arg(long, num_args = 1.., value_name = "ID")]
+    accept: Vec<String>,
+    /// Items that are not usable; they leave the set.
+    #[arg(long, num_args = 1.., value_name = "ID")]
+    reject: Vec<String>,
+    /// Items that are usable once corrected.
+    #[arg(long, num_args = 1.., value_name = "ID")]
+    fix: Vec<String>,
+    /// An entity link that is wrong although its item is accepted.
+    #[arg(long, num_args = 1.., value_name = "ID=MENTION")]
+    reject_link: Vec<String>,
+    /// A note kept with each verdict given now.
+    #[arg(long)]
+    note: Option<String>,
+    /// The folder holding `gold.lock`, `gold/`, and `reviews/`.
+    #[arg(long, default_value = "eval")]
+    eval_dir: PathBuf,
+}
+
+impl ReviewArgs {
+    fn run(self) -> Result<String, EvalError> {
+        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let gold = gold_file(&self.eval_dir, &self.name, lock.corpus(&self.name)?);
+        let mut items = read_gold(&gold)?;
+        let file = review_file(&self.eval_dir, &self.name);
+        let mut records = read_reviews(&file)?;
+        // A rejected item has left the set, but its verdict can still change.
+        let mut known = items.clone();
+        known.extend(
+            records
+                .iter()
+                .filter(|r| !r.stale && r.verdict == Review::Reject)
+                .map(|r| r.item.clone()),
+        );
+        let given = self.verdicts(&known)?;
+        if !given.is_empty() {
+            records.retain(|r| given.iter().all(|g| g.item.id != r.item.id));
+            records.extend(given);
+            apply_reviews(&mut items, &records);
+            write(&file, &reviews_to_jsonl(&records)?)?;
+            write(&gold, &to_jsonl(&items)?)?;
+        }
+        Ok(review_summary(&ReviewStatus::new(&records)))
+    }
+
+    /// The verdicts given on the command line, one for each item.
+    fn verdicts(&self, items: &[GoldItem]) -> Result<Vec<ReviewRecord>, EvalError> {
+        let items: BTreeMap<&str, &GoldItem> = items.iter().map(|i| (i.id.as_str(), i)).collect();
+        let mut wrong = Vec::new();
+        for link in &self.reject_link {
+            let pair = link.split_once('=').filter(|(id, mention)| {
+                let item = items
+                    .get(id)
+                    .filter(|_| self.accept.iter().any(|a| a == id));
+                item.is_some_and(|i| i.entities.iter().any(|e| e.mention == *mention))
+            });
+            wrong.push(pair.ok_or_else(|| {
+                EvalError::Config(format!("'{link}' names no entity link of an accepted item"))
+            })?);
+        }
+        let given = [
+            (&self.accept, Review::Accept),
+            (&self.reject, Review::Reject),
+            (&self.fix, Review::Fix),
+        ];
+        let mut records: BTreeMap<&str, ReviewRecord> = BTreeMap::new();
+        for (id, verdict) in given
+            .iter()
+            .flat_map(|(ids, v)| ids.iter().map(|id| (id, *v)))
+        {
+            let item = items
+                .get(id.as_str())
+                .ok_or_else(|| EvalError::Config(format!("the gold set has no item '{id}'")))?;
+            let mut accepted_links = item.entities.clone();
+            accepted_links.retain(|e| {
+                verdict == Review::Accept && !wrong.contains(&(id.as_str(), e.mention.as_str()))
+            });
+            let record = ReviewRecord {
+                item: GoldItem {
+                    review: None,
+                    ..(*item).clone()
+                },
+                verdict,
+                accepted_links,
+                note: self.note.clone(),
+                stale: false,
+            };
+            if records.insert(id, record).is_some() {
+                return Err(EvalError::Config(format!("'{id}' is given twice")));
+            }
+        }
+        Ok(records.into_values().collect())
+    }
+}
+
+/// The gold file of the corpus `name`.
+fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
+    let file = locked.commit.as_ref().map_or_else(
+        || format!("{name}.jsonl"),
+        |commit| format!("{name}-{}.jsonl", commit.get(..12).unwrap_or(commit)),
+    );
+    eval_dir.join("gold").join(file)
+}
+
+fn review_file(eval_dir: &Path, name: &str) -> PathBuf {
+    eval_dir.join("reviews").join(format!("{name}.jsonl"))
+}
+
+fn write(path: &Path, text: &str) -> Result<(), EvalError> {
+    let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    folder
+        .and_then(|()| std::fs::write(path, text))
+        .map_err(|source| EvalError::Io {
+            path: path.display().to_string(),
+            source,
+        })
+}
+
+fn review_summary(status: &ReviewStatus) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "{:<12} {:>8} {:>8} {:>8} {:>6}",
+        "template", "reviewed", "accepted", "rejected", "to fix"
+    );
+    let rows = status.tallies.iter().map(|(t, tally)| (t.as_str(), *tally));
+    for (name, tally) in rows.chain([("all", status.total())]) {
+        let _ = writeln!(
+            text,
+            "{name:<12} {:>8} {:>8} {:>8} {:>6}",
+            tally.reviewed(),
+            tally.accepted,
+            tally.rejected,
+            tally.to_fix
+        );
+    }
+    for id in &status.stale {
+        let _ = writeln!(
+            text,
+            "not counted: {id} is no longer generated as it was reviewed"
+        );
+    }
+    let open = status.open();
+    if open.is_empty() {
+        text.push_str("\nThe set is accepted.\n");
+    }
+    for reason in open {
+        let _ = writeln!(text, "\nNot accepted: {reason}.");
+    }
+    text
 }
 
 fn summary(corpus: &Corpus, made: &Generated, out: &Path) -> String {

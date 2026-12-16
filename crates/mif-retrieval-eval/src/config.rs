@@ -31,6 +31,10 @@ pub struct CorpusRules {
     /// Folders whose documents no question names or is answered by.
     #[serde(default)]
     pub exclude_folders: Vec<String>,
+    /// Documents, by path, that no bridge question is answered by: pages the
+    /// whole corpus leads to, such as its home page.
+    #[serde(default)]
+    pub no_bridge_to: Vec<String>,
     /// What a question calls an entity type, when not the type name with
     /// spaces for hyphens.
     #[serde(default)]

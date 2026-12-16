@@ -20,7 +20,13 @@ pub(crate) struct Link<'a> {
     pub(crate) reversed: bool,
 }
 
-impl Link<'_> {
+impl<'a> Link<'a> {
+    /// What a question's wording tells of this link: the entity type it starts
+    /// from and the edge type.
+    pub(crate) fn step(&self) -> (Option<&'a str>, &'a str) {
+        (self.src.entity_type(), self.rule.edge_type.as_str())
+    }
+
     pub(crate) fn valid_at(&self, at: Instant) -> bool {
         self.windows.iter().any(|w| w.contains(at))
     }

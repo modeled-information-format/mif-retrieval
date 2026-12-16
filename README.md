@@ -47,6 +47,7 @@ cargo install --path crates/mif-retrieval-cli
 | Command | Does |
 | --- | --- |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
+| `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 
 Commands are listed here as they are added.
 

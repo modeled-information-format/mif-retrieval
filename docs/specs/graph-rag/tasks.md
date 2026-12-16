@@ -104,7 +104,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 0.3.3 Validate every fixture with `mif-schema` in a test
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
-- [ ] 0.4 Build the gold-set generator
+- [x] 0.4 Build the gold-set generator
   - [x] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
         to 3 with the task 0.2.5 edge reader
   - [x] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
@@ -115,13 +115,13 @@ Its acceptance, task 4.5, is the entry condition of the
         collapse to one hop; split by edge-type sequence as the design's split rule says
   - [x] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
         from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
-  - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
+  - [x] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from
         the `design-patterns-for-ai` set **(owner reviews)**
   - [x] 0.4.6 Build the invented proving vault (`fixtures/proving/build.py`) with the temporal
         properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
         with at least 80 held-out temporal questions
-  - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33_
+  - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
 - [ ] 0.5 Build the harness and record the baseline
   - [ ] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
@@ -347,7 +347,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
-      (temporal questions on the proving vault, D33; the others on `design-patterns-for-ai`) it
+      (temporal questions on the proving vault, D33; multi-hop on both vaults pooled, D34) it
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner

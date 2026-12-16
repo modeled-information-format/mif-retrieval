@@ -13,6 +13,7 @@ mod error;
 mod generate;
 mod gold;
 mod graph;
+mod review;
 mod split;
 mod templates;
 
@@ -23,5 +24,9 @@ pub use error::EvalError;
 pub use generate::{Generated, TemplateCount, generate};
 pub use gold::{
     EntityLink, GoldItem, PathEdge, QuestionType, Review, Split, Template, read_gold, to_jsonl,
+};
+pub use review::{
+    ACCEPTED_PERCENT, REJECTED_PERCENT, ReviewRecord, ReviewStatus, SAMPLE_SIZE, Tally,
+    apply_reviews, mark_stale, read_reviews, reviews_to_jsonl,
 };
 pub use split::assign_splits;

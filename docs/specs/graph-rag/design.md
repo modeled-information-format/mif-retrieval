@@ -145,7 +145,8 @@ D7, D19, D21, D22, and D29 to D31.
 | D27 | The working concept (this spec set) runs and passes its acceptance on one machine before any scale work starts | Owner |
 | D28 | Until the `mif-retrieval` crates are published, the `retrieval-index` loader lives on a `mif-release` branch built against the local `mif-retrieval` checkout | Derived from D27 and `mif-release`'s crates.io-only dependency rule |
 | D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
-| D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
+| D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; D34 decides multi-hop questions; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
+| D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned vault and the proving vault, and also requires that the graph arm does not score below arm 4 on the pinned vault alone. The pinned vault has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
 
 ## Architecture
 
@@ -800,7 +801,9 @@ straddle the split (Requirement 13.6).
 
 **Owner review.** The owner reviews a sample of at least 150 items from the
 `design-patterns-for-ai` set, stratified by template; `eval review` records
-`accept`, `reject`, or `fix` for each item and for each gold entity link. The
+`accept`, `reject`, or `fix` for each item, and which gold entity links of an
+accepted item are right, in `eval/reviews/`, so that regenerating the set keeps
+them. The
 set is accepted when at least 90% of the sampled items are accepted. Rejected
 items are removed; a template with more than 20% of its sampled items rejected
 is corrected and regenerated, and its sample reviewed again, before the set is
@@ -873,7 +876,7 @@ data; their scores are reported and never used to adopt a stage.
 | Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every `just check` | Phase 1 |
 | Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
-| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
+| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned and proving vaults pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
 | Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
 | Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
