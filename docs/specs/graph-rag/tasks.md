@@ -46,8 +46,11 @@ Execute top to bottom. Each phase ends in a gate task; a phase whose gate fails
 does not start the next one, and the failure is reported to the owner with the
 gate report. Every task runs on a branch in a worktree under
 `worktrees/mif-retrieval-<purpose>/` (or `worktrees/mif-release-<purpose>/`
-for phase 4's `mif-release` work), passes `just check`, and lands through a
-pull request reviewed with `/code-review:code-review`. Design items are named
+or `worktrees/MIF-<purpose>/` for work in those repositories), passes
+`just check`, is reviewed with `/code-review` against its branch diff, and is
+merged into the local `main` with `git merge --no-ff`. Nothing leaves the
+owner's machine before the concept acceptance is recorded (design decision
+D32): no remote, no push, no issue, no pull request, no publish. Design items are named
 as they appear in [design.md](design.md); requirement numbers are from
 [requirements.md](requirements.md). Tasks marked **(owner)** need the owner.
 
@@ -58,20 +61,20 @@ Its acceptance, task 4.5, is the entry condition of the
 ## Phase 0: Repository, harness, and baseline
 
 - [ ] 0.1 Finish instantiating the repository
-  - [ ] 0.1.1 Create `modeled-information-format/mif-retrieval` on GitHub, push `main` and this
-        plan's branch, and apply the organization's branch protection and hardening **(owner
-        approves the create and push)**
+  - [ ] 0.1.1 Confirm `git remote` prints nothing and record design decision D32 in
+        `docs/instance.md`; creating the GitHub repository and pushing are scale task S0.2
   - [ ] 0.1.2 Add install and usage sections to `README.md` as the binary gains commands; check
         that `SECURITY.md`, `.vex/openvex.json`, `docs/reference/gates.md`, and every workflow name
         `mif-retrieval` and not the template; mark instantiation finished in `docs/instance.md`
-  - [ ] 0.1.3 Run the `attested-delivery-onboard` workflow for a Rust workspace and wire `rust.yml`
-        like `mif-release`'s (fmt, clippy, test matrix, MSRV 1.95, docs, `cargo deny`), with every
-        action pinned to a full SHA; the release workflow builds and attests the binary and
-        publishes nothing without the owner's go-ahead
+  - [ ] 0.1.3 Commit `.githooks/pre-commit` (`just fmt-check lint`) and
+        `.githooks/pre-merge-commit` (`just check`), and a `just hooks` recipe that sets
+        `core.hooksPath` to `.githooks`; leave the template's workflows untouched until scale task
+        S0.2 wires them
   - [ ] 0.1.4 Add `AGENTS.md` (with `CLAUDE.md` importing it) carrying `mif-release`'s rules:
         interfaces first, never reimplement `mif-rs`, no credentials, no real cloud calls in tests,
-        "Amazon Bedrock" in full, never commit to `main`
-  - _Requirements: 20.1, 20.3, 20.5; Design: Decision log D1, D17, Workspace_
+        "Amazon Bedrock" in full, never commit to `main` except by a `--no-ff` merge that
+        passed `just check`, nothing pushed or published before the concept acceptance
+  - _Requirements: 20.1, 20.3, 20.5; Design: Decision log D1, D17, D32, Where it runs, Workspace_
 
 - [ ] 0.2 Create the workspace skeleton
   - [ ] 0.2.1 Root `Cargo.toml` with the nine crates of the Workspace table, workspace lints copied
@@ -79,7 +82,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 0.2.2 `deny.toml` with `mif-rs`'s license allow list and crates.io as the only source;
         `clippy.toml`, `rustfmt.toml` from `mif-release`
   - [ ] 0.2.3 `justfile` with `check`, `test`, `test-single NAME`, `lint`, `fmt-check`, `doc-build`,
-        `deny`, `msrv`, `eval-cache`, `eval-ci`, `eval-nightly`, `acceptance`; `check` runs
+        `deny`, `msrv`, `hooks`, `eval-cache`, `eval-ci`, `eval-full`, `acceptance`; `check` runs
         `eval-ci` after the tests
   - [ ] 0.2.4 `mif-retrieval-core`: `DocId`, `Scope`, `Principal`, `Instant` (naive inputs read as
         UTC), `Edge`, `EdgeOrigin`, problem types through `mif-problem`, and a string comparator
@@ -111,7 +114,7 @@ Its acceptance, task 4.5, is the entry condition of the
         comparison, and aggregation questions its top 1 answers, and multi-hop templates that
         collapse to one hop; split by edge-type sequence as the design's split rule says
   - [ ] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
-        from the pinned commit read through `MIF_RETRIEVAL_GOLD_CORPUS`
+        from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
   - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from
         the `design-patterns-for-ai` set **(owner reviews)**
@@ -128,17 +131,17 @@ Its acceptance, task 4.5, is the entry condition of the
         question type; the `Judge` and `Reader` traits with no implementation
   - [ ] 0.5.3 `RunReport` JSON and a Markdown summary; store the baseline under `eval/baselines/`; a
         baseline changes only with a recorded owner decision committed beside it
-  - [ ] 0.5.4 Install the organization's `ci` GitHub App on `design-patterns-for-ai` and the plugin
-        repository with contents read access **(owner, organization admin)**; then `eval-ci` in CI
-        on the fixture, and an `eval-nightly` scheduled workflow that checks both repositories out
-        at their pinned commits with a token minted from that App
+  - [ ] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` reading the local clones from
+        `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
+        named when a clone is not at the commit in `eval/gold.lock` or `eval/plugin.lock`
   - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
         `eval/sanity/` with their sources and licenses; run them when the pipeline or harness
         changes and report the scores without gating on them
-  - _Requirements: 13.4, 13.5, 13.7, 14.3, 14.4, 15.1; Design: Arms, Metrics, Statistics, Sanity
-    runs, Where it runs, Decision log D16_
+  - _Requirements: 13.4, 13.5, 13.7, 14.1, 14.3, 14.4, 14.5, 15.1; Design: Arms, Metrics,
+    Statistics, Sanity runs, Where it runs, Decision log D16, D32_
 
-- [ ] 0.6 Phase 0 gate: the harness runs in CI and nightly, the owner has accepted the gold set, and
+- [ ] 0.6 Phase 0 gate: the harness runs in `just check` and `just eval-full`, the owner has accepted
+      the gold set, and
       baselines for arms 1 to 3 are recorded for both corpora
   - _Requirements: 13, 14; Design: Gates_
 
@@ -197,7 +200,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 1.5.4 Model mismatch refusal at query time
   - [ ] 1.5.5 `just eval-cache` writing the fixture's cached vectors with its content hash, and
         `eval-ci` reading them with `MiniLmCrossEncoder` and failing on a stale hash
-  - _Requirements: 3.4, 5.1, 14.5; Design: Models, Using Qwen3 in candle 0.11, CI vectors, Decision
+  - _Requirements: 3.4, 5.1, 14.5; Design: Models, Using Qwen3 in candle 0.11, Cached vectors, Decision
     log D8, D9, D10, D24_
 
 - [ ] 1.6 Implement incremental indexing
@@ -224,7 +227,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 1.8.2 Freshness factor and trust factor behind switches, both off until phase 3 decides
         them, with the half-life formula
   - [ ] 1.8.3 Measure warm p95 for `Qwen3Reranker` and `MiniLmCrossEncoder` at 50, 20, and 10
-        candidates on the `macos-15` runner over the `design-patterns-for-ai` corpus and adopt the
+        candidates on the owner's arm64 Mac over the `design-patterns-for-ai` corpus and adopt the
         pair with the best single-hop recall@10 within 800 ms; if none fits, fail the gate and
         report the measurements to the owner
   - _Requirements: 5.1 to 5.4, 9.4, 15.2; Design: Validity, freshness, and trust, Reranker choice,
@@ -277,9 +280,10 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
         `tests/mcp-graph.test.ts`, and `tests/validity.test.ts` with their fixture notes into Rust
         tests
-  - [ ] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; nightly, build the plugin at that
-        commit and compare the answers of its Node harness `evals/mcp-client/memory-vault.ts` with
-        `mif_retrieval_*` answers on the pinned `design-patterns-for-ai` commit with zoned instants
+  - [ ] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
+        that commit and compare the answers of its Node harness
+        `evals/mcp-client/memory-vault.ts` with `mif_retrieval_*` answers on the pinned
+        `design-patterns-for-ai` commit with zoned instants
   - [ ] 2.4.3 Record every intended difference (D18, lowercase mapping, paging instead of
         size-fitting, the left-out `detail` and `response_format` inputs) in
         `docs/reference/plugin-parity.md`
@@ -295,13 +299,13 @@ Its acceptance, task 4.5, is the entry condition of the
     serving_
 
 - [ ] 2.6 Draft the specification proposals
-  - [ ] 2.6.1 Open one MIF issue per proposal, then five Structured MADR ADRs from ADR-023 with
-        Audit sections citing code, each an additive optional change with Markdown and JSON-LD
-        examples
-  - [ ] 2.6.2 After acceptance, follow the MIF release process and the `mif-rs` schema vendoring
-        release; ingest already reads the same fields from bundle configuration and relationship
-        `metadata`, so only the source of those values changes
-  - _Requirements: 19.1, 19.2; Design: Upstream changes U2_
+  - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
+        ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,
+        each an additive optional change with Markdown and JSON-LD examples
+  - [ ] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
+        `metadata`, so that releasing the proposals (scale task S0.2) changes only the source of
+        those values
+  - _Requirements: 19.1, 19.2, 20.3; Design: Upstream changes U2, Decision log D32_
 
 - [ ] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
       access-control and canary tests at zero on the fixture
@@ -349,8 +353,10 @@ Its acceptance, task 4.5, is the entry condition of the
 - [ ] 4.1 Add the source path to the release graph output
   - [ ] 4.1.1 In a `mif-release` worktree, add each record's source path to `graph/records.jsonld`
         as an additive field (output version 0.1.0 to 0.2.0), with the output reference page and
-        conformance fixtures updated; open its pull request on `mif-release` (U3)
-  - _Requirements: 17.1, 1.4; Design: Target resolution, Upstream changes U3_
+        conformance fixtures updated, on a local branch that the loader branch of task 4.2 is
+        based on (U3); its pull request is scale task S0.2
+  - _Requirements: 17.1, 1.4, 20.3; Design: Target resolution, Upstream changes U3, Decision log
+    D32_
 
 - [ ] 4.2 Write the retrieval-index loader on a mif-release branch
   - [ ] 4.2.1 Add `mif-release-loader-retrieval-index` (loader `retrieval-index`) under
@@ -361,7 +367,8 @@ Its acceptance, task 4.5, is the entry condition of the
         `index.json` statuses (create, update, unchanged by content hash, retire); `apply` through
         `mif-retrieval-ingest` with `valid_until` at `release.date`; `drift`; never delete
   - [ ] 4.2.3 The conformance kit, including idempotency and `drift` straight after `apply`; the
-        branch passes `mif-release`'s `just check`; the branch is not merged (Requirement 17.4)
+        branch passes `mif-release`'s `just check`; the branch is neither merged nor pushed
+        (Requirement 17.4)
   - _Requirements: 9.5, 17.1 to 17.4; Design: mif-release integration, Upstream changes U4,
     Decision log D23, D28_
 
@@ -374,7 +381,8 @@ Its acceptance, task 4.5, is the entry condition of the
   - [ ] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
         `mif-retrieval-eval` driving `mif-retrieval serve --stdio`
   - [ ] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
-  - [ ] 4.4.3 A nightly job running `just acceptance` on the `macos-15` runner
+  - [ ] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
+        needs nothing beyond the pinned models and the two local clones
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_
 
 - [ ] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;

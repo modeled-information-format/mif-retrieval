@@ -20,6 +20,10 @@ is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
 
+Until that acceptance is recorded, everything stays on the owner's machine:
+this repository has no remote, and nothing is pushed, opened as an issue or
+pull request, or published (design decision D32).
+
 | Spec set | Requirements | Design | Tasks |
 | --- | --- | --- | --- |
 | Working concept | [21 requirements](docs/specs/graph-rag/requirements.md) | [Design](docs/specs/graph-rag/design.md) | [Phases 0 to 4](docs/specs/graph-rag/tasks.md) |

@@ -256,6 +256,16 @@ adopters do not build from a local checkout.
    included.
 4. The release pipeline SHALL publish the server's container image only through
    the template's attested release pipeline.
+5. WHEN the scale work begins, and only with the owner's approval of each
+   step, the project SHALL create the GitHub repository, push its branches,
+   apply the organization's branch protection, pin every GitHub Action to a
+   full commit SHA, build the binary through the template's attested release
+   pipeline, run `just check` in CI, and run `just eval-full` and
+   `just acceptance` on a schedule with the gold corpus and the plugin checked
+   out by the organization's `ci` GitHub App.
+6. WHEN the repository is on GitHub, the project SHALL open the concept's
+   local upstream changes (the MIF proposals and the `mif-release` release
+   graph change) as issues and pull requests on their repositories.
 
 ### 10. Operate securely
 

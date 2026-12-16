@@ -381,6 +381,25 @@ the phase S3 gate adopts the community arm.
 
 ### Publishing, the loader, and the knowledge base (satisfies Requirement 9)
 
+**Going public.** The concept is built entirely on the owner's machine
+(concept decision D32). Once its acceptance is recorded, and with the owner's
+approval of each step, the repository is created on GitHub and its branches
+pushed, the organization's branch protection and hardening are applied, and
+the `attested-delivery-onboard` workflow wires `rust.yml` like `mif-release`'s
+(fmt, clippy, test matrix, MSRV 1.95, docs, `cargo deny`), every action
+pinned to a full SHA, with the release workflow building and attesting the
+binary and publishing nothing without the owner's go-ahead. CI runs
+`just check`. A scheduled workflow runs `just eval-full` and
+`just acceptance` on the `macos-15` arm64 runner, checking out
+`design-patterns-for-ai` and the plugin at the commits in `eval/gold.lock`
+and `eval/plugin.lock` with a token minted from the organization's `ci`
+GitHub App: the workflow's own token cannot read those repositories, so the
+App is installed on both with contents read access. The concept's local
+upstream branches are then opened: one MIF issue per proposal and the ADR
+pull request (U2), and the `mif-release` release graph change (U3), after
+which the MIF release process and the `mif-rs` schema vendoring release
+follow.
+
 The `mif-retrieval` crates are published through crates.io Trusted Publishing
 with attestation, as `mif-rs` does. The concept's `retrieval-index` loader
 branch then switches its path dependencies to those crates.io versions, keeps

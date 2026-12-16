@@ -378,18 +378,20 @@ quality and security never slip silently.
 **Acceptance Criteria:**
 
 1. WHEN a change touches the index, the chunker, the embedding model, the
-   reranker, or the pipeline, continuous integration (CI) SHALL run the
-   deterministic gold-set suite on the fixture corpus.
+   reranker, or the pipeline, `just check` SHALL run the deterministic
+   gold-set suite on the fixture corpus before the change is merged into the
+   local `main`.
 2. IF any access-control test returns a forbidden document or any injection
-   canary escapes its untrusted delimiters, THEN CI SHALL fail.
+   canary escapes its untrusted delimiters, THEN `just check` SHALL fail.
 3. IF any deterministic metric falls below its gate, or its paired bootstrap
-   95% interval against the stored baseline lies wholly below zero, THEN CI
-   SHALL fail.
+   95% interval against the stored baseline lies wholly below zero, THEN
+   `just check` SHALL fail.
 4. The gates SHALL be the thresholds listed in the design; a change to a
    threshold or to a stored baseline SHALL require a recorded owner decision.
-5. WHILE CI runs the fixture suite, the suite SHALL use committed precomputed
-   vectors and the small reranker; the configured models SHALL run in the
-   nightly suite and in every phase gate.
+5. WHILE `just check` runs the fixture suite, the suite SHALL use committed
+   precomputed vectors and the small reranker; the configured models SHALL run
+   in the full suite (`just eval-full`) before every merge that touches the
+   index, the chunker, a model, or the pipeline, and in every phase gate.
 
 ### 15. Report latency and build cost
 
@@ -444,7 +446,8 @@ index, so that the index holds exactly what was released.
    the idempotency rule.
 4. WHILE the `mif-retrieval` crates are not published to crates.io, the loader
    SHALL be built against the local `mif-retrieval` checkout on a
-   `mif-release` branch and SHALL NOT be merged into `mif-release`.
+   `mif-release` branch and SHALL NOT be merged into `mif-release` or
+   pushed.
 
 ### 18. Resolve entities reversibly
 
@@ -471,8 +474,8 @@ proposed additively, so that the specification and the tools agree.
 
 **Acceptance Criteria:**
 
-1. The project SHALL propose to the MIF specification, as separate additive
-   changes: optional `inverse` and `weight` on ontology relationship
+1. The project SHALL draft proposals to the MIF specification, as separate
+   additive changes: optional `inverse` and `weight` on ontology relationship
    definitions; a normative optional `discovery.strategies` in the ontology
    schema; an explicit conformance level for ontology, entity, core
    provenance, document references, tags, and aliases; one decay formula with
@@ -496,9 +499,11 @@ and released the same way.
 2. The repository SHALL depend on `mif-rs` crates only by crates.io version
    and SHALL NOT reimplement parsing, projection, ontology resolution,
    validation, or problem details.
-3. The repository SHALL pin every GitHub Action to a full commit SHA and SHALL
-   build the `mif-retrieval` binary through the template's attested release
-   pipeline, which SHALL publish nothing without an owner's go-ahead.
+3. WHILE the concept acceptance is not recorded, all work SHALL stay on the
+   owner's machine: this repository SHALL have no Git remote and SHALL NOT be
+   created on GitHub; changes to `MIF` and `mif-release` SHALL stay on local
+   branches in worktrees; and nothing SHALL be pushed, opened as an issue or
+   pull request, or published.
 4. `just check` SHALL run formatting, clippy with warnings denied, tests, the
    documentation build, `cargo deny`, and the deterministic evaluation gates
    (`just eval-ci`).

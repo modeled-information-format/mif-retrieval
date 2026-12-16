@@ -57,12 +57,30 @@ owner.
 - [ ] S0.1 Confirm the concept acceptance report is recorded **(owner)**
   - _Requirements: 9.1; Design: Overview_
 
-- [ ] S0.2 Publish the crates and propose the loader
-  - [ ] S0.2.1 Configure crates.io Trusted Publishing with attestation for every `mif-retrieval`
+- [ ] S0.2 Take the project public
+  - [ ] S0.2.1 Create `modeled-information-format/mif-retrieval` on GitHub, push `main`, and apply
+        the organization's branch protection and hardening **(owner approves the create and
+        push)**
+  - [ ] S0.2.2 Run the `attested-delivery-onboard` workflow for a Rust workspace and wire `rust.yml`
+        like `mif-release`'s, every action pinned to a full SHA; the release workflow builds and
+        attests the binary and publishes nothing without the owner's go-ahead; CI runs
+        `just check`
+  - [ ] S0.2.3 Install the organization's `ci` GitHub App on `design-patterns-for-ai` and the
+        plugin repository with contents read access **(owner, organization admin)**; add a
+        scheduled workflow running `just eval-full` and `just acceptance` on the `macos-15` runner
+        with both repositories checked out at their pinned commits by a token minted from that App
+  - [ ] S0.2.4 Open one MIF issue per proposal and push the ADR branch as a pull request (U2), and
+        push the `mif-release` release graph branch as a pull request (U3) **(owner approves each
+        push)**; after the ADRs are accepted, follow the MIF release process and the `mif-rs`
+        schema vendoring release
+  - _Requirements: 9.5, 9.6; Design: Publishing, the loader, and the knowledge base_
+
+- [ ] S0.3 Publish the crates and propose the loader
+  - [ ] S0.3.1 Configure crates.io Trusted Publishing with attestation for every `mif-retrieval`
         crate, as `mif-rs` does, and publish the first version **(owner approves the publish)**
-  - [ ] S0.2.2 Switch the `retrieval-index` loader branch to the published crates, keep `mif-rs` in
-        lockstep with `mif-release`, pass its `just check` and `scan` gate, and open its pull
-        request on `mif-release`
+  - [ ] S0.3.2 Rebase the `retrieval-index` loader branch onto the merged U3 change, switch it to
+        the published crates, keep `mif-rs` in lockstep with `mif-release`, pass its `just check`
+        and `scan` gate, and open its pull request on `mif-release`
   - _Requirements: 9.1, 9.2; Design: Publishing, the loader, and the knowledge base_
 
 ## Phase S1: The team tier

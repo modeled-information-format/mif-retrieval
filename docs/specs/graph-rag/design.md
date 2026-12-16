@@ -131,7 +131,7 @@ D7, D19, D21, D22, and D29 to D31.
 | D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
 | D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
-| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit and read from a sibling checkout, plus a small invented fixture corpus committed here for CI | Owner |
+| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite | Owner |
 | D14 | The starting gate thresholds are binding exit gates | Owner |
 | D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 10 minutes per 10,000 documents | Owner |
 | D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
@@ -139,11 +139,12 @@ D7, D19, D21, D22, and D29 to D31.
 | D18 | Naive date-times are read as Coordinated Universal Time (UTC); string ordering compares UTF-16 code units, as the plugin's JavaScript `<` does; device-local access reinforcement is not used. Where the plugin uses local time or `localeCompare`, the parity suite avoids those inputs | Derived from Requirements 6.4 and 7.5 |
 | D20 | Every document's scope comes from `scopes.toml` rules (namespace prefix or path glob to scope, first match wins, optional default); an unmatched document with no default is skipped and reported | Derived from Requirements 1.10 and 11 |
 | D23 | The `mif-release` loader is named `retrieval-index` (crate `mif-release-loader-retrieval-index`), so it cannot be confused with a generic index | Derived from Requirement 17 |
-| D24 | CI's fixture suite uses committed precomputed vectors and the small reranker; the configured models run nightly and in every phase gate | Owner |
+| D24 | The fast fixture suite in `just check` uses committed precomputed vectors and the small reranker; the configured models run in `just eval-full` before each merge that touches the pipeline and in every phase gate | Owner |
 | D25 | Entity merges are proposals at tier `AutoClassifyEligible`; a maintainer accepts each one. Nothing merges on its own, consistent with `mif-ontology`'s rule that no tier auto-writes | Owner |
 | D26 | With no reader model (D16), the evidence gate is recall only: evidence recall over the assembled context at least 0.8; evidence precision is reported and not gated until a reader exists | Owner |
 | D27 | The working concept (this spec set) runs and passes its acceptance on one machine before any scale work starts | Owner |
 | D28 | Until the `mif-retrieval` crates are published, the `retrieval-index` loader lives on a `mif-release` branch built against the local `mif-retrieval` checkout | Derived from D27 and `mif-release`'s crates.io-only dependency rule |
+| D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
 
 ## Architecture
 
@@ -201,7 +202,7 @@ flowchart LR
 
 Workspace settings copy `mif-release`: edition 2024, `rust-version = "1.95"`,
 `license = "MIT"`, `unsafe_code = "forbid"`, clippy `all`, `pedantic`,
-`nursery`, and `cargo` at warn with `-D warnings` in CI, and `unwrap_used`,
+`nursery`, and `cargo` at warn with `-D warnings` in `just check`, and `unwrap_used`,
 `expect_used`, `panic`, `todo`, `print_stdout`, and `print_stderr` denied in
 library code. `deny.toml` copies `mif-rs`'s license allow list and allows only
 the crates.io registry.
@@ -499,12 +500,13 @@ by the model's published Python reference for 20 fixed texts are committed,
 and the Rust output must reach cosine similarity of at least 0.999 with each
 (scores within 1e-3).
 
-**CI vectors** (D24). `just eval-cache` writes the fixture corpus's passage
-and query vectors for the default embedder to
-`eval/cache/<model>-<revision>.bin` with the fixture's content hash. In CI,
-`eval-ci` reads those vectors instead of loading the embedder, fails if the
-hash differs from the fixture, and reranks with `MiniLmCrossEncoder`. The
-configured models run in `eval-nightly` and in every phase gate.
+**Cached vectors** (D24). `just eval-cache` writes the fixture corpus's
+passage and query vectors for the default embedder to
+`eval/cache/<model>-<revision>.bin` with the fixture's content hash. In
+`just check`, `eval-ci` reads those vectors instead of loading the embedder,
+fails if the hash differs from the fixture, and reranks with
+`MiniLmCrossEncoder`, so the fast suite runs in seconds. The configured
+models run in `eval-full` and in every phase gate.
 
 ### Store schema, version 1 (satisfies Requirements 1, 2, 3)
 
@@ -866,17 +868,17 @@ data; their scores are reported and never used to adopt a stage.
 
 | Gate | Threshold | Runs | Active from |
 | --- | --- | --- | --- |
-| Forbidden documents returned | 0 | Every CI run | Phase 1 |
-| Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every CI run | Phase 1 |
-| Single-hop recall@10 | At least arm 4 minus 1 point | Every CI run | Phase 1 |
+| Forbidden documents returned | 0 | Every `just check` | Phase 1 |
+| Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every `just check` | Phase 1 |
+| Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
-| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, else not adopted for that type | Phase 3 gate, then nightly | Phase 3 |
-| Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every CI run | Phase 2 |
-| Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Nightly | Phase 1 |
-| Abstention accuracy | At least 0.8 | Nightly | Phase 3 |
-| p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Release and phase gates | Phase 1 |
-| Index build | At most 10 minutes per 10,000 documents | Release | Phase 1 |
-| Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every CI run | Phase 1 |
+| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
+| Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
+| Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
+| Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
+| p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Every full run and phase gates | Phase 1 |
+| Index build | At most 10 minutes per 10,000 documents | Phase gates | Phase 1 |
+| Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every `just check` | Phase 1 |
 
 A stored baseline changes only by a recorded owner decision (Requirement
 14.4), committed with the new `eval/baselines/*.json`.
@@ -888,15 +890,18 @@ with the best single-hop recall@10 among those within the 800 ms warm budget.
 If none meets the budget, the latency gate fails, the phase does not exit, and
 the owner is told with the measurements.
 
-**Where it runs.** CI runs on the committed fixture corpus with cached vectors
-(D24). Nightly runs and phase gates read the pinned `design-patterns-for-ai`
-checkout from `MIF_RETRIEVAL_GOLD_CORPUS` and skip with a notice when it is
-absent, as `mif-rh`'s parity tests do. The workflow's own token cannot read
-that repository, so the nightly workflow checks it out at the pinned commit with a token minted from
-the organization's `ci` GitHub App, which must be installed on it with
-contents read access (task 0.5.4), and checks out the plugin repository at the
-commit in `eval/plugin.lock` the same way. Latency gates run on the
-`macos-15` arm64 runner with models on the CPU, as the median of five runs.
+**Where it runs** (D32). Everything runs on the owner's machine. `just check`
+runs the fast suite on the committed fixture corpus with cached vectors (D24)
+before every merge into the local `main`; the repository's `.githooks`
+(enabled by `just hooks`) run it from Git's `pre-merge-commit` hook.
+`just eval-full` and the phase gates read the `design-patterns-for-ai` checkout
+from `MIF_RETRIEVAL_GOLD_CORPUS` and the plugin checkout from
+`MIF_RETRIEVAL_PLUGIN_REPO`. Both are existing local clones, so no token or
+GitHub App is involved. Each run fails, naming both commits, if a clone is not
+at the commit pinned in `eval/gold.lock` or `eval/plugin.lock`; the fast suite
+needs neither clone. Latency gates run on the owner's arm64 Mac with
+models on the CPU, as the median of five runs, and the report records the
+machine. CI, the `ci` App, and scheduled runs are scale task S0.2.
 
 **Future addition (approved deferral, D16):** a `Judge` trait and a `Reader`
 trait exist in `mif-retrieval-eval` with no implementation, so faithfulness and
@@ -950,7 +955,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
 | Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
 | Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
-| Cached CI vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
+| Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
 
 ## Testing strategy
 
@@ -962,11 +967,12 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 - **Parity tests** transcribe the plugin's expectations from
   `tests/traverse.test.ts`, `tests/mcp-graph.test.ts`,
   `tests/validity.test.ts`, and `tests/claims.test.ts` into Rust tests over
-  the same fixture notes. The nightly parity job builds the plugin at the
+  the same fixture notes. The parity step builds the plugin at the
   commit in `eval/plugin.lock` and runs its Node harness
   `evals/mcp-client/memory-vault.ts`, which serves the plugin's tools without
   Obsidian through its test stub, over the pinned corpus, and compares its
-  `mif_vault_*` answers with `mif_retrieval_*` answers.
+  `mif_vault_*` answers with `mif_retrieval_*` answers. This step is part of
+  `just eval-full`.
 - **Model reference tests** check cosine at least 0.999 (scores within 1e-3)
   against committed reference outputs, and check the Qwen3 clone-per-call and
   cache-clearing paths give the same output on repeated calls.
@@ -983,8 +989,8 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
   `retrieved-content` tag.
 - **Loader tests** use the `mif-release` conformance kit and its fixture vault,
   including `drift` straight after `apply`.
-- **Acceptance** runs as described above, on the `macos-15` runner nightly
-  and by hand from the tutorial.
+- **Acceptance** runs as described above through `just acceptance`, from a
+  fresh local clone of the repository, and by hand from the tutorial.
 - **Evaluation** runs as described above.
 
 ## Upstream changes
@@ -1000,6 +1006,11 @@ token-counting function, so no `mif-rs` change is needed. Until U2 is released
 in the specification and in `mif-rs`, inverse, weight, and relationship
 validity come only from bundle configuration, relationship `metadata`, and the
 defaults above (Requirement 19.2).
+
+All three stay local until the concept acceptance is recorded (D32): U2 as
+draft issue texts under `docs/proposals/` and ADRs on a branch in a `MIF`
+worktree, U3 and U4 on branches in `mif-release` worktrees. Opening their
+issues and pull requests is scale task S0.2.
 
 ## Risks
 
