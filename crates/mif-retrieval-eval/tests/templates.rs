@@ -131,6 +131,22 @@ symmetric = true
     }
 
     #[test]
+    fn a_bridge_whose_last_step_is_always_the_same_is_not_asked() {
+        let docs = |other| {
+            items(&[
+                (1, "Heron", "plot", &[("tended-by", 2, "")], "Wet."),
+                (2, "Mill", "crew", &[("uses", 4, "")], "Six growers."),
+                (3, "Marsh", "crew", &[("uses", other, "")], "Nine growers."),
+                (4, "Spade", "tool", &[], "Digs."),
+                (5, "Rake", "tool", &[], "Scrapes."),
+            ])
+        };
+        let question = "Which tool is used by the crew that tends Heron?";
+        assert!(asks(&docs(5), question));
+        assert!(!asks(&docs(4), question));
+    }
+
+    #[test]
     fn a_title_wrapped_in_the_top_passage_is_found() {
         let docs = |body| {
             items(&[

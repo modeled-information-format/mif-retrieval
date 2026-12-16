@@ -30,7 +30,9 @@ same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
   same type to a document that no question may name (an excluded type or
   folder, a title two documents share, a dangling target): a reader could
   answer with that one. A list is dropped when such a document belongs in it.
-- A bridge is dropped when an allowed edge joins its two ends directly.
+- A bridge is dropped when an allowed edge joins its two ends directly, or when
+  one of its steps leads every document of an entity type to one target: "the
+  hub for the anti-pattern that ..." is the same page whichever it is.
 - Bridge, comparison, and aggregation questions are dropped when the top BM25
   passage is the answer document or names every answer. Passages come from
   `mif_embed`, split with an estimate of four tokens to three words so that no
