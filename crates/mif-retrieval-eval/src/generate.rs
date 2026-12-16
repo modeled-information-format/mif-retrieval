@@ -142,11 +142,16 @@ impl Draft<'_> {
         {
             return Ok(true);
         }
-        let text = hit.text.to_lowercase();
+        // A title can wrap across lines in a passage.
+        let plain = |text: &str| {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            words.join(" ").to_lowercase()
+        };
+        let text = plain(&hit.text);
         Ok(self
             .answers
             .iter()
-            .all(|doc| text.contains(&doc.title.to_lowercase())))
+            .all(|doc| text.contains(&plain(&doc.title))))
     }
 
     pub(crate) fn into_item(self, corpus: &str, rules: &CorpusRules) -> GoldItem {

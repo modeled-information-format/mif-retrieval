@@ -18,7 +18,7 @@ const MAX_HOPS: usize = 3;
 pub(crate) fn single_facts<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
     let mut out = Vec::new();
     for links in graph.forward(now).values() {
-        let [link] = links.as_slice() else {
+        let Some(link) = graph.only(links) else {
             continue;
         };
         out.push(Draft {
@@ -77,11 +77,8 @@ pub(crate) fn bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
             .edges
             .iter()
             .filter_map(|r| forward.get(&(id, r.edge_type.as_str())))
-            .filter_map(|links| match links.as_slice() {
-                // Each hop must have one answer, or the question has several.
-                [only] => Some(*only),
-                _ => None,
-            })
+            // Each hop must have one answer, or the question has several.
+            .filter_map(|links| graph.only(links))
             .collect::<Vec<_>>()
     };
     let mut paths: Vec<Vec<&Link<'a>>> = Vec::new();
@@ -137,7 +134,8 @@ pub(crate) fn comparisons<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>>
                     .map(|l| &l.dst.id)
                     .collect()
             };
-            if targets(a).intersection(&targets(b)).count() != 1 {
+            let shared = targets(a).intersection(&targets(b)).count();
+            if shared != 1 || (graph.hides_target(a) && graph.hides_target(b)) {
                 continue;
             }
             let noun = graph.rules.noun(a.dst);
@@ -166,7 +164,7 @@ pub(crate) fn aggregations<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>
         .into_values()
         .filter(|links| links.len() >= 2)
         .filter_map(|links| {
-            let first = links.first()?;
+            let first = links.first().filter(|l| !graph.hides_source(l))?;
             let question = format!(
                 "List every document that {} {}.",
                 first.rule.active, first.dst.title
@@ -183,7 +181,7 @@ pub(crate) fn temporal<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
     let all = group(graph.links.iter(), |l| l.src);
     for links in all.values() {
         for (day, then) in changes(links, now) {
-            let [link] = then.as_slice() else {
+            let Some(link) = graph.only(&then) else {
                 continue;
             };
             out.push(Draft {
@@ -206,7 +204,7 @@ pub(crate) fn temporal<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
     let all = group(graph.links.iter(), |l| l.dst);
     for links in all.values() {
         for (day, then) in changes(links, now) {
-            let Some(first) = then.first() else {
+            let Some(first) = then.first().filter(|l| !graph.hides_source(l)) else {
                 continue;
             };
             let question = format!(
@@ -243,11 +241,14 @@ fn earlier_versions<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
         }
         let mut path: Vec<&Link<'a>> = Vec::new();
         let mut tip = current;
-        while let Some([link]) = next.get(&(&tip.id, SUPERSEDES)).map(Vec::as_slice) {
+        while let Some(link) = next
+            .get(&(&tip.id, SUPERSEDES))
+            .and_then(|links| graph.only(links))
+        {
             if path.len() == MAX_HOPS {
                 break;
             }
-            path.push(*link);
+            path.push(link);
             tip = link.dst;
             let start = windows.get(&tip.id).and_then(|w| w.from);
             let Some(day) = start.and_then(first_midnight) else {
@@ -340,7 +341,8 @@ fn missing_bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
             else {
                 continue;
             };
-            let open = middles.iter().any(|m| graph.unlinked.contains(&(*m, key)));
+            let open = firsts.iter().any(|l| graph.hides_target(l))
+                || middles.iter().any(|m| graph.unlinked.contains(&(*m, key)));
             let typed = || graph.links.iter().filter(|l| l.rule.edge_type == key);
             let reached: BTreeSet<&DocId> = typed()
                 .filter(|l| middles.contains(&l.src.id))
@@ -348,7 +350,7 @@ fn missing_bridges<'a>(graph: &Graph<'a>, now: Instant) -> Vec<Draft<'a>> {
                 .collect();
             // Name a document such an edge does reach from elsewhere.
             let other = typed()
-                .filter(|l| l.window.contains(now))
+                .filter(|l| l.valid_at(now))
                 .map(|l| l.dst)
                 .filter(|d| {
                     d.entity_type() == second.dst.entity_type()
@@ -417,14 +419,15 @@ fn changes<'g, 'a>(links: &[&'g Link<'a>], now: Instant) -> Vec<(Instant, Vec<&'
         links
             .iter()
             .enumerate()
-            .filter(|(_, l)| l.window.contains(at))
+            .filter(|(_, l)| l.valid_at(at))
             .map(|(n, _)| n)
             .collect()
     };
     let current = valid(now);
     let bounds: BTreeSet<Instant> = links
         .iter()
-        .flat_map(|l| [l.window.from, l.window.until])
+        .flat_map(|l| &l.windows)
+        .flat_map(|w| [w.from, w.until])
         .flatten()
         .filter_map(first_midnight)
         .filter(|day| *day < now)

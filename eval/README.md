@@ -23,6 +23,12 @@ not match the fixture corpus.
 - Questions come from the typed edges in the allow-list that are valid at
   `now`, and from each document's definition. A hop is used only when it has
   one answer.
+- An edge authored several times with different validity periods is one edge,
+  valid in each of them.
+- A question is dropped when the document it asks about has another edge of the
+  same type to a document that no question may name (an excluded type or
+  folder, a title two documents share, a dangling target): a reader could
+  answer with that one. A list is dropped when such a document belongs in it.
 - A bridge is dropped when an allowed edge joins its two ends directly.
 - Bridge, comparison, and aggregation questions are dropped when the top BM25
   passage is the answer document or names every answer. Passages come from

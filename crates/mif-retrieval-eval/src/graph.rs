@@ -13,13 +13,18 @@ pub(crate) struct Link<'a> {
     pub(crate) src: &'a CorpusDoc,
     pub(crate) dst: &'a CorpusDoc,
     pub(crate) rule: &'a EdgeRule,
-    /// Validity of the edge and both its ends.
-    pub(crate) window: Window,
+    /// When the edge and both its ends are valid: one window for each time the
+    /// edge is authored.
+    pub(crate) windows: Vec<Window>,
     /// Whether this is the reading of a symmetric edge against its direction.
     pub(crate) reversed: bool,
 }
 
 impl Link<'_> {
+    pub(crate) fn valid_at(&self, at: Instant) -> bool {
+        self.windows.iter().any(|w| w.contains(at))
+    }
+
     pub(crate) fn path_edge(&self) -> PathEdge {
         let (src, dst) = if self.reversed {
             (self.dst, self.src)
@@ -46,6 +51,9 @@ pub(crate) struct Graph<'a> {
     /// `(document, edge type)` pairs with an edge that has no link: its target
     /// is dangling, excluded, or not a document.
     pub(crate) unlinked: BTreeSet<(&'a DocId, &'a str)>,
+    /// `(document, edge type)` pairs with an edge from a document no question
+    /// may name, so that a list of sources would leave one out.
+    pub(crate) unlisted: BTreeSet<(&'a DocId, &'a str)>,
 }
 
 impl<'a> Graph<'a> {
@@ -65,17 +73,87 @@ impl<'a> Graph<'a> {
             .collect();
         let windows: BTreeMap<&DocId, Window> = docs.iter().map(|(d, w)| (&d.id, *w)).collect();
 
-        let (links, unlinked) = links(corpus, rules, &windows);
-        Self {
+        let mut graph = Self {
             rules,
             docs,
-            links,
-            unlinked,
+            links: Vec::new(),
+            unlinked: BTreeSet::new(),
+            unlisted: BTreeSet::new(),
+        };
+        for edge in corpus.edges().filter(|e| is_typed(e.origin)) {
+            let rule = rules.edges.iter().find(|r| r.edge_type == edge.edge_type);
+            if let Some(rule) = rule {
+                graph.add(edge, rule, ends(corpus, &windows, edge));
+            }
         }
+        graph
     }
 
     pub(crate) fn at(&self, at: Instant) -> impl Iterator<Item = &Link<'a>> {
-        self.links.iter().filter(move |l| l.window.contains(at))
+        self.links.iter().filter(move |l| l.valid_at(at))
+    }
+
+    fn add(&mut self, edge: &'a Edge, rule: &'a EdgeRule, ends: Option<Ends<'a>>) {
+        let kind = rule.edge_type.as_str();
+        let Some((src, dst, window)) = ends else {
+            self.unlinked.insert((&edge.src, kind));
+            if let Some(dst) = &edge.dst {
+                self.unlisted.insert((dst, kind));
+                self.unlisted
+                    .extend(rule.symmetric.then_some((&edge.src, kind)));
+                self.unlinked.extend(rule.symmetric.then_some((dst, kind)));
+            }
+            return;
+        };
+        self.link(src, dst, rule, window, false);
+        if rule.symmetric {
+            self.link(dst, src, rule, window, true);
+        }
+    }
+
+    fn link(
+        &mut self,
+        src: &'a CorpusDoc,
+        dst: &'a CorpusDoc,
+        rule: &'a EdgeRule,
+        window: Window,
+        reversed: bool,
+    ) {
+        let known = self.links.iter_mut().find(|l| {
+            l.src.id == src.id && l.dst.id == dst.id && l.rule.edge_type == rule.edge_type
+        });
+        if let Some(link) = known {
+            link.windows.push(window);
+            return;
+        }
+        self.links.push(Link {
+            src,
+            dst,
+            rule,
+            windows: vec![window],
+            reversed,
+        });
+    }
+
+    /// The only link in `links`, all from one document and of one type, when
+    /// that document has no other edge of the type that a reader could follow.
+    pub(crate) fn only<'g>(&self, links: &[&'g Link<'a>]) -> Option<&'g Link<'a>> {
+        match links {
+            [link] if !self.hides_target(link) => Some(link),
+            _ => None,
+        }
+    }
+
+    /// Whether the source of `link` has an edge of its type with no link.
+    pub(crate) fn hides_target(&self, link: &Link<'a>) -> bool {
+        self.unlinked
+            .contains(&(&link.src.id, link.rule.edge_type.as_str()))
+    }
+
+    /// Whether a list of the sources of `link`'s target would be incomplete.
+    pub(crate) fn hides_source(&self, link: &Link<'a>) -> bool {
+        self.unlisted
+            .contains(&(&link.dst.id, link.rule.edge_type.as_str()))
     }
 
     /// Links valid at `at`, by source and type.
@@ -97,41 +175,8 @@ impl<'a> Graph<'a> {
     }
 }
 
-/// The allowed edges of `corpus` between documents in `windows`, and the
-/// `(document, edge type)` pairs with an edge that gives no link.
-fn links<'a>(
-    corpus: &'a Corpus,
-    rules: &'a CorpusRules,
-    windows: &BTreeMap<&'a DocId, Window>,
-) -> (Vec<Link<'a>>, BTreeSet<(&'a DocId, &'a str)>) {
-    let mut links: Vec<Link<'a>> = Vec::new();
-    let mut unlinked = BTreeSet::new();
-    for edge in corpus.edges().filter(|e| is_typed(e.origin)) {
-        let Some(rule) = rules.edges.iter().find(|r| r.edge_type == edge.edge_type) else {
-            continue;
-        };
-        let Some((src, dst, window)) = ends(corpus, windows, edge) else {
-            unlinked.insert((&edge.src, rule.edge_type.as_str()));
-            continue;
-        };
-        let readings = [(src, dst, false), (dst, src, true)];
-        for (src, dst, reversed) in readings.into_iter().take(1 + usize::from(rule.symmetric)) {
-            let known = links.iter().any(|l| {
-                l.src.id == src.id && l.dst.id == dst.id && l.rule.edge_type == rule.edge_type
-            });
-            if !known {
-                links.push(Link {
-                    src,
-                    dst,
-                    rule,
-                    window,
-                    reversed,
-                });
-            }
-        }
-    }
-    (links, unlinked)
-}
+/// The two ends of an edge, and its validity.
+type Ends<'a> = (&'a CorpusDoc, &'a CorpusDoc, Window);
 
 const fn is_typed(origin: EdgeOrigin) -> bool {
     matches!(origin, EdgeOrigin::Relationship | EdgeOrigin::BodyLink)
@@ -142,7 +187,7 @@ fn ends<'a>(
     corpus: &'a Corpus,
     windows: &BTreeMap<&'a DocId, Window>,
     edge: &'a Edge,
-) -> Option<(&'a CorpusDoc, &'a CorpusDoc, Window)> {
+) -> Option<Ends<'a>> {
     let target = edge.dst.as_ref().filter(|dst| **dst != edge.src)?;
     let own = Window {
         from: edge.valid_from,
