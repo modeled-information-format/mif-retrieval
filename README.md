@@ -15,7 +15,9 @@ edges.
 
 ## Status
 
-Planning. No code yet. The development plan is two Kiro spec sets. The first
+In development: phase 0 of the working concept. The workspace, the core types,
+and the edge reader exist; there is no index or query command yet. The
+development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
@@ -28,6 +30,21 @@ pull request, or published (design decision D32).
 | --- | --- | --- | --- |
 | Working concept | [21 requirements](docs/specs/graph-rag/requirements.md) | [Design](docs/specs/graph-rag/design.md) | [Phases 0 to 4](docs/specs/graph-rag/tasks.md) |
 | Team and enterprise scale | [10 requirements](docs/specs/graph-rag-scale/requirements.md) | [Design](docs/specs/graph-rag-scale/design.md) | [Phases S0 to S3](docs/specs/graph-rag-scale/tasks.md) |
+
+## Install
+
+Build from this checkout with Rust 1.95 or later and
+[`just`](https://just.systems):
+
+```sh
+just hooks    # run the gates from Git's commit and merge hooks
+just check    # every gate
+cargo install --path crates/mif-retrieval-cli
+```
+
+## Usage
+
+`mif-retrieval` prints its version. Commands are listed here as they are added.
 
 ## Relation to other MIF tools
 

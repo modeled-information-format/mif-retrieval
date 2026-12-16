@@ -60,34 +60,34 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 0: Repository, harness, and baseline
 
-- [ ] 0.1 Finish instantiating the repository
-  - [ ] 0.1.1 Confirm `git remote` prints nothing and record design decision D32 in
+- [x] 0.1 Finish instantiating the repository
+  - [x] 0.1.1 Confirm `git remote` prints nothing and record design decision D32 in
         `docs/instance.md`; creating the GitHub repository and pushing are scale task S0.2
-  - [ ] 0.1.2 Add install and usage sections to `README.md` as the binary gains commands; check
+  - [x] 0.1.2 Add install and usage sections to `README.md` as the binary gains commands; check
         that `SECURITY.md`, `.vex/openvex.json`, `docs/reference/gates.md`, and every workflow name
         `mif-retrieval` and not the template; mark instantiation finished in `docs/instance.md`
-  - [ ] 0.1.3 Commit `.githooks/pre-commit` (`just fmt-check lint`) and
+  - [x] 0.1.3 Commit `.githooks/pre-commit` (`just fmt-check lint`) and
         `.githooks/pre-merge-commit` (`just check`), and a `just hooks` recipe that sets
         `core.hooksPath` to `.githooks`; leave the template's workflows untouched until scale task
         S0.2 wires them
-  - [ ] 0.1.4 Add `AGENTS.md` (with `CLAUDE.md` importing it) carrying `mif-release`'s rules:
+  - [x] 0.1.4 Add `AGENTS.md` (with `CLAUDE.md` importing it) carrying `mif-release`'s rules:
         interfaces first, never reimplement `mif-rs`, no credentials, no real cloud calls in tests,
         "Amazon Bedrock" in full, never commit to `main` except by a `--no-ff` merge that
         passed `just check`, nothing pushed or published before the concept acceptance
   - _Requirements: 20.1, 20.3, 20.5; Design: Decision log D1, D17, D32, Where it runs, Workspace_
 
-- [ ] 0.2 Create the workspace skeleton
-  - [ ] 0.2.1 Root `Cargo.toml` with the nine crates of the Workspace table, workspace lints copied
+- [x] 0.2 Create the workspace skeleton
+  - [x] 0.2.1 Root `Cargo.toml` with the nine crates of the Workspace table, workspace lints copied
         from `mif-release`, `mif-*` dependencies at `0.15.0` from crates.io
-  - [ ] 0.2.2 `deny.toml` with `mif-rs`'s license allow list and crates.io as the only source;
+  - [x] 0.2.2 `deny.toml` with `mif-rs`'s license allow list and crates.io as the only source;
         `clippy.toml`, `rustfmt.toml` from `mif-release`
-  - [ ] 0.2.3 `justfile` with `check`, `test`, `test-single NAME`, `lint`, `fmt-check`, `doc-build`,
+  - [x] 0.2.3 `justfile` with `check`, `test`, `test-single NAME`, `lint`, `fmt-check`, `doc-build`,
         `deny`, `msrv`, `hooks`, `eval-cache`, `eval-ci`, `eval-full`, `acceptance`; `check` runs
         `eval-ci` after the tests
-  - [ ] 0.2.4 `mif-retrieval-core`: `DocId`, `Scope`, `Principal`, `Instant` (naive inputs read as
+  - [x] 0.2.4 `mif-retrieval-core`: `DocId`, `Scope`, `Principal`, `Instant` (naive inputs read as
         UTC), `Edge`, `EdgeOrigin`, problem types through `mif-problem`, and a string comparator
         over UTF-16 code units
-  - [ ] 0.2.5 In `mif-retrieval-core`, a minimal edge reader over MIF frontmatter
+  - [x] 0.2.5 In `mif-retrieval-core`, a minimal edge reader over MIF frontmatter
         (`relationships[]`, `entities[]`, citations, lineage) and the port of the plugin's
         `resolveTarget`, with tests, so the phase 0 generator can walk typed paths
   - _Requirements: 20.1, 20.2, 20.4, 6.4, 1.2, 1.4; Design: Core types and the store trait, Target
