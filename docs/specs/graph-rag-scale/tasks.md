@@ -142,14 +142,17 @@ owner.
         metrics, the bounded queue with its drop count, and the Region check; lift the
         `opentelemetry` ban in `deny.toml`; build the server image with the feature, and test an
         export from that image
-  - [ ] S1.7.2 `trace_id` in logs and the audit record; the `readiness`, `limit`,
+  - [ ] S1.7.2 The `/metrics` endpoint on its own address, for the server and the indexer, off until
+        switched on; the Region check for it; tests with two processes on one host; and
+        `docs/how-to/monitor.md`, which says to read it from within the Region
+  - [ ] S1.7.3 `trace_id` in logs and the audit record; the `readiness`, `limit`,
         `refresh_failed`, and `telemetry_dropped` events; the canary, hanging-endpoint, and
         telemetry-off tests
-  - [ ] S1.7.3 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
-  - [ ] S1.7.4 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
+  - [ ] S1.7.4 `/livez` and `/readyz`, with a test for each team-tier reason to be not ready
+  - [ ] S1.7.5 `deploy/alerts.example.yml` with the team tier's rules and default targets, one
         runbook per rule under `docs/runbooks/`, the CI checks, and the rule test with Prometheus
         and MinIO in containers
-  - _Requirements: 11.1 to 11.6, 11.8, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
+  - _Requirements: 11.1 to 11.6, 11.8, 11.9, 12.1 to 12.5; Design: Telemetry, Health and alerts, Decision
     log D36, D37, D38_
 
 - [ ] S1.8 Measure the team tier
@@ -209,12 +212,13 @@ owner.
         from 14 days ahead that fails at 7 days; envelope encryption per segment, `GenerateMac`
         hashes; tests against a KMS stub
   - [ ] S2.5.3 The S3 shipper target with Object Lock compliance mode; Region refusal
-  - [ ] S2.5.4 `docs/how-to/deploy-enterprise.md` applying every file with the `aws` CLI
-  - [ ] S2.5.5 KMS spans, the missing-keys metric, the `audit_keys` readiness reason, the
+  - [ ] S2.5.4 `docs/how-to/deploy-enterprise.md` applying every file with the `aws` CLI,
+        and reading `/metrics` from within the Region
+  - [ ] S2.5.5 KMS spans, the server's daily key check and its metric and warning, the `audit_keys` readiness reason, the
         `AuditKeysMissing` example rule and its runbook, with their tests
   - [ ] S2.5.6 The enterprise default targets in the example rules, each changeable, with the rule
         test run against them
-  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1, 11.1, 12.1 to 12.5; Design: Audit, Infrastructure
+  - _Requirements: 2.2, 2.4, 3.1, 3.6, 10.1, 11.1, 11.3, 11.6, 11.9, 12.1 to 12.5; Design: Audit, Infrastructure
     files, Telemetry, Health and alerts, Decision log D6, D7, D19_
 
 - [ ] S2.6 Implement the purge

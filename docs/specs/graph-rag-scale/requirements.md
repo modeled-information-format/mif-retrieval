@@ -293,15 +293,15 @@ or fail.
 
 **Acceptance Criteria:**
 
-1. WHERE telemetry is switched on, the server SHALL export traces and metrics
-   over the OpenTelemetry protocol (OTLP) to a configured endpoint, with one
-   span for each pipeline stage and each call to an outside service.
+1. WHERE telemetry export is switched on, the server SHALL send traces and
+   metrics over the OpenTelemetry protocol (OTLP) to a configured endpoint,
+   with one span for each pipeline stage and each call to an outside service.
 2. WHEN a request carries W3C trace context, the server SHALL continue that
    trace, and SHALL write the trace identifier to its logs and the audit
    record.
-3. WHERE telemetry is switched on, the server SHALL export request rate,
-   errors, latency, fallbacks, index age, audit backlog, and hosted-model
-   usage as metrics.
+3. WHERE telemetry export or the metrics endpoint is switched on, the server
+   SHALL provide request rate, errors, latency, fallbacks, index age, audit
+   backlog, and hosted-model usage as metrics.
 4. The server SHALL apply concept Requirement 22.4 to traces and metrics, and
    SHALL NOT use a principal or document identifier as a metric label.
 5. IF the telemetry endpoint is slow or unreachable, THEN the server SHALL
@@ -311,10 +311,13 @@ or fail.
    configured for that scope.
 7. WHEN the harness reports cost, the report SHALL include the cost of
    telemetry.
-8. The server SHALL leave telemetry switched off until the deployment switches
-   it on, and WHILE it is off SHALL export nothing and SHALL serve every
-   request, write its logs, and record its audit trail as it does when
+8. The server SHALL leave telemetry export and the metrics endpoint switched
+   off until the deployment switches each on, and WHILE both are off SHALL
+   export and expose no telemetry and SHALL serve every request, write its logs, and record its audit trail as it does when
    telemetry is on.
+9. WHERE the metrics endpoint is switched on, the server SHALL serve its
+   metrics in the Prometheus text format at `/metrics`, on an address separate
+   from the one that serves MCP, for a monitoring system to read.
 
 ### 12. Know when the service is unhealthy
 
