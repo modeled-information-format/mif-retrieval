@@ -1,0 +1,10 @@
+# This file is managed by Copier; do not edit by hand.
+# It records your answers and the template version so `copier update` can
+# re-apply later template improvements to this project.
+_commit: d1a4e93
+_src_path: git@github.com-zircote:modeled-information-format/mif-repo-template.git
+description: 'Hybrid and graph retrieval over MIF documents: one derived index, one
+    retrieval pipeline, and one store trait from a laptop to an enterprise'
+owner: modeled-information-format
+project_name: mif-retrieval
+
