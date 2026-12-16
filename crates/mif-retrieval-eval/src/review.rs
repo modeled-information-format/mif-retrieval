@@ -47,10 +47,15 @@ fn same(a: &GoldItem, b: &GoldItem) -> bool {
 }
 
 /// Marks each record stale unless `generated`, a set before any review is
-/// applied to it, holds its item as it was reviewed.
+/// applied to it, holds its item as it was reviewed. A record that is not
+/// stale takes the split its item has now.
 pub fn mark_stale(records: &mut [ReviewRecord], generated: &[GoldItem]) {
     for record in records {
-        record.stale = !generated.iter().any(|i| same(i, &record.item));
+        let now = generated.iter().find(|i| same(i, &record.item));
+        record.stale = now.is_none();
+        if let Some(item) = now {
+            record.item.split = item.split;
+        }
     }
 }
 
@@ -277,6 +282,7 @@ mod tests {
         mark_stale(&mut records, &items);
         let status = ReviewStatus::new(&records);
         assert_eq!(status.stale, ["i1", "i3"]);
+        assert_eq!(records[1].item.split, Split::HeldOut);
         assert_eq!((status.total().accepted, status.total().rejected), (0, 1));
         apply_reviews(&mut items, &records);
         assert_eq!(items.len(), 1);

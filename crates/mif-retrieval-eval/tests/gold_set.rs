@@ -8,7 +8,7 @@ mod gold_set {
     use mif_retrieval_core::{DocId, Edge, Instant, Scope, Window};
     use mif_retrieval_eval::{
         AllowList, Corpus, EntityLink, GoldItem, GoldLock, ReviewStatus, Split, Template,
-        apply_reviews, generate, read_gold, read_reviews, to_jsonl,
+        apply_reviews, generate, mark_stale, read_gold, read_reviews, to_jsonl,
     };
 
     fn root() -> PathBuf {
@@ -88,7 +88,11 @@ mod gold_set {
         let rules = AllowList::load(&root().join("eval/allow-list.toml")).unwrap();
         for (name, folder) in CORPORA {
             let corpus = Corpus::from_dir(&root().join(folder)).unwrap();
-            let made = generate(name, &corpus, rules.rules(name).unwrap(), now(name)).unwrap();
+            let mut made = generate(name, &corpus, rules.rules(name).unwrap(), now(name)).unwrap();
+            let reviews = root().join(format!("eval/reviews/{name}.jsonl"));
+            let mut reviews = read_reviews(&reviews).unwrap();
+            mark_stale(&mut reviews, &made.items);
+            apply_reviews(&mut made.items, &reviews);
             let file = root().join(format!("eval/gold/{name}.jsonl"));
             assert!(
                 to_jsonl(&made.items).unwrap() == std::fs::read_to_string(file).unwrap(),
