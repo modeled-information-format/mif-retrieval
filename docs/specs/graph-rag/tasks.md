@@ -105,15 +105,15 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
 - [ ] 0.4 Build the gold-set generator
-  - [ ] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
+  - [x] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
         to 3 with the task 0.2.5 edge reader
-  - [ ] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
+  - [x] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
         their question-type and primary-metric mapping from the design's template table, and the
         `GoldItem` writer with gold entity links
-  - [ ] 0.4.3 An FTS5 BM25 table in `mif-retrieval-eval` over `mif_embed` passages; drop bridge,
+  - [x] 0.4.3 An FTS5 BM25 table in `mif-retrieval-eval` over `mif_embed` passages; drop bridge,
         comparison, and aggregation questions its top 1 answers, and multi-hop templates that
         collapse to one hop; split by edge-type sequence as the design's split rule says
-  - [ ] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
+  - [x] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
         from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
   - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from

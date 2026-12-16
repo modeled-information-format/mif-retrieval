@@ -5,7 +5,7 @@
 //! [`Principal`]), instants ([`Instant`], naive inputs read as UTC), edges
 //! ([`Edge`], [`EdgeOrigin`]), the UTF-16 code-unit string comparator
 //! ([`cmp_utf16`]), problem types ([`CoreError`]), relationship-type
-//! normalization ([`kebab`]), target resolution ([`resolve_target`], a port of
+//! normalization ([`kebab`]), validity windows ([`Window`]), target resolution ([`resolve_target`], a port of
 //! the Obsidian plugin's `resolveTarget`), and a minimal edge reader over MIF
 //! frontmatter ([`read_edges`]).
 //!
@@ -19,6 +19,7 @@ mod kebab;
 mod reader;
 mod target;
 mod utf16;
+mod validity;
 
 pub use error::CoreError;
 pub use ids::{DocId, Principal, Scope};
@@ -29,3 +30,4 @@ pub use reader::{
 };
 pub use target::{Target, decode_uri, normalize_bundle_path, resolve_target};
 pub use utf16::cmp_utf16;
+pub use validity::{Window, parse_duration};

@@ -17,6 +17,12 @@ pub enum EvalError {
     /// The corpus cannot be used as a whole.
     #[error("invalid corpus: {0}")]
     InvalidCorpus(String),
+    /// A configuration or gold file is missing an entry or does not parse.
+    #[error("invalid evaluation configuration: {0}")]
+    Config(String),
+    /// The in-memory full-text table failed.
+    #[error("full-text search failed: {0}")]
+    Sqlite(#[from] rusqlite::Error),
     /// A Git command on the corpus checkout failed.
     #[error("git failed in '{repo}': {reason}")]
     Git {
@@ -32,6 +38,8 @@ impl ToProblem for EvalError {
         let (slug, title, status) = match self {
             Self::Io { .. } => ("io", "File access failed", 500),
             Self::InvalidCorpus(_) => ("invalid-corpus", "Invalid corpus", 400),
+            Self::Config(_) => ("invalid-config", "Invalid evaluation configuration", 400),
+            Self::Sqlite(_) => ("sqlite", "Full-text search failed", 500),
             Self::Git { .. } => ("git", "Git command failed", 500),
         };
         ProblemMeta {

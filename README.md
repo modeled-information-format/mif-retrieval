@@ -16,8 +16,8 @@ edges.
 ## Status
 
 In development: phase 0 of the working concept. The workspace, the core types,
-and the edge reader exist; there is no index or query command yet. The
-development plan is two Kiro spec sets. The first
+the edge reader, the fixture corpus, and the gold-set generator exist; there is
+no index or query command yet. The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
@@ -44,7 +44,11 @@ cargo install --path crates/mif-retrieval-cli
 
 ## Usage
 
-`mif-retrieval` prints its version. Commands are listed here as they are added.
+| Command | Does |
+| --- | --- |
+| `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
+
+Commands are listed here as they are added.
 
 ## Relation to other MIF tools
 
