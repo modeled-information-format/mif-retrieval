@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mif_embed::{Embedder, passages::Span};
+use mif_embed::passages::{Span, passages as split};
 use mif_retrieval_core::DocId;
+use mif_retrieval_models::{Embedder, ModelId};
 use serde::{Deserialize, Serialize};
 
 use crate::gold::{GoldItem, digest};
@@ -76,18 +77,18 @@ struct HeaderPassage {
 /// Splits `corpus` into passages and embeds them.
 pub fn embed_corpus(
     corpus: &Corpus,
-    embedder: &Embedder,
+    embedder: &dyn Embedder,
 ) -> Result<Vec<IndexedPassage>, EvalError> {
     let mut passages = Vec::new();
     for doc in corpus.docs() {
-        let split = embedder.passages(&doc.projection);
+        let split = split(&doc.projection, &|text| embedder.count_tokens(text));
         let texts: Vec<&str> = split.iter().map(|p| p.text.as_str()).collect();
         let vectors = embedder.embed_passages(&texts)?;
         for (passage, vector) in split.into_iter().zip(vectors) {
             passages.push(IndexedPassage {
                 doc: doc.id.clone(),
                 heading: passage.heading,
-                tokens: embedder.token_count(&passage.text)?,
+                tokens: embedder.count_tokens(&passage.text),
                 text: passage.text,
                 body: passage.body,
                 span: passage.span,
@@ -105,13 +106,13 @@ impl Embedded {
         corpus: &Corpus,
         items: &[GoldItem],
         passages: Vec<IndexedPassage>,
-        embedder: &Embedder,
+        embedder: &dyn Embedder,
     ) -> Result<Self, EvalError> {
         let texts: Vec<&str> = items.iter().map(|i| i.question.as_str()).collect();
         let vectors = embedder.embed_passages(&texts)?;
         Ok(Self {
-            model: embedder.model_id().to_string(),
-            revision: embedder.model_revision().map(str::to_string),
+            model: embedder.id().repository.clone(),
+            revision: Some(embedder.id().revision.clone()),
             source: Self::source_digest(corpus, items),
             passages,
             questions: texts.into_iter().map(str::to_string).zip(vectors).collect(),
@@ -168,8 +169,13 @@ impl Embedded {
     }
 
     /// Reads a cache file, failing when it was not computed from `corpus` and
-    /// `items`.
-    pub fn read(path: &Path, corpus: &Corpus, items: &[GoldItem]) -> Result<Self, EvalError> {
+    /// `items` by `model`.
+    pub fn read(
+        path: &Path,
+        corpus: &Corpus,
+        items: &[GoldItem],
+        model: &ModelId,
+    ) -> Result<Self, EvalError> {
         let bad = |why: &str| EvalError::Config(format!("{}: {why}", path.display()));
         let bytes = std::fs::read(path).map_err(|source| EvalError::Io {
             path: path.display().to_string(),
@@ -188,13 +194,15 @@ impl Embedded {
                 header.source
             )));
         }
-        if header.embedder != EMBEDDER || header.model != mif_embed::MODEL_ID {
+        let made_by = ModelId {
+            repository: header.model.clone(),
+            revision: header.revision.clone().unwrap_or_default(),
+        };
+        if header.embedder != EMBEDDER || made_by != *model {
             return Err(bad(&format!(
-                "out of date: made by {} with {}, not by {EMBEDDER} with {}; \
+                "out of date: made by {} with {}, not by {EMBEDDER} with {model}; \
                  compute it again (`just eval-cache` for the fixture's)",
-                header.embedder,
-                header.model,
-                mif_embed::MODEL_ID
+                header.embedder, made_by
             )));
         }
         let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();

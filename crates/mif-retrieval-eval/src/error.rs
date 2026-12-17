@@ -23,9 +23,9 @@ pub enum EvalError {
     /// The in-memory full-text table failed.
     #[error("full-text search failed: {0}")]
     Sqlite(#[from] rusqlite::Error),
-    /// The embedding model could not be loaded or run.
+    /// A search model could not be loaded or run.
     #[error(transparent)]
-    Embed(#[from] mif_embed::EmbedError),
+    Model(#[from] mif_retrieval_models::ModelError),
     /// The `mif-store` database failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
@@ -49,7 +49,7 @@ impl ToProblem for EvalError {
             Self::InvalidCorpus(_) => ("invalid-corpus", "Invalid corpus", 400),
             Self::Config(_) => ("invalid-config", "Invalid evaluation configuration", 400),
             Self::Sqlite(_) => ("sqlite", "Full-text search failed", 500),
-            Self::Embed(_) => ("embed", "Embedding failed", 500),
+            Self::Model(_) => ("model", "Search model failed", 500),
             Self::Store(_) => ("store", "Vector store failed", 500),
             Self::Gate(_) => ("gate", "Evaluation gate failed", 422),
             Self::Git { .. } => ("git", "Git command failed", 500),

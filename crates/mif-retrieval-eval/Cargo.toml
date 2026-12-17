@@ -20,6 +20,7 @@ mif-embed.workspace = true
 mif-problem.workspace = true
 mif-store.workspace = true
 mif-retrieval-core.workspace = true
+mif-retrieval-models.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

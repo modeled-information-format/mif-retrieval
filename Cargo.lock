@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "accelerate-src"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "415ed64958754dbe991900f3940677e6a7eefb4d7367afd70d642677b0c7d19d"
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -188,6 +194,7 @@ version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
 dependencies = [
+ "accelerate-src",
  "byteorder",
  "float8",
  "gemm",
@@ -215,6 +222,7 @@ version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "437fabe77547c2447c7bdf3cc946e19db29a2832440176b419f77c80b0a9a05e"
 dependencies = [
+ "accelerate-src",
  "candle-core",
  "half",
  "libc",
@@ -231,6 +239,7 @@ version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b1e1abeac23d7df4f94e8a3852b3dbb661d332e37c3bef479507bac867187b2"
 dependencies = [
+ "accelerate-src",
  "byteorder",
  "candle-core",
  "candle-nn",
@@ -1546,6 +1555,7 @@ dependencies = [
  "clap",
  "mif-problem",
  "mif-retrieval-eval",
+ "mif-retrieval-models",
  "serde_json",
 ]
 
@@ -1572,6 +1582,7 @@ dependencies = [
  "mif-embed",
  "mif-problem",
  "mif-retrieval-core",
+ "mif-retrieval-models",
  "mif-schema",
  "mif-store",
  "rusqlite",
@@ -1614,6 +1625,20 @@ version = "0.1.0"
 [[package]]
 name = "mif-retrieval-models"
 version = "0.1.0"
+dependencies = [
+ "candle-core",
+ "candle-nn",
+ "candle-transformers",
+ "dirs 7.0.0",
+ "hf-hub",
+ "mif-embed",
+ "mif-problem",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokenizers",
+ "toml",
+]
 
 [[package]]
 name = "mif-retrieval-pipeline"

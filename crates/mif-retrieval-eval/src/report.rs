@@ -35,6 +35,18 @@ pub struct RunSource {
     pub model: String,
     /// The model files' commit.
     pub revision: Option<String>,
+    /// How the `reranked` arm reranks, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reranking: Option<Reranking>,
+}
+
+/// What an arm that reranks was run with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reranking {
+    /// The reranking model and its commit.
+    pub model: String,
+    /// How many documents it reranks.
+    pub candidates: usize,
 }
 
 impl RunSource {
@@ -63,6 +75,7 @@ impl RunSource {
             documents: Embedded::source_digest(documents, &[]),
             model: embedded.model.clone(),
             revision: embedded.revision.clone(),
+            reranking: None,
         })
     }
 }
@@ -371,10 +384,16 @@ impl Baseline {
         items: &[GoldItem],
         scores: &ArmScores,
     ) -> Result<(Vec<String>, Vec<String>), EvalError> {
-        if self.source != *source {
+        // An arm the baseline does not have is reported and not held to it, so
+        // neither is how it reranks.
+        let mut source = source.clone();
+        if self.source.reranking.is_none() {
+            source.reranking = None;
+        }
+        if self.source != source {
             return Err(EvalError::Gate(format!(
-                "the baseline of '{}' was recorded for other documents, questions, or model \
-                 files; a new one needs an owner decision",
+                "the baseline of '{}' was recorded for other documents, questions, model files, \
+                 or reranking; a new one needs an owner decision",
                 source.corpus
             )));
         }

@@ -192,17 +192,15 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 4.3; Design: Contextual headers_
 
 - [ ] 1.5 Implement the models
-  - [ ] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
+  - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
         `dirs::cache_dir()/mif/models`, and the tensor-name check at load
-  - [ ] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Embedding`
-        (last token, 512 dimensions, query instruction, a pristine `Model` cloned per text behind a
-        `Mutex`, no batching), `Qwen3Reranker` (card prompt, yes/no softmax, `clear_kv_cache`
-        after each pair behind a `Mutex`), and `MiniLmCrossEncoder` (BERT plus the classifier
-        layer)
+  - [ ] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
+        (card prompt, yes/no softmax, `clear_kv_cache` after each pair behind a `Mutex`), and
+        `MiniLmCrossEncoder` (BERT plus the classifier layer). Without `Qwen3Embedding` (D9)
   - [ ] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
         reference, commit them, and test cosine of at least 0.999 (scores within 1e-3) and
-        repeat-call stability for the Qwen3 models
-  - [ ] 1.5.4 Model mismatch refusal at query time
+        repeat-call stability for `Qwen3Reranker`
+  - [x] 1.5.4 Model mismatch refusal at query time
   - [ ] 1.5.5 `just eval-cache` writing the fixture's cached vectors with its content hash, and
         `eval-ci` reading them with `MiniLmCrossEncoder` and failing on a stale hash
   - _Requirements: 3.4, 5.1, 14.5; Design: Models, Using Qwen3 in candle 0.11, Cached vectors, Decision
@@ -224,6 +222,7 @@ Its acceptance, task 4.5, is the entry condition of the
         statements
   - [ ] 1.7.2 BM25 over `passage_fts`, brute-force cosine over passages, best passage per document,
         RRF 60, top 50, over all of the principal's scopes as one corpus
+        Search by vector calls `Index::check_embedder` (task 1.5.4) first
   - [ ] 1.7.3 The implicit local principal (`local/_local`, `local/_shared`, or the configured
         list)
   - [ ] 1.7.4 The date-expression parser with a table test per form, feeding `as_of`
