@@ -16,6 +16,7 @@ mod error;
 mod ids;
 mod instant;
 mod kebab;
+mod meta;
 mod reader;
 mod target;
 mod utf16;
@@ -25,9 +26,10 @@ pub use error::CoreError;
 pub use ids::{DocId, Principal, Scope};
 pub use instant::Instant;
 pub use kebab::kebab;
+pub use meta::{DocMeta, IndexMeta};
 pub use reader::{
     AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
 };
 pub use target::{Target, decode_uri, normalize_bundle_path, resolve_target};
 pub use utf16::cmp_utf16;
-pub use validity::{Window, parse_duration};
+pub use validity::{Window, lapse, parse_duration};

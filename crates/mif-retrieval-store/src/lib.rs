@@ -5,8 +5,10 @@
 
 mod error;
 mod index;
+mod meta;
 mod schema;
 
 pub use error::StoreError;
 pub use index::Index;
+pub use meta::Writer;
 pub use schema::{MIGRATE_V1_SQL, SCHEMA_VERSION};

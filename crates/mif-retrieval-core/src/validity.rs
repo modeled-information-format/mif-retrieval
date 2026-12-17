@@ -55,15 +55,8 @@ impl Window {
     /// assert!(!window.contains(Instant::parse("2027-01-01").unwrap()));
     /// ```
     pub fn of_document(projection: &Value) -> Self {
-        let temporal = |key: &str| projection.get("temporal")?.get(key)?.as_str();
-        let instant = |key: &str| Instant::parse(temporal(key)?).ok();
-        let recorded = instant("recordedAt")
-            .or_else(|| Instant::parse(projection.get("created")?.as_str()?).ok());
-        let ttl = temporal("ttl").and_then(parse_duration);
-        let lapses = recorded
-            .zip(ttl)
-            .and_then(|(start, ttl)| start.0.checked_add_signed(ttl))
-            .map(Instant);
+        let instant = |key: &str| temporal_instant(projection, key);
+        let lapses = lapse(projection);
         Self {
             from: instant("validFrom"),
             until: None,
@@ -77,6 +70,20 @@ impl Window {
             until: lapses,
         })
     }
+}
+
+/// When a document's `temporal.ttl` runs out: that long after
+/// `temporal.recordedAt`, else after `created`.
+pub fn lapse(projection: &Value) -> Option<Instant> {
+    let ttl = projection.get("temporal")?.get("ttl")?.as_str()?;
+    let recorded = temporal_instant(projection, "recordedAt")
+        .or_else(|| Instant::parse(projection.get("created")?.as_str()?).ok())?;
+    let lapses = recorded.0.checked_add_signed(parse_duration(ttl)?)?;
+    Some(Instant(lapses))
+}
+
+fn temporal_instant(projection: &Value, key: &str) -> Option<Instant> {
+    Instant::parse(projection.get("temporal")?.get(key)?.as_str()?).ok()
 }
 
 static DURATION: LazyLock<Option<Regex>> = LazyLock::new(|| {

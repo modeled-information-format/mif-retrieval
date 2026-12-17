@@ -169,15 +169,15 @@ Its acceptance, task 4.5, is the entry condition of the
         the `pii.check` setting: `off` (default), `report`, `block`
   - _Requirements: 1.8, 16.1, 16.2, 16.3; Design: Ingest, Sanitizing, Personal-data scan_
 
-- [ ] 1.3 Extract metadata and assign scopes
-  - [ ] 1.3.1 `scopes.toml` rules (namespace prefix or path glob, first match, optional default),
+- [x] 1.3 Extract metadata and assign scopes
+  - [x] 1.3.1 `scopes.toml` rules (namespace prefix or path glob, first match, optional default),
         the default file, skip-and-report for unmatched documents, and tests
-  - [ ] 1.3.2 Fill `doc_meta` from every listed field, reading `currentStrength` before the
+  - [x] 1.3.2 Fill `doc_meta` from every listed field, reading `currentStrength` before the
         `strength` alias, and `release`, `temporal.accessCount`, and
         `temporal.reinforcementHistory` when present
-  - [ ] 1.3.3 Resolve ontology versions with `mif-ontology`, recording the resolved version for
+  - [x] 1.3.3 Resolve ontology versions with `mif-ontology`, recording the resolved version for
         `latest` without a mismatch report
-  - [ ] 1.3.4 Write `index_meta` keys
+  - [x] 1.3.4 Write `index_meta` keys
   - _Requirements: 1.1, 1.7, 1.9, 1.10; Design: Extraction, Scope assignment, Store schema, version
     1, Decision log D20_
 
