@@ -7,12 +7,13 @@
 //! ([`cmp_utf16`]), problem types ([`CoreError`]), relationship-type
 //! normalization ([`kebab`]), validity windows ([`Window`]), target resolution ([`resolve_target`], a port of
 //! the Obsidian plugin's `resolveTarget`), and a minimal edge reader over MIF
-//! frontmatter ([`read_edges`]).
+//! frontmatter ([`read_edges`]), and the events of the log ([`Event`]).
 //!
 //! Parsing and projection of MIF documents come from `mif-frontmatter`; this
 //! crate reimplements none of it (Requirement 20.2).
 
 mod error;
+mod event;
 mod ids;
 mod instant;
 mod kebab;
@@ -23,6 +24,10 @@ mod utf16;
 mod validity;
 
 pub use error::CoreError;
+pub use event::{
+    Event, EventId, Level, Lifecycle, Outcome, ProblemType, Stage, StageResult, StageTimes,
+    milliseconds,
+};
 pub use ids::{DocId, Principal, Scope};
 pub use instant::Instant;
 pub use kebab::kebab;

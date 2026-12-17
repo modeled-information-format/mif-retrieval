@@ -2,6 +2,7 @@
 
 mod eval;
 mod index;
+mod log;
 mod run;
 mod search;
 mod settings;
@@ -65,6 +66,7 @@ fn main() -> ExitCode {
     if let Some(code) = with_threads_set() {
         return code;
     }
+    log::quiet_panics();
     let result = match Cli::parse().command {
         Command::Index(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Search(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),

@@ -476,6 +476,8 @@ arguments override both.
 | Paths left out | none | `ignore` | `--ignore`, added to those |
 | Personal data | `off` | `pii.check` | `--pii-check` |
 | Scopes that a search may read | `local/_local`, `local/_shared` | `principal.scopes` | `--scope`, instead of those |
+| Log file | standard error | `log.file` | `--log-file` |
+| Log level (`off`, `error`, `warn`, `info`) | `info` | `log.level` | `--log-level` |
 | Documents to rerank (0, 10, or 20) | 0 | `rerank_candidates` | `--rerank-candidates` |
 | Reranker | the one `models.toml` selects | `reranker` (its name there) | `--reranker` |
 
@@ -872,18 +874,21 @@ keeps no state between calls under any of them (Requirement 12.5).
 
 ### Logging (satisfies Requirement 22)
 
-`mif-retrieval-core` defines the log events as Rust types, and
-`mif-retrieval-cli` writes them with `tracing` and `tracing-subscriber`, one
-JSON object per line, to standard error or to the file named by `--log-file`.
-The level comes from `--log-level` (default `info`). Standard output carries
-only MCP messages while the server runs (Requirement 22.1).
+`mif-retrieval-core` defines the log events as Rust types (`Event`), and
+`mif-retrieval-cli` writes them, one JSON object per line, to standard error
+or to the file named by `--log-file` or `log.file`. `--log-level` or
+`log.level` is `off`, `error`, `warn`, or `info` (the default). Standard
+output carries only MCP messages while the server runs (Requirement 22.1).
 
-| Event | Level | Fields besides `at` |
+| Event | Level | Fields besides `at`, `level`, and `event` |
 | --- | --- | --- |
 | `request` | info | `request_id`, `tool`, `outcome` (ok, abstained, or a problem type), `duration_ms`, `stages` (milliseconds by stage), `results`, `index_version` |
-| `stage` | warn | `request_id`, `stage`, `fallback` or `failed`, `problem_type` |
-| `index` | info | `run_id`, `added`, `changed`, `removed`, `skipped`, `duration_ms`, `index_version` |
-| `lifecycle` | info | `started` or `stopped`, `version`, `index_version` |
+| `stage` | warn | `request_id`, `stage`, `result` (`fallback` or `failed`), `problem_type` |
+| `index` | info, or warn when it failed | `run_id`, `outcome`, `added`, `changed`, `removed`, `skipped`, `duration_ms`, `index_version` |
+| `lifecycle` | info | `state` (`started` or `stopped`), `version`, `index_version` |
+| `panic` | error | `file`, `line` |
+
+`index_version` is the instant at which the index was built.
 
 The server makes `request_id`, a ULID, when a request arrives. The stages are
 `understand`, `embed`, `lexical`, `dense`, `graph`, `fuse`, `rerank`, and
@@ -892,11 +897,18 @@ The server makes `request_id`, a ULID, when a request arrives. The stages are
 **Nothing private** (Requirement 22.4, D35). An event has no free-text field:
 every string is an enumeration value, a problem type, a version, or an
 identifier the server made. A problem's `detail`, which can quote an argument
-or a document, is returned to the caller and never logged. The subscriber
-accepts events from this workspace's crates only, at every level and whatever
-`RUST_LOG` says, because libraries log content: rmcp 3.13 writes each whole
-request and response at trace level. The panic hook logs the source location
-and not the message. Documents the indexer skips are named in the build
+or a document, is returned to the caller and never logged. Nothing
+reads the events of libraries, which log content (rmcp 3.13 writes each whole
+request and response at trace level): the program installs no `tracing` or
+`log` subscriber, so whatever `RUST_LOG` says they go nowhere. The panic hook
+logs the source location, without the folder a dependency was built in, and
+not the message; a command that keeps no log prints the same location.
+
+**Beside the log.** A command that fails also tells its user why, in one line
+on standard error that starts with `Error:`. It is not part of the log, and may
+name a path or quote a setting, so an operator who collects the log names a
+file for it. A file that cannot be opened stops the command before it starts;
+once it is open, a failure to write to it stops nothing. Documents the indexer skips are named in the build
 report, not in the log.
 
 **Nothing leaves the machine** (Requirement 22.5). The concept has no exporter

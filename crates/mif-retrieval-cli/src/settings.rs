@@ -13,6 +13,8 @@ use mif_retrieval_pipeline::PipelineError;
 use mif_retrieval_store::StoreError;
 use serde::Deserialize;
 
+use crate::log::LogSettings;
+
 /// The folder of this program in each base folder.
 const FOLDER: &str = "mif-retrieval";
 
@@ -118,6 +120,9 @@ pub struct Config {
     pub rerank_candidates: RerankCandidates,
     /// The name of the reranker, among the search models.
     pub reranker: Option<String>,
+    /// What is logged, and where.
+    #[serde(default)]
+    pub log: LogSettings,
     /// Who searches.
     #[serde(default)]
     pub principal: PrincipalSettings,
@@ -200,6 +205,7 @@ impl Config {
             &mut config.index_dir,
             &mut config.scopes,
             &mut config.models,
+            &mut config.log.file,
         ] {
             let home = std::env::home_dir();
             *path = path

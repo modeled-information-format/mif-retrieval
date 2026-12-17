@@ -243,12 +243,13 @@ Its acceptance, task 4.5, is the entry condition of the
     Decision log D10, D11_
 
 - [ ] 1.9 Implement logging
-  - [ ] 1.9.1 The event types in `mif-retrieval-core`; the JSON writer for standard error or
-        `--log-file`, `--log-level`, the filter that drops library events, and the panic hook
+  - [x] 1.9.1 The event types in `mif-retrieval-core`; the JSON writer for standard error or
+        `--log-file`, `--log-level`, no subscriber for library events, and the panic hook
   - [ ] 1.9.2 Stage times returned by the pipeline, logged by the server, and reported by the
-        harness; the indexer's `index` event
-  - [ ] 1.9.3 The canary tests for the indexer and the pipeline; `deny.toml` banning the
-        `opentelemetry` crates
+        harness; the indexer's `index` event. Done: the times and the `index` event. The harness
+        reports them with the arm on the new index (1.10), the server logs them in 2.5
+  - [x] 1.9.3 The canary test for the indexer (requests have theirs in 2.5.3); `deny.toml`
+        banning the `opentelemetry` crates
   - _Requirements: 22.1 to 22.6; Design: Logging, Testing strategy, Decision log D35_
 
 - [ ] 1.10 Phase 1 gate: the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's

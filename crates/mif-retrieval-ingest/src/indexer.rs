@@ -11,7 +11,8 @@ use std::path::Path;
 
 use globset::GlobSet;
 use mif_retrieval_core::{
-    DocId, DocMeta, IndexMeta, Scope, Target, resolve_edges, resolve_target, without_repeats,
+    DocId, DocMeta, IndexMeta, Instant, Scope, Target, resolve_edges, resolve_target,
+    without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{DocRows, Index, Writer};
@@ -51,6 +52,8 @@ pub struct Build {
     pub unchanged: usize,
     /// Documents that are no longer in it.
     pub removed: usize,
+    /// When the index was built, which is its version.
+    pub built_at: Option<Instant>,
     /// Passages that went through the embedding model.
     pub embedded: usize,
     /// Edges that lead to no document.
@@ -165,7 +168,9 @@ impl Indexer<'_> {
         }
         update.flush(&mut build)?;
         build.documents = known.ids.len();
-        writer.put_index_meta(&self.index_meta(root, before, &known))?;
+        let meta = self.index_meta(root, before, &known);
+        build.built_at = meta.built_at;
+        writer.put_index_meta(&meta)?;
         writer.commit()?;
         Ok(build)
     }

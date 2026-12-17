@@ -81,6 +81,10 @@ highlight = "all"
 deny = [
     { name = "openssl", wrappers = [], reason = "Use rustls for TLS instead" },
     { name = "atty", wrappers = [], reason = "Use std::io::IsTerminal instead (available in Rust 1.70+)" },
+    { name = "opentelemetry", reason = "The concept sends nothing off the machine (Requirement 22.5)" },
+    { name = "opentelemetry_sdk", reason = "The concept sends nothing off the machine (Requirement 22.5)" },
+    { name = "opentelemetry-otlp", reason = "The concept sends nothing off the machine (Requirement 22.5)" },
+    { name = "tracing-opentelemetry", reason = "The concept sends nothing off the machine (Requirement 22.5)" },
 ]
 
 skip = []
