@@ -1,4 +1,4 @@
-//! The small models: the phase 0 embedder and the fallback reranker.
+//! The small models: the default embedder and the fallback reranker.
 
 use candle_nn::{Linear, Module, linear};
 use candle_transformers::models::bert::{BertModel, Config};
@@ -7,7 +7,7 @@ use crate::checkpoint::{Checkpoint, Input, Tokens};
 use crate::workers::each;
 use crate::{Embedder, ModelError, ModelId, Reranker};
 
-/// The embedder of `mif-embed`, the baseline of phase 0.
+/// The embedder of `mif-embed`, which the phase 0 baselines were made with.
 pub struct MiniLm {
     id: ModelId,
     embedder: mif_embed::Embedder,

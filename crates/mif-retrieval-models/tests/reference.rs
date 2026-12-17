@@ -25,7 +25,9 @@ mod reference {
     fn vectors_are_those_of_the_reference() {
         let reference = reference();
         let texts = texts(&reference);
-        let model = Models::built_in().unwrap().load_embedder().unwrap();
+        let models = Models::built_in().unwrap();
+        let models = models.with_embedder("gte-modernbert-base").unwrap();
+        let model = models.load_embedder().unwrap();
         assert_eq!(reference["vectors"]["model"], model.id().to_string());
         let expected: Vec<Vec<f32>> =
             serde_json::from_value(reference["vectors"]["values"].clone()).unwrap();

@@ -413,7 +413,7 @@ release, so that the concept stays usable on one machine.
    and p95 retrieval latency warm and cold, and tokens returned per query.
 2. IF p95 warm retrieval latency exceeds 800 ms, or exceeds 1.5 times arm 4's
    p95 in the same run, THEN the release gate SHALL fail.
-3. IF an index build exceeds 10 minutes per 10,000 documents on one machine,
+3. IF an index build exceeds 20 minutes per 10,000 documents on one machine,
    THEN the release gate SHALL fail.
 
 ### 16. Protect the index's content

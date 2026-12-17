@@ -384,10 +384,16 @@ impl Baseline {
         items: &[GoldItem],
         scores: &ArmScores,
     ) -> Result<(Vec<String>, Vec<String>), EvalError> {
-        if self.source != *source {
+        // An arm the baseline does not have is reported and not held to it, so
+        // neither is how it reranks.
+        let mut source = source.clone();
+        if self.source.reranking.is_none() {
+            source.reranking = None;
+        }
+        if self.source != source {
             return Err(EvalError::Gate(format!(
-                "the baseline of '{}' was recorded for other documents, questions, or model \
-                 files; a new one needs an owner decision",
+                "the baseline of '{}' was recorded for other documents, questions, model files, \
+                 or reranking; a new one needs an owner decision",
                 source.corpus
             )));
         }

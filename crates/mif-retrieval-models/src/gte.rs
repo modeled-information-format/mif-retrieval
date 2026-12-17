@@ -1,4 +1,4 @@
-//! The default embedder, gte-modernbert-base.
+//! The larger embedder, gte-modernbert-base.
 
 use candle_core::{D, Tensor};
 use candle_transformers::models::modernbert::{Config, ModernBert};

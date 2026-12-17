@@ -61,12 +61,14 @@ impl<'a> Checkpoint<'a> {
     /// Puts `files` in the cache as the repository's `main`, for a library that
     /// loads that. A `main` that is there already is left as it is.
     pub fn cache_as_main(&self, files: &[&str]) -> Result<(), ModelError> {
-        for file in files {
-            self.path(file)?;
-        }
+        // First, so that a cache `mif-embed` filled is used without a network.
+        // Which commit it holds is checked once it is loaded.
         let main = self.cache.model(self.id.repository.clone());
         if files.iter().all(|file| main.get(file).is_some()) {
             return Ok(());
+        }
+        for file in files {
+            self.path(file)?;
         }
         main.create_ref(&self.id.revision)
             .map_err(|e| self.unusable("refs/main", &e))

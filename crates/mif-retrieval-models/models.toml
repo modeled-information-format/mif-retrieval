@@ -4,7 +4,7 @@
 # A revision is the full commit of the model's repository on Hugging Face, so
 # the files a name stands for never change.
 
-embedder = "gte-modernbert-base"
+embedder = "all-MiniLM-L6-v2"
 reranker = "ms-marco-MiniLM-L-6-v2"
 
 [embedders.gte-modernbert-base]
@@ -12,7 +12,7 @@ implementation = "gte-modernbert"
 repository = "Alibaba-NLP/gte-modernbert-base"
 revision = "e7f32e3c00f91d699e8c43b53106206bcc72bb22"
 
-# The phase 0 baseline, which mif-embed runs.
+# The default (decision D9), which mif-embed runs.
 [embedders.all-MiniLM-L6-v2]
 implementation = "mif-embed"
 repository = "sentence-transformers/all-MiniLM-L6-v2"

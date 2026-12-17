@@ -127,13 +127,13 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D2 | `mif-retrieval` owns its whole index schema (its own file, default `.mif/retrieval.db`) with its own `user_version` migrations. `mif-store` and `mif-mcp` stay unchanged | Owner |
 | D3 | SQLite is the only backend on every tier. No PostgreSQL or Aurora | Owner |
 | D8 | The search models, an embedder (text to vectors) and a reranker (relevance scores), run locally in candle. Neither generates text. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
-| D9 | Default embedding model `Alibaba-NLP/gte-modernbert-base` (768 dimensions); `Qwen/Qwen3-Embedding-0.6B` truncated to 512 dimensions selectable; `sentence-transformers/all-MiniLM-L6-v2` kept as the phase 0 baseline | Owner |
+| D9 | Default embedding model `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions); `Alibaba-NLP/gte-modernbert-base` (768 dimensions) selectable. `Qwen/Qwen3-Embedding-0.6B` is not built. Until 2026-12-16 gte-modernbert-base was to be the default; see "Embedder choice" | Owner (2026-12-16) |
 | D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
 | D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
 | D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite. Extended by D33 | Owner |
 | D14 | The starting gate thresholds are binding exit gates | Owner |
-| D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 10 minutes per 10,000 documents | Owner |
+| D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 20 minutes per 10,000 documents (10 until 2026-12-16, which no model met) | Owner (2026-12-16) |
 | D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
 | D17 | License MIT, matching `mif-rs` and `mif-release` | Derived from D1 |
 | D18 | Naive date-times are read as Coordinated Universal Time (UTC); string ordering compares UTF-16 code units, as the plugin's JavaScript `<` does; device-local access reinforcement is not used. Where the plugin uses local time or `localeCompare`, the parity suite avoids those inputs | Derived from Requirements 6.4 and 7.5 |
@@ -195,7 +195,7 @@ flowchart LR
 | Crate | Responsibility | Requirements |
 | --- | --- | --- |
 | `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, the `RetrievalStore` trait, problem types, log events | 1, 3, 9, 11, 22 |
-| `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (gte-modernbert-base, Qwen3-Embedding-0.6B, MiniLM through `mif-embed`, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
+| `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (MiniLM through `mif-embed`, gte-modernbert-base, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
 | `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
 | `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
 | `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, PPR | 7, 8 |
@@ -528,7 +528,6 @@ pub trait Reranker: Send + Sync {
 | Implementation | Mechanism |
 | --- | --- |
 | `GteModernBert` | `candle_transformers::models::modernbert::ModernBert`; pooling read from the model's `1_Pooling/config.json` at the pinned revision; L2-normalized; 768 dimensions |
-| `Qwen3Embedding` | `candle_transformers::models::qwen3::Model`; last-token pooling; first 512 dimensions, then L2-normalized; each query preceded by the line `Instruct: Given a question, retrieve passages from MIF documents that answer it` and the label `Query:` |
 | `MiniLm` | Wraps `mif_embed::Embedder` unchanged, for the phase 0 baseline; its files are put in the cache first, without a login, because `mif-embed` would send one, and a commit other than the one in `models.toml` is refused |
 | `Qwen3Reranker` | `candle_transformers::models::qwen3::ModelForCausalLM`; prompt template copied verbatim from the model card at the pinned revision; score = softmax of the `yes` and `no` logits at the last position |
 | `MiniLmCrossEncoder` | `candle_transformers::models::bert::BertModel` with the checkpoint's `classifier` linear layer applied to the pooled output; score = that logit |
@@ -536,10 +535,8 @@ pub trait Reranker: Send + Sync {
 **Using Qwen3 in candle 0.11.** `qwen3::Model::forward` takes `&mut self` and
 appends to a key-value cache on every call; `Model::clear_kv_cache` is not
 public, and the model builds only a causal mask, with no padding mask. So
-`Qwen3Embedding` keeps one pristine `Model` behind a `Mutex` and clones it
-(`Model` derives `Clone`) for each text, embedding one text per forward pass;
 `Qwen3Reranker` holds its `ModelForCausalLM` behind a `Mutex` and calls its
-public `clear_kv_cache` after each query-passage pair. This keeps both traits
+public `clear_kv_cache` after each query-passage pair, which keeps the trait
 `Send + Sync` with `&self` methods. Batching is not used for Qwen3 models.
 
 Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
@@ -986,11 +983,30 @@ data; their scores are reported and never used to adopt a stage.
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
 | Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
 | p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Every full run and phase gates | Phase 1 |
-| Index build | At most 10 minutes per 10,000 documents | Phase gates | Phase 1 |
+| Index build | At most 20 minutes per 10,000 documents | Phase gates | Phase 1 |
 | Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every `just check` | Phase 1 |
 
 A stored baseline changes only by a recorded owner decision (Requirement
 14.4), committed with the new `eval/baselines/*.json`.
+
+**Embedder choice** (D9). The hybrid arm with each embedder, question by
+question (2026-12-16, Apple M4 Max; p from a sign test, before correcting for
+nine comparisons):
+
+| Questions | Metric | all-MiniLM-L6-v2 | gte-modernbert-base | Better, worse | p |
+| --- | --- | --- | --- | --- | --- |
+| Vault, single-hop (120) | recall@10 | 0.929 | 0.954 | 10, 4 | 0.18 |
+| Vault, multi-hop (101) | all-evidence-recall@10 | 0.396 | 0.426 | 10, 7 | 0.63 |
+| Vault, aggregate (75) | recall@50 | 0.892 | 0.945 | 14, 3 | 0.013 |
+| Proving, single-hop (300) | recall@10 | 0.778 | 0.777 | 10, 11 | 1.00 |
+| Proving, multi-hop (364) | all-evidence-recall@10 | 0.027 | 0.019 | 4, 7 | 0.55 |
+| Proving, aggregate (67) | recall@50 | 0.622 | 0.647 | 11, 5 | 0.21 |
+| Proving, temporal (300) | all-evidence-recall@10 | 0.383 | 0.370 | 13, 17 | 0.58 |
+| MultiHop-RAG, multi-hop (100) | all-evidence-recall@10 | 0.610 | 0.690 | 10, 2 | 0.039 |
+| MultiHop-RAG, temporal (50) | all-evidence-recall@10 | 0.700 | 0.660 | 1, 3 | 0.63 |
+
+None stays significant after the correction. Building the vault's index takes
+93 s per 1,000 documents with the small model and 546 s with the other.
 
 **Reranker choice** (D10). Phase 1 measures `Qwen3Reranker` and
 `MiniLmCrossEncoder` at 50, 20, and 10 candidates on the
@@ -1090,8 +1106,8 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
   `mif_vault_*` answers with `mif_retrieval_*` answers. This step is part of
   `just eval-full`.
 - **Model reference tests** check cosine at least 0.999 (scores within 1e-3)
-  against committed reference outputs, and check the Qwen3 clone-per-call and
-  cache-clearing paths give the same output on repeated calls.
+  against committed reference outputs, and check that
+  `Qwen3Reranker` gives the same output on repeated calls.
 - **Store tests** cover each migration, read-only open, the newer-version
   refusal, incremental replacement by `origin_doc`, full-text consistency
   after insert, update, delete, and `VACUUM`, and concurrent readers during a
@@ -1141,7 +1157,7 @@ issues and pull requests is scale task S0.2.
 | --- | --- |
 | The local reranker is too slow on a laptop CPU | D10's two rerankers and three candidate counts; the gate tells the owner with measurements if none fits |
 | ModernBERT or Qwen3 output in candle differs from the reference | Reference tests at cosine 0.999; tensor-name check at load; MiniLM stays available |
-| Qwen3 without batching is slow to index | Index build gate; gte-modernbert-base, which batches, is the default |
+| A larger embedding model is slow to index with | Index build gate; the small model is the default (D9) |
 | The gold set favors graph-shaped questions | Single-hop and negative templates; the held-out split; owner review of at least 150 items with an acceptance rule; MultiHop-RAG and FRAMES sanity runs |
 | Plugin parity drifts | Parity is limited to the normative rules; the plugin is pinned by commit; differences are recorded in `docs/reference/plugin-parity.md` |
 | Graph expansion opens a pivot path to forbidden documents | Masking at every hop, pivot depth and amplification metrics, access-control tests for every tool and arm |

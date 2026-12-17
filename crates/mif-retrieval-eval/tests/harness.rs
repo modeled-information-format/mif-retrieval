@@ -449,7 +449,11 @@ mod harness {
             }),
             ..source.clone()
         };
-        assert!(baseline.check(&reranked, &items, &scores).is_err());
+        // Only a baseline that has the arm holds it to how it was run.
+        baseline.check(&reranked, &items, &scores).unwrap();
+        let with_arm = Baseline::new(reranked.clone(), "test", &items, &scores).unwrap();
+        with_arm.check(&reranked, &items, &scores).unwrap();
+        assert!(with_arm.check(&source, &items, &scores).is_err());
 
         let other = RunSource {
             gold: "another".to_string(),

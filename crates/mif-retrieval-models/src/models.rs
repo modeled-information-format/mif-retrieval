@@ -148,12 +148,12 @@ mod tests {
         let models = Models::built_in().unwrap();
         assert!(matches!(
             models.selected_embedder().unwrap(),
-            EmbedderEntry::GteModernBert(id) if id.repository == "Alibaba-NLP/gte-modernbert-base"
-        ));
-        let baseline = models.clone().with_embedder("all-MiniLM-L6-v2").unwrap();
-        assert!(matches!(
-            baseline.selected_embedder().unwrap(),
             EmbedderEntry::MifEmbed(id) if id.repository == mif_embed::MODEL_ID
+        ));
+        let other = models.clone().with_embedder("gte-modernbert-base").unwrap();
+        assert!(matches!(
+            other.selected_embedder().unwrap(),
+            EmbedderEntry::GteModernBert(_)
         ));
         assert!(models.with_embedder("gte-modernbert").is_err());
     }
@@ -167,7 +167,7 @@ mod tests {
                 "main",
                 "not a full commit",
             ),
-            ("embedder = \"gte", "embedder = \"other", "no embedder"),
+            ("embedder = \"all", "embedder = \"other", "no embedder"),
             ("reranker = \"ms", "reranker = \"other", "no reranker"),
             ("\"mif-embed\"", "\"magic\"", "magic"),
             ("reranker =", "rerankr =", "rerankr"),
