@@ -94,10 +94,42 @@ const ASKING: [&str; 16] = [
     "which", "what", "whose", "list", "show", "name", "find", "give", "looking", "many", "there",
     "any", "all", "every", "each", "most",
 ];
-/// The words that may be between those and the kind, besides one other.
-const BETWEEN: [&str; 16] = [
-    "a", "an", "the", "of", "for", "me", "us", "our", "is", "are", "was", "were", "s", "other",
-    "these", "those",
+/// The words that may be between those and the kind.
+const BETWEEN: [&str; 34] = [
+    "a",
+    "an",
+    "the",
+    "of",
+    "for",
+    "me",
+    "us",
+    "our",
+    "is",
+    "are",
+    "was",
+    "were",
+    "other",
+    "these",
+    "those",
+    "one",
+    "two",
+    "kind",
+    "kinds",
+    "type",
+    "types",
+    "single",
+    "specific",
+    "different",
+    "larger",
+    "broader",
+    "bigger",
+    "smaller",
+    "main",
+    "new",
+    "old",
+    "current",
+    "existing",
+    "parent",
 ];
 
 /// Those of `kinds` that `text` asks for: "which systems", "is there a policy".
@@ -111,16 +143,15 @@ fn asked_kinds(text: &str, places: &[Range<usize>], kinds: Vec<String>) -> BTree
         start.is_some_and(|start| places.iter().any(|place| place.contains(&start)))
     };
     let is_asked = |at: usize| {
-        let before = said[..at].iter().enumerate().rev();
-        let mut before = before.skip_while(|(n, word)| !is_name(*n) && is_in(&BETWEEN, word));
-        let asks = |found: Option<(usize, &Word)>| {
-            found.is_some_and(|(n, word)| !is_name(n) && is_in(&ASKING, word))
-        };
-        let nearest = before.next();
-        // One other word may be there, such as "larger".
-        asks(nearest)
-            || (nearest.is_some_and(|(n, _)| !is_name(n))
-                && asks(before.find(|(n, word)| is_name(*n) || !is_in(&BETWEEN, word))))
+        // "A's policy" is the policy of A.
+        let is_possessive = |n: usize| said.get(n).is_some_and(|word| word.text == "s");
+        let mut owner = false;
+        let mut before = said[..at].iter().enumerate().rev();
+        let nearest = before.find(|(n, word)| {
+            owner = is_name(*n) && (owner || is_possessive(n + 1));
+            !(owner || is_possessive(*n) || (!is_name(*n) && is_in(&BETWEEN, word)))
+        });
+        nearest.is_some_and(|(n, word)| !is_name(n) && is_in(&ASKING, word))
     };
     let names: Vec<(Vec<String>, String)> = kinds
         .into_iter()
@@ -212,6 +243,8 @@ mod tests {
             ("What larger capability is A1 in?", "business-capability"),
             ("Is there a policy for A1?", "ea:policy"),
             ("How many systems use A1?", "system"),
+            ("Which of A1's systems are old?", "system"),
+            ("What is A1’s policy?", "ea:policy"),
             ("I'm looking for the system behind A1.", "system"),
             ("A1 is under what policy?", "ea:policy"),
             // Said of the name, and not asked for.
@@ -221,6 +254,8 @@ mod tests {
             // Not asked for.
             ("How does A1 process refunds?", ""),
             ("What does A1 process?", ""),
+            ("Which teams process A1?", ""),
+            ("Which team processes A1?", ""),
             ("Does A1 need a system?", ""),
             ("Why is a system slow with A1?", ""),
             ("What is A1?", ""),
