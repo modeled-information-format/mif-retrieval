@@ -37,13 +37,32 @@ struct Config {
 #[derive(Debug, Deserialize)]
 struct Declared {
     name: String,
+    namespace: Option<String>,
     inverse: Option<String>,
     symmetric: Option<bool>,
+    weight: Option<f64>,
 }
 
-/// The inverse of each edge type that has one; a symmetric type is its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EdgeTypes(BTreeMap<String, String>);
+impl Declared {
+    /// The type that documents write for `name`, which is in the namespace of
+    /// the declaration (section 8.1.1 of the specification).
+    fn token(&self, name: &str) -> String {
+        let name = kebab(name);
+        match &self.namespace {
+            Some(namespace) if !name.contains(':') => format!("{}:{name}", kebab(namespace)),
+            _ => name,
+        }
+    }
+}
+
+/// What is known of the edge types of a bundle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeTypes {
+    /// The inverse of each type that has one; a symmetric type is its own.
+    inverses: BTreeMap<String, String>,
+    /// The weight of each type for which the bundle declares one.
+    weights: BTreeMap<String, f64>,
+}
 
 impl Default for EdgeTypes {
     /// The core types alone.
@@ -79,6 +98,12 @@ impl EdgeTypes {
                 });
             },
         };
+        let weights = config.relationship_types.iter().filter_map(|d| d.weight);
+        if let Some(weight) = weights.into_iter().find(|w| !(0.0..=1.0).contains(w)) {
+            return Err(IngestError::BundleConfig {
+                reason: format!("a weight is {weight}, and must be from 0 to 1"),
+            });
+        }
         Ok(Self::new(config, ontologies))
     }
 
@@ -87,11 +112,15 @@ impl EdgeTypes {
     fn new(config: Config, ontologies: &HashMap<String, OntologyDefinition>) -> Self {
         // The inverse of each type, or `None` for one said to have none.
         let mut said: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut weights = BTreeMap::new();
         for declared in config.relationship_types {
-            let name = kebab(&declared.name);
-            let inverse = match (declared.symmetric, declared.inverse) {
+            let name = declared.token(&declared.name);
+            if let Some(weight) = declared.weight {
+                weights.entry(name.clone()).or_insert(weight);
+            }
+            let inverse = match (declared.symmetric, &declared.inverse) {
                 (Some(true), _) => Some(name.clone()),
-                (_, Some(inverse)) => Some(kebab(&inverse)),
+                (_, Some(inverse)) => Some(declared.token(inverse)),
                 (Some(false), None) => None,
                 // It says nothing about the other way round.
                 (None, None) => continue,
@@ -135,17 +164,24 @@ impl EdgeTypes {
             said.entry(inverse).or_insert(Some(name));
         }
         let known = said.into_iter();
-        Self(
-            known
+        Self {
+            inverses: known
                 .filter_map(|(name, inverse)| Some((name, inverse?)))
                 .collect(),
-        )
+            weights,
+        }
+    }
+
+    /// The weight of each type for which the bundle declares one.
+    #[must_use]
+    pub const fn weights(&self) -> &BTreeMap<String, f64> {
+        &self.weights
     }
 
     /// The type of `edge` read from its target, when it has one.
     fn inverse_type(&self, edge: &Edge) -> Option<&str> {
         match edge.origin {
-            EdgeOrigin::Relationship => self.0.get(&edge.edge_type).map(String::as_str),
+            EdgeOrigin::Relationship => self.inverses.get(&edge.edge_type).map(String::as_str),
             EdgeOrigin::EntityReference => Some("referenced-by"),
             EdgeOrigin::Citation => Some("cited-by"),
             EdgeOrigin::Lineage => Some("source-of"),
@@ -195,7 +231,7 @@ mod tests {
     }
 
     fn inverse<'a>(types: &'a EdgeTypes, name: &str) -> Option<&'a str> {
-        types.0.get(name).map(String::as_str)
+        types.inverses.get(name).map(String::as_str)
     }
 
     #[test]
@@ -230,6 +266,18 @@ mod tests {
         ] {
             assert_eq!(inverse(&types, name), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn a_declared_type_and_its_inverse_are_in_its_namespace() {
+        let config = "relationship_types:\n  \
+                      - {name: GrownIn, namespace: seedlib, inverse: Grows, weight: 0.6}\n";
+        let types = types(config, &[]);
+        assert_eq!(inverse(&types, "seedlib:grown-in"), Some("seedlib:grows"));
+        assert_eq!(inverse(&types, "seedlib:grows"), Some("seedlib:grown-in"));
+        assert_eq!(inverse(&types, "grown-in"), None);
+        let weights: Vec<_> = types.weights().iter().collect();
+        assert_eq!(weights, [(&"seedlib:grown-in".to_string(), &0.6)]);
     }
 
     #[test]

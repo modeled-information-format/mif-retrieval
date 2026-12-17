@@ -777,7 +777,7 @@ does without them. Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
-(JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
+(JSON), `type_weights` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
 (Requirement 1.7).
 
 Dense search is a brute-force scan of passages in the principal's scopes,
@@ -870,6 +870,36 @@ intended difference, and the parity corpus check reports any it meets.
 - **Output:** documents ranked by their own mass plus their best passage's
   mass, top 50, fused with the lexical and dense lists by RRF at constant 60.
 
+```rust
+// mif-retrieval-graph
+pub struct TypeWeights { /* the table above, what the bundle declares over it, or all 1.0 */ }
+impl TypeWeights {
+    pub fn new(declared: BTreeMap<String, f64>) -> Self;
+    pub fn uniform() -> Self;
+    pub fn of(&self, edge: &Edge) -> f64;
+}
+pub struct RankGraph { /* nodes and edges that hold at the instant */ }
+impl RankGraph {
+    pub fn new(source: &RankSource, options: &RankOptions) -> Self;
+    pub fn rank(&self, seeds: &Seeds, damping: f64) -> Walked;
+    pub fn expand(&self, seeds: &[(DocId, f64)]) -> Vec<(DocId, f64)>;   // arm 5
+}
+pub struct Seeds { pub passages: Vec<(PassageKey, f64)>, pub entities: Vec<(String, f64)> }
+pub struct Walked { pub hits: Vec<Hit>, pub reached: BTreeMap<DocId, usize> }
+```
+
+- An authored edge is walked from both its ends with the same weight, as the
+  primitives read it from both, so the stored inverses are not loaded: they
+  would count it twice, and a type with no inverse could not be walked back.
+- A bundle's `.mif/config.yaml` may give a relationship type a `weight` from 0
+  to 1 beside its `inverse`; `index_meta.type_weights` holds those that are
+  declared. The table gives the others.
+- An entity whose URN is a document's identifier is that document. Any other is
+  a node joined to the documents that define or mention it. A merge that was
+  accepted is followed: the entity it merged is the one it kept, and where both
+  are documents, they are joined at the `entity-reference` weight.
+- The mass of a node with no edge in the subgraph goes back to the seeds.
+
 ### Pipeline and routing (satisfies Requirements 4 to 10)
 
 ```mermaid
@@ -900,6 +930,31 @@ Routing is a deterministic classifier, evaluated in this order:
    leads to).
 4. **Factual**: anything else.
 
+A relation term is matched as whole words, whatever their case: the words of a
+type are those between its hyphens, without its namespace prefix, and the types
+are the core ones, their inverses, and those that the principal's documents
+use.
+
+**Entity links of a question** (Requirements 6.1, 6.2). The names in `aliases`,
+save those of entity types, are compared with the question word by word, from
+the left, the longest first; each that is in the question links what it names
+at tier 1. If none is, the question's vector is compared with those of the
+entities in the principal's scopes, and the best links at the tier that
+`assign_tier` gives it, or not at all. Links are in the answer's trace and are
+never stored.
+
+```rust
+// mif-retrieval-pipeline
+pub enum Mode { Auto, Hybrid, Semantic, Graph }
+pub enum Route { Temporal, Aggregate, Relational, Factual }
+pub struct Routing { /* routing.toml: per route, whether the graph stage runs, and the factors */ }
+pub struct Link { pub mention: Option<String>, pub entity: String, pub document: Option<DocId>, pub tier: u8 }
+pub struct Trace { pub links: Vec<Link>, pub seeds: BTreeSet<DocId>, pub reached: BTreeMap<DocId, usize> }
+```
+
+`Mode::Auto` takes the route's path, `Mode::Graph` the graph stage whatever the
+route, and the others neither.
+
 `mif-retrieval search <root> <question>` runs the pipeline from the command
 line, over the index that `mif-retrieval index` wrote, with the same settings.
 
@@ -911,8 +966,9 @@ all-evidence-recall@10 0.436 (0.396), aggregate recall@50 0.987 (0.892). The
 phase 1 gate repeats this with intervals.
 
 Phase 3 writes `routing.toml`, which records for each question type whether
-its graph arm passed the adoption gate. A type that failed routes to the
-hybrid path (Requirement 8.5).
+its graph arm passed the adoption gate, the damping, the type weights, and the
+factors. It is built into the program; the configuration key `routing` names
+another. A type that failed routes to the hybrid path (Requirement 8.5).
 
 **Context assembly**: each result carries its whole best section (through the
 `sections` table), up to six relationship lines, its authored citations with
@@ -1303,7 +1359,9 @@ accepted.
 5. Arm 4 plus one-hop typed expansion: the top 10 of arm 3 are expanded one hop
    over valid typed edges, the neighbors ranked by edge weight times the
    seed's fused score, fused with arm 3 by RRF, then reranked.
-6. Arm 4 plus PPR, as the pipeline runs it.
+6. Arm 4 plus PPR, on every question (`graph`). Adoption is decided by
+   the question types of the gold set; what the router does with them is
+   reported apart (`auto`).
 7. Graph only: PPR seeded by linked entities alone, with no passage seeds; an
    item with no linked entity returns nothing.
 

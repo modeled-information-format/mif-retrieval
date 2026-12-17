@@ -150,7 +150,7 @@ impl DocMeta {
 }
 
 /// What an index says about how it was built (Requirement 1.7).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IndexMeta {
     /// The embedding model.
     pub embedder: Option<String>,
@@ -164,6 +164,9 @@ pub struct IndexMeta {
     pub reranker_revision: Option<String>,
     /// The version of each ontology definition that was loaded, by identifier.
     pub ontologies: BTreeMap<String, String>,
+    /// The weight of each relationship type for which the bundle declares one.
+    #[serde(default)]
+    pub type_weights: BTreeMap<String, f64>,
     /// The commit of the corpus, when it is a Git checkout.
     pub source_commit: Option<String>,
     /// The release version, when the corpus is a release.

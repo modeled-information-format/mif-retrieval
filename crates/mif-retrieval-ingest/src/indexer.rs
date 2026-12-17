@@ -186,7 +186,7 @@ impl Indexer<'_> {
         update.entity_types(&ontologies)?;
         self.merges(&writer, &mut build)?;
         build.documents = known.ids.len();
-        let meta = self.index_meta(root, before, &known);
+        let meta = self.index_meta(root, before, &known, &types);
         build.built_at = meta.built_at;
         writer.put_index_meta(&meta)?;
         writer.commit()?;
@@ -224,7 +224,13 @@ impl Indexer<'_> {
             && before.dims == Some(self.embedder.dims())
     }
 
-    fn index_meta(&self, root: &Path, before: IndexMeta, known: &Known) -> IndexMeta {
+    fn index_meta(
+        &self,
+        root: &Path,
+        before: IndexMeta,
+        known: &Known,
+        types: &EdgeTypes,
+    ) -> IndexMeta {
         let scopes: BTreeSet<&Scope> = known.ids.values().map(|(scope, _)| scope).collect();
         let only = (scopes.len() == 1).then(|| scopes.first().copied().cloned());
         let id = self.embedder.id();
@@ -233,6 +239,7 @@ impl Indexer<'_> {
             embedder_revision: Some(id.revision.clone()),
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
+            type_weights: types.weights().clone(),
             source_commit: source_commit(root),
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),

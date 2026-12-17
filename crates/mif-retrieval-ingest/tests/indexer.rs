@@ -280,6 +280,38 @@ mod indexer {
         assert!(matches!(problem, IngestError::BundleConfig { .. }));
     }
 
+    /// What the proposals to the specification would add to ontologies and to
+    /// relationships is read from where a bundle can say it today.
+    #[test]
+    fn what_is_proposed_is_read_from_the_bundle() {
+        const BEAN: &str = "_shared/varieties/bluebell-drying-bean.md";
+        let bench = Bench::new("proposals");
+        bench.edit(
+            ".mif/config.yaml",
+            "    inverse: Grows\n",
+            "    inverse: Grows\n    weight: 0.6\n",
+        );
+        bench.run();
+        let index = Index::open(&bench.folder.join("index.db")).unwrap();
+        let meta = index.index_meta().unwrap();
+        let declared: Vec<_> = meta.type_weights.into_iter().collect();
+        assert_eq!(declared, [("seedlib:grown-in".to_string(), 0.6)]);
+
+        let rows = bench.rows(BEAN).unwrap();
+        let grown = |derived: bool, kind: &str| {
+            let mut edges = rows.edges.iter();
+            let edge = edges.find(|e| e.derived == derived && e.edge_type == kind);
+            edge.unwrap().valid_from.unwrap().to_string()
+        };
+        let there = grown(false, "seedlib:grown-in");
+        assert!(there.starts_with("2025-04-01"), "{there}");
+        assert_eq!(grown(true, "seedlib:grows"), there);
+
+        bench.edit(".mif/config.yaml", "weight: 0.6", "weight: 6");
+        let problem = bench.try_run("index.db").err().unwrap();
+        assert!(matches!(problem, IngestError::BundleConfig { .. }));
+    }
+
     #[test]
     fn each_document_keeps_what_it_says_of_an_entity() {
         const FAMILY: &str = "urn:mif:entity:crop-family:nightshades";

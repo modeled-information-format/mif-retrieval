@@ -337,11 +337,11 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 2.8.10 Leak and canary tests over every feature, for every scope
   - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
 
-- [ ] 2.6 Draft the specification proposals
-  - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
+- [x] 2.6 Draft the specification proposals
+  - [x] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
         ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,
         each an additive optional change with Markdown and JSON-LD examples
-  - [ ] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
+  - [x] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
         `metadata`, so that releasing the proposals (scale task S0.2) changes only the source of
         those values
   - _Requirements: 19.1, 19.2, 20.3; Design: Upstream changes U2, Decision log D32_
