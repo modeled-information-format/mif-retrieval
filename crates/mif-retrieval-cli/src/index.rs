@@ -8,12 +8,10 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use mif_retrieval_core::Instant;
 use mif_retrieval_ingest::{
     Build, Extractor, Indexer, NoticeKind, Ontologies, PersonalDataCheck, Reader, ScopeRules,
-    content_hash,
 };
-use mif_retrieval_models::Models;
 use mif_retrieval_store::Index;
 
-use crate::settings::{CommandError, Config, Folders, must_exist};
+use crate::settings::{CommandError, Config, Folders, bundle, must_exist};
 
 #[derive(Debug, Args)]
 pub struct IndexArgs {
@@ -72,21 +70,13 @@ impl IndexArgs {
     pub fn run(self) -> Result<String, CommandError> {
         let folders = Folders::of_environment()?;
         let config = Config::load(self.config.as_deref(), &folders)?;
-        let root = self.root.canonicalize().map_err(|e| {
-            CommandError::Settings(format!("the bundle '{}': {e}", self.root.display()))
-        })?;
+        let root = bundle(&self.root)?;
+        let file = config.index_file(self.index, &folders, &root);
+        let models = config.search_models(self.models.as_ref())?;
 
         let scopes = match self.scopes.or(config.scopes) {
             Some(named) => must_exist(named)?,
             None => folders.config.join("scopes.toml"),
-        };
-        let models = match self.models.or(config.models) {
-            Some(named) => {
-                let text = std::fs::read_to_string(&named)
-                    .map_err(|e| CommandError::Settings(format!("'{}': {e}", named.display())))?;
-                Models::parse(&text)?
-            },
-            None => Models::built_in()?,
         };
         let globs: Vec<String> = config.ignore.into_iter().chain(self.ignore).collect();
         let check = self.pii_check.map_or(config.pii.check, Into::into);
@@ -97,10 +87,6 @@ impl IndexArgs {
             indexed_at: Instant::now(),
         };
         let ignore = ignored(&globs)?;
-        let file = self.index.unwrap_or_else(|| {
-            let folder = config.index_dir.unwrap_or(folders.data);
-            folder.join(file_name(&root))
-        });
         let embedder = models.load_embedder()?;
         if let Some(folder) = file.parent() {
             create_private(folder).map_err(|e| {
@@ -129,14 +115,6 @@ impl IndexArgs {
         }
         Ok(describe(&build, &file))
     }
-}
-
-/// The name of the index of the bundle at `root`: its folder's name, and what
-/// tells it from another folder of that name.
-fn file_name(root: &Path) -> String {
-    let name = root.file_name().unwrap_or_default().to_string_lossy();
-    let digest = content_hash(&root.to_string_lossy());
-    format!("{name}-{}.db", &digest[..12])
 }
 
 /// Creates `folder` unless it is there, for the user alone: an index
@@ -252,13 +230,6 @@ fn notice_text(kind: &NoticeKind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn folders_of_one_name_have_their_own_index() {
-        let (one, other) = (file_name(Path::new("/a/kb")), file_name(Path::new("/b/kb")));
-        assert!(one.starts_with("kb-"), "{one}");
-        assert_ne!(one, other);
-    }
 
     #[test]
     fn a_long_problem_is_shortened_between_characters() {

@@ -28,6 +28,7 @@ serde_json.workspace = true
 mif-problem.workspace = true
 mif-retrieval-eval.workspace = true
 mif-retrieval-models.workspace = true
+mif-retrieval-pipeline.workspace = true
 
 [[bin]]
 name = "mif-retrieval"

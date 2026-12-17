@@ -16,3 +16,12 @@ publish = false
 workspace = true
 
 [dependencies]
+chrono.workspace = true
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-models.workspace = true
+mif-retrieval-store.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

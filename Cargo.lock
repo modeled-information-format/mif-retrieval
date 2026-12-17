@@ -1559,6 +1559,7 @@ dependencies = [
  "mif-retrieval-eval",
  "mif-retrieval-ingest",
  "mif-retrieval-models",
+ "mif-retrieval-pipeline",
  "mif-retrieval-store",
  "serde",
  "serde_json",
@@ -1651,6 +1652,15 @@ dependencies = [
 [[package]]
 name = "mif-retrieval-pipeline"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "mif-problem",
+ "mif-retrieval-core",
+ "mif-retrieval-models",
+ "mif-retrieval-store",
+ "rusqlite",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "mif-retrieval-store"

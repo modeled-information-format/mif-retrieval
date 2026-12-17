@@ -1,11 +1,14 @@
 //! Where things are and how to index: the defaults, which follow the XDG Base
 //! Directory Specification, then the configuration file, then the arguments.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
-use mif_retrieval_ingest::{IngestError, PersonalDataCheck};
-use mif_retrieval_models::ModelError;
+use mif_retrieval_core::{Principal, Scope};
+use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
+use mif_retrieval_models::{ModelError, Models};
+use mif_retrieval_pipeline::PipelineError;
 use mif_retrieval_store::StoreError;
 use serde::Deserialize;
 
@@ -24,6 +27,9 @@ pub enum CommandError {
     /// The index failed.
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// Searching failed.
+    #[error(transparent)]
+    Pipeline(#[from] PipelineError),
     /// The embedding model failed.
     #[error(transparent)]
     Model(#[from] ModelError),
@@ -34,6 +40,7 @@ impl ToProblem for CommandError {
         match self {
             Self::Ingest(error) => error.to_problem(),
             Self::Store(error) => error.to_problem(),
+            Self::Pipeline(error) => error.to_problem(),
             Self::Model(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
                 slug: "invalid-config",
@@ -88,7 +95,8 @@ impl Folders {
 }
 
 /// The contents of a configuration file. Every setting may be left out, and a
-/// relative path is relative to the folder of the file.
+/// relative path is relative to the folder of the file, and one that starts with
+/// `~` to the home folder.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -104,6 +112,31 @@ pub struct Config {
     /// Personal data.
     #[serde(default)]
     pub pii: Pii,
+    /// Who searches.
+    #[serde(default)]
+    pub principal: PrincipalSettings,
+}
+
+/// The `[principal]` table.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrincipalSettings {
+    /// The scopes that a search may read.
+    pub scopes: Option<BTreeSet<Scope>>,
+}
+
+impl PrincipalSettings {
+    /// Who searches: the local user, with the scopes that are `named`, or else
+    /// the configured ones, or else the implicit ones.
+    pub fn with(&self, named: Vec<Scope>) -> Principal {
+        let mut who = Principal::implicit_local();
+        if !named.is_empty() {
+            who.scopes = named.into_iter().collect();
+        } else if let Some(scopes) = &self.scopes {
+            who.scopes.clone_from(scopes);
+        }
+        who
+    }
 }
 
 /// The `[pii]` table.
@@ -137,10 +170,50 @@ impl Config {
             &mut config.scopes,
             &mut config.models,
         ] {
-            *path = path.take().map(|path| folder.join(path));
+            let home = std::env::home_dir();
+            *path = path
+                .take()
+                .map(|path| match (path.strip_prefix("~"), home) {
+                    (Ok(rest), Some(home)) => home.join(rest),
+                    _ => folder.join(path),
+                });
         }
         Ok(config)
     }
+
+    /// The index of the bundle at `root`: the file `named`, or else one in the
+    /// folder for indexes.
+    pub fn index_file(&self, named: Option<PathBuf>, folders: &Folders, root: &Path) -> PathBuf {
+        named.unwrap_or_else(|| {
+            let folder = self.index_dir.as_ref().unwrap_or(&folders.data);
+            folder.join(file_name(root))
+        })
+    }
+
+    /// The search models: those in the file `named`, or else in the one that
+    /// the configuration file names, or else the built-in ones.
+    pub fn search_models(&self, named: Option<&PathBuf>) -> Result<Models, CommandError> {
+        let Some(file) = named.or(self.models.as_ref()) else {
+            return Ok(Models::built_in()?);
+        };
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
+        Ok(Models::parse(&text)?)
+    }
+}
+
+/// The whole path of the bundle at `root`.
+pub fn bundle(root: &Path) -> Result<PathBuf, CommandError> {
+    root.canonicalize()
+        .map_err(|e| CommandError::Settings(format!("the bundle '{}': {e}", root.display())))
+}
+
+/// The name of the index of the bundle at `root`: its folder's name, and what
+/// tells it from another folder of that name.
+fn file_name(root: &Path) -> String {
+    let name = root.file_name().unwrap_or_default().to_string_lossy();
+    let digest = content_hash(&root.to_string_lossy());
+    format!("{name}-{}.db", &digest[..12])
 }
 
 /// Fails unless the file `path`, which the user named, is there: one that is
@@ -156,6 +229,13 @@ pub fn must_exist(path: PathBuf) -> Result<PathBuf, CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_of_one_name_have_their_own_index() {
+        let (one, other) = (file_name(Path::new("/a/kb")), file_name(Path::new("/b/kb")));
+        assert!(one.starts_with("kb-"), "{one}");
+        assert_ne!(one, other);
+    }
 
     #[test]
     fn folders_follow_the_xdg_specification() {
@@ -188,11 +268,22 @@ mod tests {
         let file = folder.join("config.toml");
         Config::load(Some(&file), &folders).unwrap_err();
 
-        let text = "index_dir = 'here'\nscopes = '/there'\n[pii]\ncheck = 'block'";
+        let text = "index_dir = 'here'\nscopes = '~/there'\n[pii]\ncheck = 'block'\n\
+                    [principal]\nscopes = ['a/b']";
         std::fs::write(&file, text).unwrap();
         let config = Config::load(None, &folders).unwrap();
         assert_eq!(config.index_dir, Some(folder.join("here")));
-        assert_eq!(config.scopes, Some(PathBuf::from("/there")));
+        assert_eq!(
+            config.scopes,
+            Some(std::env::home_dir().unwrap().join("there"))
+        );
+        let scope = |text: &str| -> Scope { text.parse().unwrap() };
+        let who = |settings: &PrincipalSettings, named| settings.with(named).scopes;
+        let implicit = Principal::implicit_local().scopes;
+        assert_eq!(who(&PrincipalSettings::default(), Vec::new()), implicit);
+        assert_eq!(who(&config.principal, Vec::new()), [scope("a/b")].into());
+        let named = who(&config.principal, vec![scope("c/d")]);
+        assert_eq!(named, [scope("c/d")].into());
         assert_eq!(config.pii.check, PersonalDataCheck::Block);
 
         std::fs::write(&file, "scope = 'mistyped'").unwrap();

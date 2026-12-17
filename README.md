@@ -15,9 +15,9 @@ edges.
 
 ## Status
 
-In development: phase 0 of the working concept. The workspace, the core types,
-the edge reader, two invented test corpora, and the gold-set generator exist; there is
-no index or query command yet. The development plan is two Kiro spec sets. The first
+In development: phase 1 of the working concept. The workspace, the core types,
+the edge reader, two invented test corpora, and the gold-set generator exist; so do
+indexing and hybrid search. The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
@@ -47,6 +47,7 @@ cargo install --path crates/mif-retrieval-cli
 | Command | Does |
 | --- | --- |
 | `mif-retrieval index <root>` | Brings the index of a bundle up to date and reports on it; see [Settings and folders](docs/specs/graph-rag/design.md#ingest-satisfies-requirements-1-2-16-171-18) |
+| `mif-retrieval search <root> <question>` | Searches that index by words and by meaning, for what holds now or `--as-of` a date, within the scopes, namespaces and types asked for |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
 | `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 

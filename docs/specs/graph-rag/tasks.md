@@ -219,27 +219,26 @@ Its acceptance, task 4.5, is the entry condition of the
         title its reader may not see
   - _Requirements: 2.1 to 2.8; Design: Ingest, Error handling_
 
-- [ ] 1.7 Implement hybrid retrieval with filters
-  - [ ] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL
+- [x] 1.7 Implement hybrid retrieval with filters
+  - [x] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL
         statements
-  - [ ] 1.7.2 BM25 over `passage_fts`, brute-force cosine over passages, best passage per document,
+  - [x] 1.7.2 BM25 over `passage_fts`, brute-force cosine over passages, best passage per document,
         RRF 60, top 50, over all of the principal's scopes as one corpus
         Search by vector calls `Index::check_embedder` (task 1.5.4) first
-  - [ ] 1.7.3 The implicit local principal (`local/_local`, `local/_shared`, or the configured
+  - [x] 1.7.3 The implicit local principal (`local/_local`, `local/_shared`, or the configured
         list)
-  - [ ] 1.7.4 The date-expression parser with a table test per form, feeding `as_of`
+  - [x] 1.7.4 The date-expression parser with a table test per form, feeding `as_of`
   - _Requirements: 4.1, 4.2, 6.3, 9.1, 11.1, 11.3, 11.4; Design: Pipeline and routing, Store schema,
     version 1, Principal, Date expressions_
 
 - [ ] 1.8 Implement reranking and the switchable factors
-  - [ ] 1.8.1 Rerank the top `rerank_candidates`; 2-second timeout returning the fused order with
-        `reranked: false`
+  - [ ] 1.8.1 The settings `rerank_candidates` (0, 10, or 20; 0 by default) and `reranker`, in the
+        configuration file and as arguments; rerank that many when it is not 0; 5-second timeout
+        returning the fused order with `reranked: false`
   - [ ] 1.8.2 Freshness factor and trust factor behind switches, both off until phase 3 decides
         them, with the half-life formula
-  - [ ] 1.8.3 Measure warm p95 for `Qwen3Reranker` and `MiniLmCrossEncoder` at 50, 20, and 10
-        candidates on the owner's arm64 Mac over the `design-patterns-for-ai` corpus and adopt the
-        pair with the best single-hop recall@10 within 800 ms; if none fits, fail the gate and
-        report the measurements to the owner
+  - [x] 1.8.3 Measure `Qwen3Reranker` and `MiniLmCrossEncoder` and have the owner decide: off by
+        default, 10 or 20 candidates when configured (D10)
   - _Requirements: 5.1 to 5.4, 9.4, 15.2; Design: Validity, freshness, and trust, Reranker choice,
     Decision log D10, D11_
 
