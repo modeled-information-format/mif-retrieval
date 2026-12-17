@@ -3,14 +3,11 @@
 use std::path::Path;
 use std::process::Command;
 
-use mif_problem::ToProblem;
 use mif_retrieval_core::{DocMeta, Instant, lapse, parse_duration};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    BuildReport, IngestError, Notice, NoticeKind, Ontologies, Reading, ScopeRules, Skipped,
-};
+use crate::{BuildReport, IngestError, Notice, NoticeKind, Ontologies, Reading, ScopeRules};
 
 /// What the documents of one build have in common.
 #[derive(Debug, Clone)]
@@ -43,11 +40,7 @@ impl Extractor {
         let id = reading.document.id.clone()?;
         let namespace = fields.text("/namespace");
         let Some(scope) = self.scopes.scope(path, namespace.as_deref()) else {
-            let error = IngestError::NoScope { path: path.clone() };
-            report.skipped.push(Skipped {
-                path: path.clone(),
-                problem: error.to_problem(),
-            });
+            report.skip(path, &IngestError::NoScope { path: path.clone() });
             return None;
         };
 

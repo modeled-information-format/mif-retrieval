@@ -2,11 +2,12 @@
 //!
 //! [`Reader::read`] turns one Markdown file into a validated, sanitized
 //! document, and [`Extractor::extract`] takes from it the metadata the index
-//! keeps. [`sections`] and [`split`] divide its text. The rest is added by later tasks of the concept plan
-//! (`docs/specs/graph-rag/tasks.md`).
+//! keeps. [`sections`] and [`split`] divide its text. [`Indexer`] does this for
+//! a whole bundle and brings an index up to date with it.
 
 mod error;
 mod extract;
+mod indexer;
 mod ontologies;
 mod passages;
 mod personal;
@@ -17,6 +18,7 @@ mod scopes;
 
 pub use error::IngestError;
 pub use extract::{Extractor, content_hash, source_commit};
+pub use indexer::{Build, Dangling, Indexer};
 pub use ontologies::Ontologies;
 pub use passages::{Context, HEADER_MAX_TOKENS, related, sections, split};
 pub use personal::{Finding, FindingKind, scan_personal_data};

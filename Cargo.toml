@@ -63,6 +63,10 @@ version = "0.1.0"
 path = "crates/mif-retrieval-eval"
 version = "0.1.0"
 
+[workspace.dependencies.mif-retrieval-ingest]
+path = "crates/mif-retrieval-ingest"
+version = "0.1.0"
+
 [workspace.dependencies.mif-retrieval-models]
 path = "crates/mif-retrieval-models"
 version = "0.1.0"

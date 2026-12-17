@@ -2,7 +2,9 @@
 
 use chrono::{Datelike, SecondsFormat};
 use mif_retrieval_core::{DocId, DocMeta, IndexMeta, Instant, Principal, Scope};
-use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, named_params};
+use rusqlite::{
+    Connection, OptionalExtension, Row, Transaction, TransactionBehavior, named_params,
+};
 use serde_json::Value;
 
 use crate::schema::SCHEMA_VERSION;
@@ -42,32 +44,7 @@ impl Index {
 
     /// What the index says about how it was built.
     pub fn index_meta(&self) -> Result<IndexMeta, StoreError> {
-        let get = |key: &str| {
-            self.conn
-                .prepare_cached("SELECT value FROM index_meta WHERE key = ?1")?
-                .query_row([key], |row| row.get::<_, String>(0))
-                .optional()
-                .map_err(StoreError::from)
-        };
-        let damaged = |key: &str| StoreError::Damaged(format!("index_meta.{key} is not readable"));
-        let dims = get("dims")?.map(|n| n.parse().map_err(|_| damaged("dims")));
-        let ontologies = get("ontologies")?
-            .map(|json| serde_json::from_str(&json).map_err(|_| damaged("ontologies")));
-        let scope = get("scope")?.map(|s| s.parse().map_err(|_| damaged("scope")));
-        let built_at = get("built_at")?.map(|s| s.parse().map_err(|_| damaged("built_at")));
-        Ok(IndexMeta {
-            embedder: get("embedder")?,
-            embedder_revision: get("embedder_revision")?,
-            dims: dims.transpose()?,
-            reranker: get("reranker")?,
-            reranker_revision: get("reranker_revision")?,
-            ontologies: ontologies.transpose()?.unwrap_or_default(),
-            source_commit: get("source_commit")?,
-            release_version: get("release_version")?,
-            scope: scope.transpose()?,
-            pii_check: get("pii_check")?,
-            built_at: built_at.transpose()?,
-        })
+        read_index_meta(&self.conn)
     }
 
     /// Fails unless the vectors of the index are those of the embedding model
@@ -252,6 +229,35 @@ impl Writer<'_> {
     }
 }
 
+/// What the index says about how it was built.
+pub fn read_index_meta(conn: &Connection) -> Result<IndexMeta, StoreError> {
+    let get = |key: &str| {
+        conn.prepare_cached("SELECT value FROM index_meta WHERE key = ?1")?
+            .query_row([key], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(StoreError::from)
+    };
+    let damaged = |key: &str| StoreError::Damaged(format!("index_meta.{key} is not readable"));
+    let dims = get("dims")?.map(|n| n.parse().map_err(|_| damaged("dims")));
+    let ontologies = get("ontologies")?
+        .map(|json| serde_json::from_str(&json).map_err(|_| damaged("ontologies")));
+    let scope = get("scope")?.map(|s| s.parse().map_err(|_| damaged("scope")));
+    let built_at = get("built_at")?.map(|s| s.parse().map_err(|_| damaged("built_at")));
+    Ok(IndexMeta {
+        embedder: get("embedder")?,
+        embedder_revision: get("embedder_revision")?,
+        dims: dims.transpose()?,
+        reranker: get("reranker")?,
+        reranker_revision: get("reranker_revision")?,
+        ontologies: ontologies.transpose()?.unwrap_or_default(),
+        source_commit: get("source_commit")?,
+        release_version: get("release_version")?,
+        scope: scope.transpose()?,
+        pii_check: get("pii_check")?,
+        built_at: built_at.transpose()?,
+    })
+}
+
 /// The principal's scopes as a JSON array, for `json_each`.
 pub fn scopes(who: &Principal) -> String {
     let scopes: Vec<String> = who.scopes.iter().map(Scope::to_string).collect();
@@ -260,7 +266,7 @@ pub fn scopes(who: &Principal) -> String {
 
 /// An instant as it is stored: always as long, so that text order is time
 /// order. One beyond the years that four digits hold becomes the last of them.
-fn stored(instant: Instant) -> String {
+pub fn stored(instant: Instant) -> String {
     match instant.0.year() {
         ..0 => "0000-01-01T00:00:00.000000Z".to_string(),
         10_000.. => "9999-12-31T23:59:59.999999Z".to_string(),
@@ -268,7 +274,8 @@ fn stored(instant: Instant) -> String {
     }
 }
 
-fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
+/// The metadata in a row of `doc_meta`.
+pub fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
     Ok(DocMeta {
         id: parsed(row, "id")?,
         acl_scope: parsed(row, "acl_scope")?,
@@ -306,18 +313,20 @@ fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
     })
 }
 
-fn instant(row: &Row<'_>, column: &str) -> Result<Option<Instant>, StoreError> {
+/// The instant in a column that may be empty.
+pub fn instant(row: &Row<'_>, column: &str) -> Result<Option<Instant>, StoreError> {
     maybe(row, column, |text| text.parse().ok())
 }
 
-fn parsed<T: std::str::FromStr>(row: &Row<'_>, column: &str) -> Result<T, StoreError> {
+/// The value of a column that is never empty.
+pub fn parsed<T: std::str::FromStr>(row: &Row<'_>, column: &str) -> Result<T, StoreError> {
     let text: String = row.get(column)?;
     text.parse().map_err(|_| unreadable(column))
 }
 
 /// The value of a column that may be empty. One that is not as it was written
 /// is damage, never an empty one: a lost end date would revive a document.
-fn maybe<T>(
+pub fn maybe<T>(
     row: &Row<'_>,
     column: &str,
     read: impl Fn(&str) -> Option<T>,
@@ -328,5 +337,5 @@ fn maybe<T>(
 }
 
 fn unreadable(column: &str) -> StoreError {
-    StoreError::Damaged(format!("doc_meta.{column} is not readable"))
+    StoreError::Damaged(format!("the column {column} is not readable"))
 }

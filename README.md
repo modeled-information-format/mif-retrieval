@@ -46,6 +46,7 @@ cargo install --path crates/mif-retrieval-cli
 
 | Command | Does |
 | --- | --- |
+| `mif-retrieval index <root>` | Brings the index of a bundle up to date and reports on it; see [Settings and folders](docs/specs/graph-rag/design.md#ingest-satisfies-requirements-1-2-16-171-18) |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
 | `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 

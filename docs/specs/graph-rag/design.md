@@ -443,6 +443,45 @@ transaction (Requirement 2.7). The indexer finds them through `edges`
 (`dst_id`, or `dst_raw` for one that is dangling), and leaves alone those
 whose headers come out the same.
 
+So every run compares. It reads the whole bundle, works out the rows that
+each document should have, and writes those that differ from what the index
+holds, all in one transaction; there is no option to look only at changed
+files, because nothing else would be written anyway. A passage whose text is
+the same keeps its vector. Vectors of another embedding model are never kept.
+
+- A file that is not valid any more keeps its earlier rows, with the scope and
+  the headers they should have now. One with personal data does not when
+  `pii.check` is `block`, nor does an invalid one when the last run was not
+  made with `block` too. Nor does one whose identifier a valid file now has.
+- Of valid files with one identifier, the one the index already has at its path
+  keeps it, or else the first by path; the others are reported.
+- Hidden files and folders are left out. Symbolic links are not followed, and
+  are reported.
+- A folder that cannot be read, or a bundle without documents, fails the run,
+  since it would look as if the documents had been removed.
+
+**Settings and folders.** Defaults follow the XDG Base Directory
+Specification, on macOS too. The configuration file overrides them, and the
+arguments override both.
+
+| Setting | Default | Configuration | Argument |
+| --- | --- | --- | --- |
+| Configuration file | `$XDG_CONFIG_HOME/mif-retrieval/config.toml`, if there | | `--config` |
+| Index | `$XDG_DATA_HOME/mif-retrieval/<folder>-<digest>.db` | `index_dir` (the folder) | `--index` (the file) |
+| Scope rules | `$XDG_CONFIG_HOME/mif-retrieval/scopes.toml`, if there | `scopes` | `--scopes` |
+| Search models | built in | `models` | `--models` |
+| Paths left out | none | `ignore` | `--ignore`, added to those |
+| Personal data | `off` | `pii.check` | `--pii-check` |
+
+`$XDG_CONFIG_HOME` is `~/.config` and `$XDG_DATA_HOME` is `~/.local/share`
+unless set. A new index and its folder are for the user alone, since they hold
+the text of the documents. The digest is of the bundle's full path, so that two folders of
+one name have two indexes; the configuration names a folder and not a file for
+the same reason. A relative path in the configuration file is relative to that
+file. A file that is named but missing is an error. Downloaded models are in
+the cache folder that `mif-embed` uses and that cannot be set:
+`$XDG_CACHE_HOME/mif/models` on Linux, `~/Library/Caches/mif/models` on macOS.
+
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
 `PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
@@ -535,9 +574,12 @@ pub trait Reranker: Send + Sync {
 **Using Qwen3 in candle 0.11.** `qwen3::Model::forward` takes `&mut self` and
 appends to a key-value cache on every call; `Model::clear_kv_cache` is not
 public, and the model builds only a causal mask, with no padding mask. So
-`Qwen3Reranker` holds its `ModelForCausalLM` behind a `Mutex` and calls its
-public `clear_kv_cache` after each query-passage pair, which keeps the trait
-`Send + Sync` with `&self` methods. Batching is not used for Qwen3 models.
+`Qwen3Reranker` reads the prompt up to the passage once, then clones the model
+with its cache for each passage (the weights are shared), which keeps the
+trait `Send + Sync` with `&self` methods and no lock. Batching is not used for
+Qwen3 models. A passage's text is tokenized so that no marker in it, such as
+`<|im_end|>` or `<think>`, becomes one: a document must not write its own
+score.
 
 Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
 as `mif-embed` does, at revisions pinned in `models.toml` as full commits; the

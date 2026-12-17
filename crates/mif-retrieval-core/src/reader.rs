@@ -33,6 +33,15 @@ pub enum EdgeOrigin {
 }
 
 impl EdgeOrigin {
+    /// Every origin.
+    pub const ALL: [Self; 5] = [
+        Self::Relationship,
+        Self::EntityReference,
+        Self::Citation,
+        Self::Lineage,
+        Self::BodyLink,
+    ];
+
     /// The origin as its stored kebab-case token.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -154,10 +163,13 @@ pub fn resolve_edges(
     authored: Vec<AuthoredEdge>,
     lookup: impl Fn(&Target) -> Option<DocId>,
 ) -> Vec<Edge> {
-    let mut edges: Vec<Edge> = authored
-        .into_iter()
-        .filter_map(|e| e.into_edge(doc, &lookup))
-        .collect();
+    let edges = authored.into_iter();
+    without_repeats(edges.filter_map(|e| e.into_edge(doc, &lookup)).collect())
+}
+
+/// `edges` of one document without the body links to a document that one of
+/// its frontmatter relationships targets.
+pub fn without_repeats(mut edges: Vec<Edge>) -> Vec<Edge> {
     let related: BTreeSet<DocId> = edges
         .iter()
         .filter(|e| e.origin == EdgeOrigin::Relationship)

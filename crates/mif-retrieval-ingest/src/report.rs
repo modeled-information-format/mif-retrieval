@@ -1,15 +1,15 @@
 //! What a build tells its operator about the documents it read.
 
-use mif_problem::ProblemDetails;
+use mif_problem::{ProblemDetails, ToProblem};
 use serde::Serialize;
 
-use crate::Finding;
+use crate::{Finding, IngestError};
 
 /// The report of one build. It never holds the personal data
 /// found, though a problem may quote another value that is not valid.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BuildReport {
-    /// Documents that were not indexed, and why.
+    /// Documents that were not indexed as they are, and why.
     pub skipped: Vec<Skipped>,
     /// Documents that hidden text was removed from.
     pub cleaned: Vec<Cleaned>,
@@ -17,6 +17,16 @@ pub struct BuildReport {
     pub personal_data: Vec<Flagged>,
     /// What else there is to know about documents that were read.
     pub notices: Vec<Notice>,
+}
+
+impl BuildReport {
+    /// Adds that the document at `path` is not indexed as it is, and why.
+    pub fn skip(&mut self, path: &str, error: &IngestError) {
+        self.skipped.push(Skipped {
+            path: path.to_string(),
+            problem: error.to_problem(),
+        });
+    }
 }
 
 /// A document that was not indexed.

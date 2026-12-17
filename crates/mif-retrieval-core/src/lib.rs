@@ -29,6 +29,7 @@ pub use kebab::kebab;
 pub use meta::{DocMeta, IndexMeta, Passage, Section};
 pub use reader::{
     AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
+    without_repeats,
 };
 pub use target::{Target, decode_uri, normalize_bundle_path, resolve_target};
 pub use utf16::cmp_utf16;

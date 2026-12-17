@@ -3,6 +3,8 @@
 use mif_ontology::OntologyError;
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
 use mif_retrieval_core::CoreError;
+use mif_retrieval_models::ModelError;
+use mif_retrieval_store::StoreError;
 
 /// Why a document, or a whole corpus, is not indexed.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +43,43 @@ pub enum IngestError {
         /// What is wrong with it.
         reason: String,
     },
+    /// Another document has the same identifier.
+    #[error("'{path}' has the identifier {id} of '{other}'; give one of them a new identifier")]
+    DuplicateId {
+        /// Bundle-relative path of the document.
+        path: String,
+        /// The identifier.
+        id: String,
+        /// The document that keeps it.
+        other: String,
+    },
+    /// A file or folder could not be read.
+    #[error("cannot read '{path}': {source}")]
+    Io {
+        /// The file or folder.
+        path: String,
+        /// The cause.
+        source: std::io::Error,
+    },
+    /// A link is not followed: it may lead out of the bundle.
+    #[error("'{path}' is a symbolic link, which is not followed")]
+    Link {
+        /// Bundle-relative path of the link.
+        path: String,
+    },
+    /// There is nothing to index. An index that has documents keeps them: the
+    /// folder is more likely the wrong one than emptied.
+    #[error("'{root}' has no Markdown documents, so the index is left as it is")]
+    NoDocuments {
+        /// The folder.
+        root: String,
+    },
+    /// The index cannot be read or written.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// The embedding model failed.
+    #[error(transparent)]
+    Model(#[from] ModelError),
     /// The ontology definitions cannot be used.
     #[error(transparent)]
     Ontology(#[from] OntologyError),
@@ -51,6 +90,12 @@ impl ToProblem for IngestError {
         let (slug, title) = match self {
             Self::Unreadable(error) => return error.to_problem(),
             Self::Ontology(error) => return error.to_problem(),
+            Self::Store(error) => return error.to_problem(),
+            Self::Model(error) => return error.to_problem(),
+            Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice"),
+            Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
+            Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),
+            Self::NoDocuments { .. } => ("no-documents", "Nothing to index"),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),
             Self::Scopes { .. } => ("invalid-scopes", "Invalid scope rules"),
             Self::Invalid { .. } => ("invalid-mif", "Invalid MIF document"),
