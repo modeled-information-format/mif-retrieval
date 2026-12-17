@@ -29,9 +29,7 @@ mod templates;
 mod vectors;
 
 pub use adopt::{Adoption, Scored, adoptions, adoptions_to_markdown};
-pub use arms::{
-    Arm, Asked, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
-};
+pub use arms::{Arm, Asked, Bm25Arm, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex};
 pub use bm25::{Bm25, Hit, estimate_tokens};
 pub use calibrate::{LinkSample, sweep};
 pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};

@@ -1,6 +1,6 @@
 //! `mif_retrieval_get_concept`.
 
-use mif_retrieval_core::{DocId, DocMeta, Freshness, Instant, Names, Section, Stage};
+use mif_retrieval_core::{Citation, DocId, DocMeta, Freshness, Instant, Names, Section, Stage};
 use mif_retrieval_graph::{Counts, Graph, RelationshipQuery};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -241,14 +241,20 @@ fn under<'s>(sections: &'s [Section], wanted: &str) -> Result<&'s [Section], Too
 }
 
 fn sources(names: &Names) -> Vec<Source> {
-    let sources = names.citations.iter().cloned().map(|cited| Source {
-        url: Name(cited.url),
-        title: cited.title.map(Name),
-        role: cited.role.map(Name),
-        citation_type: cited.citation_type.map(Name),
-        relevance: cited.relevance,
-    });
-    sources.collect()
+    let sources = names.citations.iter().cloned();
+    sources.map(Source::from).collect()
+}
+
+impl From<Citation> for Source {
+    fn from(cited: Citation) -> Self {
+        Self {
+            url: Name(cited.url),
+            title: cited.title.map(Name),
+            role: cited.role.map(Name),
+            citation_type: cited.citation_type.map(Name),
+            relevance: cited.relevance,
+        }
+    }
 }
 
 fn entities(names: &Names) -> Vec<EntityRef> {

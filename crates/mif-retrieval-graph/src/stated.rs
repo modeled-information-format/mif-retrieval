@@ -243,6 +243,41 @@ mod tests {
         assert!(held("2025-05-04") && held("2025-06-02") && !held("2025-06-03"));
     }
 
+    /// The plugin's tests of the claim check in `tests/claims.test.ts`, with the
+    /// lines of its report as sentences of an answer.
+    #[test]
+    fn the_plugins_report_is_held_to_its_sources() {
+        let load_test = "# Load test\n\nThroughput reached 45 requests per second on 3 March 2026.\n\
+            The budget is 900 dollars.";
+        let standup = "# Standup\n\nWe ship the gateway on Thursday.";
+        let day = |text: &str| Instant::parse(text).ok();
+        let cited = [
+            Evidence::new([load_test], day("2026-01-01")),
+            Evidence::new([standup], day("2026-05-04")),
+        ];
+        let answer = "Throughput is 45 requests per second ([[load-test]]).\n\
+            Throughput is 60 requests per second ([[load-test]]).\n\
+            Latency is 900 ms ([Load test](../sources/load-test.md)).\n\
+            The test ran on 2026-03-03 and again on 2026-03-09 ([[load-test]]).\n\
+            Shipping is set for 2026-05-07 ([[2026-05-04 standup]]).";
+        let missing = |answer: &str, cited: &[Evidence]| -> Vec<Vec<String>> {
+            let checked = check_answer(answer, cited).into_iter();
+            checked.map(|s| s.missing).collect()
+        };
+        // 900 is stated, but of the budget.
+        let expected: [&[&str]; 5] = [&[], &["60"], &["900"], &["2026-03-09"], &[]];
+        assert_eq!(missing(answer, &cited), expected);
+
+        let bench = "Throughput measured 45.7 requests per second at 09:12 on 2026-10-30.\n\
+            The throughput target for 2027 holds.";
+        let answer = "Throughput is 45 requests per second ([[bench]]).\n\
+            Throughput took 12 ms ([[bench]]).\nThroughput was 30 ([[bench]]).\n\
+            Throughput in 2026 and 2027 ([[bench]]).";
+        let expected: [&[&str]; 4] = [&["45"], &["12"], &["30"], &[]];
+        let bench = Evidence::new([bench], day("2026-01-01"));
+        assert_eq!(missing(answer, &[bench]), expected);
+    }
+
     #[test]
     fn each_sentence_is_checked_alone_and_names_what_states_it() {
         let other = evidence("The limit is 40 requests.");

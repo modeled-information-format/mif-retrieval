@@ -4,12 +4,13 @@ use std::path::Path;
 
 use globset::GlobSet;
 use mif_ontology::CalibrationConfig;
-use mif_retrieval_core::{DocId, Instant, Principal};
+use mif_retrieval_core::{DocId, Instant};
 use mif_retrieval_graph::{FoldOptions, Graph};
 use mif_retrieval_ingest::{Extractor, Indexer, Ontologies, PersonalDataCheck, Reader, ScopeRules};
 use mif_retrieval_models::{Embedder, Models};
 use mif_retrieval_pipeline::{
-    Candidate, Factors, Mode, Query, Reranked, Reranking, Routing, Searcher, Walk,
+    CONTEXT_TOKENS, Candidate, Factors, Mode, Query, Reranked, Reranking, Routing, Searcher, Walk,
+    assemble,
 };
 use mif_retrieval_store::{Index, PassageKey};
 
@@ -204,26 +205,19 @@ pub struct PipelineArm<'a> {
 
 impl PipelineArm<'_> {
     /// `documents` with each one that was replaced under the one that replaced
-    /// it at `at`.
-    fn folded(
-        &self,
-        documents: Vec<Candidate>,
-        at: Instant,
-        who: &Principal,
-    ) -> Result<Vec<(DocId, Option<PassageKey>)>, EvalError> {
+    /// it, where that is done.
+    fn folded(&self, documents: Vec<Candidate>, graph: &Graph) -> Vec<(DocId, Option<PassageKey>)> {
         if !self.fold {
             let found = documents.into_iter().map(|c| (c.doc, Some(c.passage)));
-            return Ok(found.collect());
+            return found.collect();
         }
-        let (docs, edges) = self.index.index.graph(who)?;
-        let graph = Graph::new(docs, edges, at);
         let hits = documents.into_iter().map(|c| (c.doc, c.passage));
         let folded = graph.fold(hits.collect(), &FoldOptions::default());
-        Ok(folded
+        folded
             .rows
             .into_iter()
             .map(|row| (row.id, row.hit))
-            .collect())
+            .collect()
     }
 }
 
@@ -246,7 +240,19 @@ impl Arm for PipelineArm<'_> {
         if let Reranked::Failed(reason) = result.reranked {
             return Err(EvalError::Config(format!("reranking failed: {reason}")));
         }
-        let documents = self.folded(result.documents, result.as_of, who)?;
+        let (docs, edges) = self.index.index.graph(who)?;
+        let graph = Graph::new(docs, edges, result.as_of);
+        let documents = self.folded(result.documents, &graph);
+        let count = |text: &str| self.embedder.count_tokens(text);
+        let pieces = assemble(
+            &self.index.index,
+            &graph,
+            who,
+            &documents,
+            CONTEXT_TOKENS,
+            &count,
+        )?;
+        let pieces = pieces.into_iter().map(|piece| (piece.doc, piece.tokens));
         let mut found = Vec::with_capacity(documents.len());
         for (doc, key) in documents {
             let index = &self.index.index;
@@ -288,6 +294,7 @@ impl Arm for PipelineArm<'_> {
         Ok(Ranking {
             found,
             graph,
+            assembled: Some(pieces.collect()),
             abstained: result.unsupported,
             stages: result.stages,
         })

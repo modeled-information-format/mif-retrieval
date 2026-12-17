@@ -279,6 +279,12 @@ impl<'a> Searcher<'a> {
                 })
                 .map_err(failed(Stage::Rerank))?,
         };
+        let best = documents.first().map(|found| found.score);
+        let below = |least: f64| best.is_none_or(|best| best < least);
+        let unsupported = unsupported
+            || (graph.is_some()
+                && reranked == Reranked::Yes
+                && self.routing.abstain_threshold.is_some_and(below));
         let first = match (&reranked, self.reranking) {
             (Reranked::Yes, Some(reranking)) => reranking.candidates().min(documents.len()),
             _ => 0,

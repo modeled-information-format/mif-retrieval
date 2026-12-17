@@ -27,11 +27,14 @@ words cannot.
 2. A question that joins two facts ("who approved the policy that replaced X?")
    needs a relationship. Find X, then follow it. Do not search for the
    whole sentence again and again.
-3. Read what you rest on. A result shows a passage; the document may say
-   more, or say that it no longer holds.
+3. Read what you rest on. A result shows a section, or a part of it when it
+   says `cut`; the document may say more. `conflicts_with` names the documents
+   that say otherwise: read them too, and tell the user of the conflict.
 4. Before you give figures, dates, or names, call `mif_retrieval_check_claims` with your
    draft and the ids you cite. Correct or leave out what is not supported.
-5. If the documents do not answer, say so.
+5. If the documents do not answer, say so. `supported: false` in a search means
+   that a relationship in the question is not there: the results are only the
+   nearest. Say that, or ask in other words, but do not answer from them.
 
 ## Time
 

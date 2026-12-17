@@ -62,3 +62,15 @@ among the 910.
 | A start that does not hold | Counted among those left out once a relationship leads back to it | Not counted, as the answer shows it | The count says what is missing |
 | A search that only expired documents match | Counts them | Counts them, and does not list them | The same rule for every mode |
 | A dated or numbered sentence that is marked "(computed)" | Not checked | Checked | Requirement 10.3 has no exemption |
+
+## Claim checks
+
+`mif_retrieval_check_claims` holds a draft answer to the documents it cites. It
+has the plugin's rules for what a figure and a date are and for when a document
+states one, and the expectations of `tests/claims.test.ts` about them are
+transcribed beside the code (`claims.rs` and `stated.rs` in
+`crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`. Three
+groups of that file are not, since they are about an author's vault and not
+about an answer: lines that rest on an outside source named by tag, citations
+that the text and the frontmatter disagree on, and the relationship that a text
+states.

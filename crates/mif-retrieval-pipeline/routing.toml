@@ -4,6 +4,8 @@
 # `freshness` or `trust` when that switch did.
 damping = 0.85
 typed_weights = false
+# `abstain_threshold` is not set: no score of the reranker told questions with an
+# answer from those without one.
 
 [temporal]
 graph = "rank"

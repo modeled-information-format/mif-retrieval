@@ -67,6 +67,10 @@ pub struct Routing {
     pub damping: f64,
     /// Whether a relationship counts by its type; all count the same otherwise.
     pub typed_weights: bool,
+    /// Where the graph takes part and the best documents are reranked: the
+    /// score that the best must have for the question to count as answered.
+    #[serde(default)]
+    pub abstain_threshold: Option<f64>,
     /// What happens with each kind of question.
     #[serde(default)]
     temporal: Plan,

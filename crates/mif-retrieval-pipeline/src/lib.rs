@@ -5,7 +5,9 @@
 //! ([`date_expression`]), and reranks the best when configured ([`Reranking`]).
 //! Where [`Routing`] says so for a question's [`Route`], the graph that the
 //! documents make with their relationships is a third ranking ([`Walk`]).
+//! [`assemble`] puts together what an agent reads of the documents found.
 
+mod context;
 mod dates;
 mod error;
 mod hybrid;
@@ -14,6 +16,7 @@ mod rerank;
 mod route;
 mod support;
 
+pub use context::{CONTEXT_TOKENS, MAX_LINES, Piece, assemble};
 pub use dates::date_expression;
 pub use error::PipelineError;
 pub use hybrid::{Candidate, DEPTH, Factors, Found, Mode, Query, Searcher, Trace};

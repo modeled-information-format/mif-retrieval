@@ -49,9 +49,9 @@ pub fn score(
         add(name, f64::from(u8::from(leaked)));
     }
     let context = ranking.context();
-    let tokens: usize = context.iter().map(|found| found.tokens).sum();
+    let tokens: usize = context.iter().map(|(_, tokens)| tokens).sum();
     add("context-tokens", count(tokens));
-    let context: Vec<&DocId> = context.iter().map(|found| &found.doc).collect();
+    let context: Vec<&DocId> = context.into_iter().map(|(doc, _)| doc).collect();
     if item.abstain {
         add(
             "abstention-accuracy",

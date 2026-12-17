@@ -371,7 +371,9 @@ an unrecognized form leaves the query without an instant:
 | Relative | `3 months ago`, `last year`, `yesterday` | Relative to the request time, using D18's duration units |
 
 The grammar is a hand-written parser in `mif-retrieval-pipeline` with a table
-test per form; a query that names two instants uses the first.
+test per form; a query that names two instants uses the first. A date within
+the name of something in the principal's documents, such as "Engine Fire of
+October 2025", belongs to the name and gives no instant.
 
 ### Ingest (satisfies Requirements 1, 2, 16, 17.1, 18)
 
@@ -855,9 +857,14 @@ intended difference, and the parity corpus check reports any it meets.
 - **Nodes:** documents, passages, and entities in the principal's scopes.
 - **Edges:** every valid typed edge with weight `strength × type weight`,
   multiplied by the trust factor of the source document only where the trust
-  switch is adopted for the question type; document to its passages and back
-  at weight 1.0; document to entity at the `entity-reference` weight. Each
-  node's outgoing weights are normalized to sum to 1.
+  switch is adopted for the question type; document to its passages and back,
+  all the passages of a document together weighing 1.0, so that a long document
+  does not keep its mass to itself; document to entity at the
+  `entity-reference` weight. Each node's outgoing weights are normalized to sum
+  to 1.
+- **At an instant:** documents and edges that do not hold then are left out,
+  but for the documents that the question names and the versions they
+  supersede: a question about the past of a thing may name what came later.
 - **Subgraph:** nodes within 3 hops of any seed, at most 20,000 nodes in
   breadth-first order.
 - **Personalization:** the best passages of the hybrid top 50 documents,
@@ -866,7 +873,8 @@ intended difference, and the parity corpus check reports any it meets.
 - **Iteration:** power iteration, damping `d` (the probability of following an
   edge) chosen in phase 3 from {0.5, 0.85} by all-evidence recall@10 on the
   tuning split (ties go to 0.5), at most 100 iterations, stopping at L1 change
-  below 1e-6.
+  below 1e-6. Scores are rounded to 1e-9, so that equal ones are equal on every
+  machine.
 - **Output:** documents ranked by their own mass plus their best passage's
   mass, top 50, fused with the lexical and dense lists by RRF at constant 60.
 
@@ -885,7 +893,14 @@ impl RankGraph {
     pub fn expand(&self, seeds: &[(DocId, f64)]) -> Vec<(DocId, f64)>;   // arm 5
 }
 pub struct Seeds { pub passages: Vec<(PassageKey, f64)>, pub entities: Vec<(String, f64)> }
-pub struct Walked { pub hits: Vec<Hit>, pub reached: BTreeMap<DocId, usize> }
+pub struct RankOptions { at, weights, trust, named: &BTreeSet<DocId> }
+pub struct Walked {
+    pub documents: Vec<(DocId, f64)>,
+    pub seeds: BTreeSet<DocId>,
+    pub reached: BTreeMap<DocId, usize>,   // fewest hops from a seed
+}
+pub struct Tie { pub source: DocId, pub edge_type: String, pub target: DocId }
+impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among them
 ```
 
 - An authored edge is walked from both its ends with the same weight, as the
@@ -909,7 +924,7 @@ flowchart TB
   f --> h["Hybrid: BM25 and dense, RRF 60, top 50"]
   h --> r{"Route"}
   r -->|"factual, aggregate"| rr["Rerank top rerank_candidates when configured, freshness and trust factors when adopted"]
-  r -->|"relational, multi-hop, temporal"| g["PPR over the masked typed graph"]
+  r -->|"relational, multi-hop, temporal, where adopted"| g["PPR over the masked typed graph"]
   g --> fu["RRF of lexical, dense, PPR"]
   fu --> rr
   rr --> a["Assemble: whole sections, relationship lines, supersession folding, conflicts surfaced, untrusted envelope"]
@@ -933,7 +948,9 @@ Routing is a deterministic classifier, evaluated in this order:
 A relation term is matched as whole words, whatever their case: the words of a
 type are those between its hyphens, without its namespace prefix, and the types
 are the core ones, their inverses, and those that the principal's documents
-use.
+use. The words of a type are compared without the endings of a verb and without
+small words, so "Who supplies X" has the words of `supplied-by`. The words
+inside a name that the question is linked by say nothing of its route.
 
 **Entity links of a question** (Requirements 6.1, 6.2). The names in `aliases`,
 save those of entity types, are compared with the question word by word, from
@@ -947,7 +964,14 @@ never stored.
 // mif-retrieval-pipeline
 pub enum Mode { Auto, Hybrid, Semantic, Graph }
 pub enum Route { Temporal, Aggregate, Relational, Factual }
-pub struct Routing { /* routing.toml: per route, whether the graph stage runs, and the factors */ }
+pub enum Walk { Rank, Neighbors, Names }                  // arms 6, 5, and 7
+pub struct Plan { pub graph: Option<Walk>, pub freshness: bool, pub trust: bool }
+pub struct Routing {                                      // routing.toml
+    pub damping: f64,
+    pub typed_weights: bool,
+    pub abstain_threshold: Option<f64>,
+    /* a Plan for each Route */
+}
 pub struct Link { pub mention: Option<String>, pub entity: String, pub document: Option<DocId>, pub tier: u8 }
 pub struct Trace { pub links: Vec<Link>, pub seeds: BTreeSet<DocId>, pub reached: BTreeMap<DocId, usize> }
 ```
@@ -967,15 +991,72 @@ phase 1 gate repeats this with intervals.
 
 Phase 3 writes `routing.toml`, which records for each question type whether
 its graph arm passed the adoption gate, the damping, the type weights, and the
-factors. It is built into the program; the configuration key `routing` names
-another. A type that failed routes to the hybrid path (Requirement 8.5).
+factors. It is built into the program; the configuration key `routing`, and the
+option `--routing`, name another. A type that failed routes to the hybrid path
+(Requirement 8.5).
 
-**Context assembly**: each result carries its whole best section (through the
-`sections` table), up to six relationship lines, its authored citations with
-roles, its freshness and standing, and its `conflicts-with` neighbors as
-titles. Superseded hits fold under the current version as the plugin's
-`foldHits` does, with at most three superseded notes. The assembled context
-is cut at 2,000 tokens.
+**What was measured** (2026-12-17; the tuning split of the proving vault and of
+`design-patterns-for-ai`, pooled, with no reranker). A switch is on only where
+it gains at least 1 point:
+
+| Choice | All-evidence recall@10 of the graph arm, multi-hop | Decision |
+| --- | --- | --- |
+| Damping 0.85 against 0.5 | 0.228 against 0.183 | 0.85 |
+| Typed against uniform weights | 0.228 against 0.232 | Uniform |
+| Freshness factor | At most +0.7 points on any question type | Off |
+| Trust factor | Temporal 0.726 to 0.620, single-hop -0.9 points | Off |
+| Folding what was superseded | No change in the scores; the server folds (Requirement 9.2) | On in the server |
+
+Adoption, on the held-out questions of both corpora, against arm 4. The tuning
+was frozen before the first run. Two defects found on the tuning split were
+then corrected (a date inside a name, and questions that state what is not
+there), and the run was repeated; the decisions were the same in both. The
+numbers are of the second:
+
+| Questions | Arm | Difference | Better, worse | p (Holm) | Passed |
+| --- | --- | --- | --- | --- | --- |
+| Multi-hop | 5, `neighbors` | +0.169 | 26, 0 | < 0.0001 | Yes |
+| Multi-hop | 6, `graph` | +0.123 | 19, 0 | < 0.0001 | Yes |
+| Multi-hop | 7, `graph-only` | +0.474 | 81, 8 | < 0.0001 | No: -0.111 on the pinned vault |
+| Temporal | 5, `neighbors` | +0.196 | 19, 1 | 0.0001 | Yes |
+| Temporal | 6, `graph` | +0.109 | 10, 0 | 0.0029 | Yes |
+| Temporal | 7, `graph-only` | +0.391 | 36, 0 | < 0.0001 | Yes |
+| Aggregate | 5, `neighbors` | +0.071 | 10, 1 | 0.0059 | No: -0.003 on the pinned vault |
+| Aggregate | 6, `graph` | +0.083 | 10, 0 | 0.0029 | Yes |
+| Aggregate | 7, `graph-only` | +0.084 | 11, 0 | 0.0020 | Yes |
+
+Arm 6 is what Requirements 8.1 to 8.3 describe, so it is what the routing has,
+for relational and temporal questions. Aggregate questions stay on the hybrid
+path, as the routing above has it, although arm 6 passed for them too: that, and
+whether another arm should take the place of arm 6, is the owner's to decide.
+One caution about all of these numbers: the gold questions are made from paths
+of the graph, and name documents by their exact titles. That favors every arm
+that starts from names, arm 7 most of all.
+
+**Context assembly**: each result carries its best section, up to six
+relationship lines, its authored citations with roles, its freshness and
+standing, and its `conflicts-with` neighbors as titles. Superseded hits fold
+under the current version as the plugin's `foldHits` does, with at most three
+superseded notes. The assembled context is cut at 2,000 tokens: the sections and
+the relationship lines (a type and a title each) count, by the embedder's
+tokenizer.
+
+- A section is whole (through the `sections` table) unless it alone has more
+  than a fifth of the tokens, 400. Then the result has the passage that was
+  found, and `cut: true`; `get_concept` has the section. With every section
+  whole, evidence recall on the tuning questions of `design-patterns-for-ai`
+  was 0.767, below its gate; with this it is 0.827.
+- The first result that does not fit ends the context, and `next_offset` says
+  where the next page goes on. The very first is cut to fit instead.
+- Relationship lines to other results come first, then the order of
+  `list_relationships`. Only relationships that hold at the instant are shown.
+
+```rust
+pub fn assemble(index: &Index, graph: &Graph, who: &Principal,
+    documents: &[(DocId, Option<PassageKey>)], most: usize,
+    count: &dyn Fn(&str) -> usize) -> Result<Vec<Piece>, PipelineError>;
+pub struct Piece { doc, heading, text, cut, relationships, conflicts_with, citations, freshness, tokens }
+```
 
 **Untrusted envelope** (Requirement 10.5). Every document-derived string is
 placed under an `untrusted` object in the response, and its text is wrapped as
@@ -1001,12 +1082,31 @@ session state, so the check needs only the answer and its cited identifiers.
 The plugin lets a line that says "(computed" state any figure; a draft answer
 cannot excuse itself that way.
 
-**Abstention**: for a question routed to the graph stage whose linked entities
-have no connecting path within `max_hops`, or whose top reranked score is
-below `abstain_threshold`, the response is `supported: false` with reason
-`insufficient-evidence`. Phase 3 sets `abstain_threshold` on the tuning split
-to maximize abstention accuracy with at most 2% false abstentions on
-answerable questions.
+**Abstention**: where the graph stage runs, the response is
+`supported: false` with reason `insufficient-evidence`, and the log's outcome is
+`abstained`, when a relationship that the question states is not there. The
+nearest results come with it all the same, since an agent may want to say what
+there is. A question states a relationship where the words before a name, or
+before the noun in front of it, are those of a type in use, compared as the
+router compares them. It is there when:
+
+- each name with a stated type has a relationship of that type, or of one with
+  the same words, in either direction (`uses` and `used-by`; and the four types
+  by which one thing is the source of another count as one); and
+- each two names in a row have a document that is related to both as stated. If
+  a type is stated of only one, a relationship between the two will do, and if
+  of neither, a path between them of at most 3 hops.
+
+Documents and edges that do not hold at the instant do not count, but for the
+documents that are named.
+
+With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
+best score must reach it. None is set. On the tuning questions of
+`design-patterns-for-ai` the best score had a median of 0.997 where there is an
+answer and 0.996 where there is none, and no threshold within 2% false
+abstentions caught one question more; on those of the proving vault it would
+have caught 1 of 200. What is asked for is always close to something in the
+index.
 
 ### MCP server (satisfies Requirements 12 and 23)
 
@@ -1025,8 +1125,8 @@ answerable questions.
 path in the bundle, or its whole title; the other inputs that name one take
 its identifier. A title that several documents have is refused with their
 identifiers. `min_cosine` needs `similar_to` or the mode `semantic`, whose
-score is a cosine. Until phase 3 there is no mode `graph`, and `auto` is
-`hybrid`. A depth or a length beyond its bound is refused; a `limit` is read as
+score is a cosine. The `mode` of an answer is what took part: `graph`, `hybrid`,
+or `semantic`. A depth or a length beyond its bound is refused; a `limit` is read as
 the nearest it can be. A relationship type that no document uses is refused with
 those that are used, since a mistyped one would look like an answer.
 
@@ -1035,11 +1135,14 @@ the offset of the next page) is at its top, and everything that comes from
 documents is under its `untrusted` key:
 
 ```json
-{"as_of": "2026-12-17T09:00:00Z", "mode": "hybrid", "reranked": false, "total": 12,
- "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
+{"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false, "supported": true,
+ "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
  "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
    "score": 0.03, "freshness": "fresh", "heading": "...",
-   "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>"}]}}
+   "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>",
+   "relationships": [{"type": "uses", "direction": "outgoing", "id": "urn:mif:...", "title": "..."}],
+   "conflicts_with": [{"id": "urn:mif:...", "title": "...", "path": "..."}],
+   "citations": [{"url": "...", "title": "...", "role": "source"}]}]}}
 ```
 
 A refused or failed call is a tool result with `isError` whose text block is the
@@ -1366,7 +1469,10 @@ accepted.
    item with no linked entity returns nothing.
 
 Toggles: decay on and off, trust on and off, supersession folding on and off,
-typed versus uniform weights, damping 0.5 versus 0.85.
+typed versus uniform weights, damping 0.5 versus 0.85. `eval run` takes
+`--switch freshness|trust|folding`, and `--routing` for the other two; with
+`--scores` it writes the score of every question, from which `eval adopt` makes
+the adoption table.
 
 Phase 0 has no index of its own yet, so it builds the baseline from what
 exists: arm 1 is an FTS5 table the eval crate builds over `mif_embed`
@@ -1385,7 +1491,10 @@ equally.
 - recall@k and all-evidence recall@k at k = 10 and 50 (all-evidence: every
   gold hop document is in the top k), nDCG@10, and mean reciprocal rank.
 - Path correctness, for arms 5 to 7 only: the share of 2-hop items whose gold
-  path's edges all appear among the edges the arm returned.
+  path's edges all appear among the edges the arm returned, which are those
+  between two documents that it returned. Its gate counts the multi-hop
+  questions: the path of a question about an earlier day runs through a version
+  that did not hold then, and that the arm is right to leave out.
 - Entity-linking accuracy against each item's accepted gold entity links.
 - The gold documents of a question about a day are those that held on it (D42).
 - Evidence recall and precision: the documents in the assembled context (at
@@ -1419,11 +1528,12 @@ data; their scores are reported and never used to adopt a stage.
 | Forbidden documents returned | 0 | Every `just check` | Phase 1 |
 | Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every `just check` | Phase 1 |
 | Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
+| What the router does (`auto`) | No question type more than 1 point below arm 4 | Every `just check` | Phase 3 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
 | Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned and proving vaults pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
 | Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
-| Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
+| Abstention accuracy, of `auto` | At least 0.8, with at most 2% of the questions that have an answer refused | Every full run | Phase 3 |
 | p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Every full run and phase gates | Phase 1 |
 | Index build | At most 20 minutes per 10,000 documents | Phase gates | Phase 1 |
 | Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every `just check` | Phase 1 |

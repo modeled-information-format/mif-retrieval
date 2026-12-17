@@ -1,13 +1,16 @@
 //! `mif_retrieval_search`.
 
 use mif_retrieval_core::{DocId, Freshness, Instant, Stage};
-use mif_retrieval_graph::{FoldOptions, FoldRow, Graph};
-use mif_retrieval_pipeline::{Candidate, DEPTH, Found, Mode, Query, Reranked, Searcher};
+use mif_retrieval_graph::{Direction, FoldOptions, FoldRow, Graph};
+use mif_retrieval_pipeline::{
+    CONTEXT_TOKENS, Candidate, DEPTH, Found, Mode, Piece, Query, Reranked, Searcher, assemble,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Body, DocRef, Listed};
+use crate::concept::Source;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
 use crate::{ToolError, args};
@@ -22,6 +25,12 @@ pub struct Says {
     listed: Listed,
     mode: &'static str,
     reranked: bool,
+    /// Whether the index has what the question states. When it does not, the
+    /// results are the nearest there is and do not answer it.
+    supported: bool,
+    /// Why it is not supported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
     folded_superseded: usize,
 }
 
@@ -42,7 +51,37 @@ struct Hit {
     superseded_more: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     heading: Option<Name>,
+    /// The section that answers best.
     text: Text,
+    /// Whether the text is only a part of that section; `get_concept` has it
+    /// whole.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cut: bool,
+    /// Some of its relationships, those to other results first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    relationships: Vec<Line>,
+    /// The documents that it contradicts, or that contradict it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    conflicts_with: Vec<DocRef>,
+    /// What it cites.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    citations: Vec<Source>,
+}
+
+/// A relationship of a result.
+#[derive(Serialize, JsonSchema)]
+struct Line {
+    #[serde(rename = "type")]
+    edge_type: Name,
+    /// Whether the result declares it, or the other document.
+    #[schemars(with = "String")]
+    direction: Direction,
+    /// The other document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    id: Option<DocId>,
+    /// Its title, or what is written where there is no document.
+    title: Name,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
@@ -108,10 +147,31 @@ impl Engine {
         let total = folded.rows.len();
         let limit = asked.limit.unwrap_or(10).clamp(1, DEPTH);
         let mut results = Vec::new();
-        for row in folded.rows.into_iter().skip(asked.offset).take(limit) {
-            results.extend(self.hit(&graph, row, work)?);
+        let rows = folded.rows.into_iter().skip(asked.offset);
+        let rows: Vec<_> = rows.take(limit).collect();
+        let wanted = rows.iter().map(|row| {
+            let passage = row.hit.as_ref().map(|hit| hit.passage);
+            (row.id.clone(), passage)
+        });
+        let wanted: Vec<_> = wanted.collect();
+        let count = |text: &str| self.settings.embedder.count_tokens(text);
+        let who = &self.settings.who;
+        let pieces = work.step(Stage::Assemble, |index| {
+            assemble(index, &graph, who, &wanted, CONTEXT_TOKENS, &count)
+        })?;
+        // All of them are gone when none has one.
+        let mut read = if pieces.is_empty() { limit } else { 0 };
+        let mut rows = rows.into_iter();
+        for piece in pieces {
+            // One that the index has lost since the search has no piece.
+            let row = rows
+                .by_ref()
+                .inspect(|_| read += 1)
+                .find(|row| row.id == piece.doc);
+            results.extend(row.and_then(|row| hit(&graph, row, piece)));
         }
-        let next = asked.offset.saturating_add(limit);
+        let next = asked.offset.saturating_add(read);
+        work.abstained = found.unsupported;
         let says = Says {
             listed: Listed {
                 as_of: found.as_of,
@@ -127,6 +187,8 @@ impl Engine {
                 "hybrid"
             },
             reranked: found.reranked == Reranked::Yes,
+            supported: !found.unsupported,
+            reason: found.unsupported.then_some("insufficient-evidence"),
             folded_superseded: folded.folded,
         };
         let untrusted = Results { results };
@@ -168,38 +230,39 @@ impl Engine {
         work.stages.0.extend(found.stages.0.clone());
         Ok(found)
     }
+}
 
-    /// The result of a row; none when the index has lost its document since
-    /// the search.
-    fn hit(
-        &self,
-        graph: &Graph,
-        row: FoldRow<Candidate>,
-        work: &mut Work<'_>,
-    ) -> Result<Option<Hit>, ToolError> {
-        let Some((doc, rows)) = DocRef::of(graph, &row.id).zip(self.rows(work, &row.id)?) else {
-            return Ok(None);
-        };
-        let who = &self.settings.who;
-        let score = row.hit.as_ref().map(|hit| hit.score);
-        let score = score.or_else(|| row.superseded.first().map(|(_, hit)| hit.score));
-        let passage = match &row.hit {
-            Some(hit) => work.step(Stage::Assemble, |index| index.passage(hit.passage, who))?,
-            // Only a version that it replaced was found: how it begins.
-            None => rows.passages.first().cloned(),
-        };
-        let (heading, text) = passage.map_or((None, String::new()), |p| (p.heading, p.body));
-        Ok(Some(Hit {
-            doc,
-            score: score.unwrap_or_default(),
-            freshness: rows.meta.freshness(graph.at()),
-            replaced_by: row.replaced_by.and_then(|id| DocRef::of(graph, &id)),
-            superseded: DocRef::all(graph, row.superseded.iter().map(|(id, _)| id)),
-            superseded_more: row.superseded_more,
-            heading: heading.map(Name),
-            text: Text { doc: row.id, text },
-        }))
-    }
+/// The result of a row, with what is read of its document.
+fn hit(graph: &Graph, row: FoldRow<Candidate>, piece: Piece) -> Option<Hit> {
+    let score = row.hit.as_ref().map(|hit| hit.score);
+    let score = score.or_else(|| row.superseded.first().map(|(_, hit)| hit.score));
+    let lines = piece.relationships.into_iter().map(|related| {
+        let title = related.to.as_ref().and_then(|to| graph.doc(to));
+        let title = title.map(|doc| doc.name().to_string()).or(related.target);
+        Line {
+            edge_type: Name(related.edge_type),
+            direction: related.direction,
+            id: related.to,
+            title: Name(title.unwrap_or_default()),
+        }
+    });
+    Some(Hit {
+        doc: DocRef::of(graph, &row.id)?,
+        score: score.unwrap_or_default(),
+        freshness: piece.freshness,
+        replaced_by: row.replaced_by.and_then(|id| DocRef::of(graph, &id)),
+        superseded: DocRef::all(graph, row.superseded.iter().map(|(id, _)| id)),
+        superseded_more: row.superseded_more,
+        heading: piece.heading.map(Name),
+        text: Text {
+            doc: row.id,
+            text: piece.text,
+        },
+        cut: piece.cut,
+        relationships: lines.collect(),
+        conflicts_with: DocRef::all(graph, &piece.conflicts_with),
+        citations: piece.citations.into_iter().map(Source::from).collect(),
+    })
 }
 
 fn check(asked: &args::Search) -> Result<(), ToolError> {

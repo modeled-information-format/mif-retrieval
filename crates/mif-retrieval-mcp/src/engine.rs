@@ -78,6 +78,8 @@ pub struct Work<'w> {
     pub stages: StageTimes,
     /// Whether the answer is without the reranker that it should have.
     pub not_reranked: bool,
+    /// Whether the answer says that the documents do not answer the question.
+    pub abstained: bool,
     /// The stage that failed.
     failed: Option<Stage>,
 }
@@ -188,6 +190,8 @@ impl Engine {
             let failed = refusal.stage;
             stages.extend(failed.map(|stage| (stage, StageResult::Failed, problem.clone())));
             Outcome::Failed(problem)
+        } else if report.abstained {
+            Outcome::Abstained
         } else {
             Outcome::Ok
         };
@@ -236,11 +240,13 @@ impl Engine {
             index,
             stages: StageTimes::default(),
             not_reranked: false,
+            abstained: false,
             failed: None,
         };
         let answer = run(&mut work);
         report.stages = work.stages;
         report.not_reranked = work.not_reranked;
+        report.abstained = work.abstained;
         report.failed = work.failed;
         answer
     }
@@ -286,6 +292,7 @@ impl Engine {
 struct Report {
     stages: StageTimes,
     not_reranked: bool,
+    abstained: bool,
     failed: Option<Stage>,
     index_version: Option<Instant>,
 }

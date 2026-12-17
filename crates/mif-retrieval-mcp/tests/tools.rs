@@ -12,11 +12,12 @@ mod tools {
     use mif_ontology::CalibrationConfig;
     use mif_retrieval_core::{Event, Level, Outcome, Principal};
     use mif_retrieval_mcp::{Engine, Refusal, Settings};
+    use mif_retrieval_models::{Embedder, ModelError, ModelId};
     use mif_retrieval_pipeline::Routing;
     use mif_retrieval_store::Index;
     use serde_json::{Value, json};
 
-    use crate::support::{SCOPES, Words, calls, engine, index};
+    use crate::support::{SCOPES, Words, calls, engine, index, principal};
 
     const TOOLS: [&str; 8] = [
         "search",
@@ -285,6 +286,121 @@ mod tools {
         assert_eq!(next, 3);
         let (second, _, _) = ids(3, 3);
         assert_eq!([first, second].concat(), all[..6]);
+    }
+
+    /// Requirements 10.1 and 10.2.
+    #[test]
+    fn a_result_has_what_an_answer_is_written_from() {
+        let file = index("context").unwrap();
+        let engine = quiet(&file);
+        let question = json!({"query": "What conflicts with Dry Scrape Cleaning?", "limit": 50});
+        let body = call(&engine, "search", question).unwrap();
+        assert_eq!(
+            (&body["mode"], &body["supported"]),
+            (&json!("graph"), &json!(true))
+        );
+        let results = body["untrusted"]["results"].as_array().unwrap();
+        let titled = |title: &str| results.iter().find(|r| r["title"] == title).unwrap();
+        let rule = titled("Dry Scrape Cleaning");
+        assert_eq!(rule["conflicts_with"][0]["title"], "Wet Fermentation");
+        let line = &rule["relationships"][0];
+        assert!(
+            line["type"].is_string() && line["title"].is_string(),
+            "{line}"
+        );
+        let body = call(&engine, "search", json!({"query": "Canker Scare Log"})).unwrap();
+        let log = &body["untrusted"]["results"][0];
+        assert_eq!(log["title"], "Canker Scare Log");
+        let cited = &log["citations"][0];
+        assert!(
+            cited["url"].is_string() && cited["role"].is_string(),
+            "{cited}"
+        );
+    }
+
+    /// Abstention: the index has both documents, and nothing that does both.
+    #[test]
+    fn a_question_that_states_what_is_not_there_is_not_supported() {
+        let file = index("abstention").unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&events);
+        let engine = engine(&file, &SCOPES, move |event: &Event| {
+            log.lock().unwrap().push(event.clone());
+        })
+        .unwrap();
+        let ask = |query: &str| call(&engine, "search", json!({"query": query})).unwrap();
+        let body = ask("Which plot grows Rosewater Tomato and uses Pod Threshing?");
+        assert_eq!(body["supported"], false);
+        assert_eq!(body["reason"], "insufficient-evidence");
+        assert!(!body["untrusted"]["results"].as_array().unwrap().is_empty());
+        let body = ask("Which plot grows Rosewater Tomato?");
+        assert_eq!(
+            (&body["supported"], &body["reason"]),
+            (&json!(true), &Value::Null)
+        );
+        let outcomes: Vec<bool> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                Event::Request { outcome, .. } => Some(matches!(outcome, Outcome::Abstained)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(outcomes, [true, false]);
+    }
+
+    /// Counts ten tokens for each word, so that few documents fit.
+    struct Wordy(Words);
+
+    impl Embedder for Wordy {
+        fn id(&self) -> &ModelId {
+            self.0.id()
+        }
+        fn dims(&self) -> usize {
+            self.0.dims()
+        }
+        fn count_tokens(&self, text: &str) -> usize {
+            10 * self.0.count_tokens(text)
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+            self.0.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+            self.0.embed_query(text)
+        }
+    }
+
+    #[test]
+    fn a_page_ends_where_the_context_does_and_the_next_goes_on() {
+        let file = index("full").unwrap();
+        let engine = Engine::new(Settings {
+            file,
+            who: principal(&SCOPES).unwrap(),
+            embedder: Box::new(Wordy(Words::new())),
+            reranking: Ok(None),
+            routing: Routing::built_in().unwrap(),
+            calibration: CalibrationConfig::default(),
+            log: Box::new(|_| {}),
+        })
+        .unwrap();
+        let (mut offset, mut pages, mut seen) = (0, 0, BTreeSet::new());
+        loop {
+            let arguments = json!({"query": "seed water soil", "limit": 50, "offset": offset});
+            let body = call(&engine, "search", arguments).unwrap();
+            let results = body["untrusted"]["results"].as_array().unwrap();
+            assert!(!results.is_empty());
+            for result in results {
+                assert!(seen.insert(result["id"].to_string()), "twice: {result}");
+            }
+            pages += 1;
+            let Some(next) = body["next_offset"].as_u64() else {
+                assert_eq!(seen.len() as u64, body["total"].as_u64().unwrap());
+                break;
+            };
+            offset = next;
+        }
+        assert!(pages > 2, "{pages}");
     }
 
     /// Requirement 22.1: one event per call, and none of what it was about.

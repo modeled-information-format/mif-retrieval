@@ -352,33 +352,33 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 3: Graph expansion, routing, and claim checks
 
-- [ ] 3.1 Implement PPR
-  - [ ] 3.1.1 Node and edge construction with `strength × type weight`, the trust factor only where
+- [x] 3.1 Implement PPR
+  - [x] 3.1.1 Node and edge construction with `strength × type weight`, the trust factor only where
         adopted, document-passage links, normalization
-  - [ ] 3.1.2 3-hop subgraph capped at 20,000 nodes, personalization from the hybrid top 50
+  - [x] 3.1.2 3-hop subgraph capped at 20,000 nodes, personalization from the hybrid top 50
         documents' best passages and linked entities, power iteration with the stop rule
-  - [ ] 3.1.3 Tests against hand-computed rankings on small graphs
+  - [x] 3.1.3 Tests against hand-computed rankings on small graphs
   - _Requirements: 8.1, 8.2; Design: Personalized PageRank_
 
-- [ ] 3.2 Fuse and route
-  - [ ] 3.2.1 Three-list RRF before reranking
-  - [ ] 3.2.2 The deterministic router (aggregate questions on the hybrid path) and `routing.toml`
-  - [ ] 3.2.3 One-hop typed expansion for arm 5
+- [x] 3.2 Fuse and route
+  - [x] 3.2.1 Three-list RRF before reranking
+  - [x] 3.2.2 The deterministic router (aggregate questions on the hybrid path) and `routing.toml`
+  - [x] 3.2.3 One-hop typed expansion for arm 5
   - _Requirements: 8.3, 8.4, 8.5; Design: Pipeline and routing_
 
-- [ ] 3.3 Wire context assembly, claim checks, and abstention
-  - [ ] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
+- [x] 3.3 Wire context assembly, claim checks, and abstention
+  - [x] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
         2,000-token cut
-  - [ ] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
+  - [x] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
         `check_claims` with `answer` and `cited`, returning `checks`, each sentence's `checked`
         flag and supporting citations, and unresolved identifiers
-  - [ ] 3.3.3 Abstention rule and `abstain_threshold` tuning
+  - [x] 3.3.3 Abstention rule and `abstain_threshold` tuning
   - _Requirements: 10.1 to 10.4; Design: Context assembly, Claim check, Abstention_
 
-- [ ] 3.4 Tune on the tuning split only
-  - [ ] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
+- [x] 3.4 Tune on the tuning split only
+  - [x] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
         switches per question type
-  - [ ] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
+  - [x] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
