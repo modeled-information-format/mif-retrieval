@@ -66,3 +66,9 @@ The rule:
 3. Text: nothing gained or lost in either vault. **Met.**
 4. Kind not said, both vaults: 9 gained, 1 lost. **Met.**
 5. The stored baselines of all three corpora hold, and `just check` passes. **Met.**
+
+## Why it still misses (found afterwards, with the questions open)
+
+All 14 relationship questions that it still misses use a loose title. In 10 of them no note that the question names was recognised, in 3 only some were, and in 1 all were. With no name recognised there is no relationship to follow. This was counted with a script that recognises names as the program does, not with the program itself.
+
+A search takes about 20 ms longer, 267 against 247 ms (the median of 40 whole commands). These questions are now known, so they cannot prove a later change.
