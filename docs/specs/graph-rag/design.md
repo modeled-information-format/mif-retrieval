@@ -404,7 +404,9 @@ writes the new ones in the same transaction; the full-text triggers keep
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
 `PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
-so readers can create the shared-memory file they need. Edges carry no
+so readers can create the shared-memory file they need. In a folder
+that cannot be written, a file with no unmerged write-ahead log is opened as
+immutable. Edges carry no
 provenance of their own: their trust is that of their `origin_doc`, read
 through a join.
 
@@ -994,6 +996,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Unresolved edge target | Stored dangling; listed in the build report | 1.5 |
 | Partial incremental update | Transaction rolled back for that document | 2.5 |
 | Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
+| Another program's database, or not a database | `not-an-index` problem; the file is left unchanged | 3.1 |
 | Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
