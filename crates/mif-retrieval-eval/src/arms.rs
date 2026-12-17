@@ -4,8 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mif_retrieval_core::DocId;
-use mif_retrieval_models::Reranker;
+use mif_retrieval_core::{DocId, Principal, StageTimes};
 use mif_store::{
     DocumentVectors, PassageSpan, PassageVector, SearchFilter, SearchMode, SearchQuery, VectorStore,
 };
@@ -34,7 +33,7 @@ pub struct Found {
 }
 
 /// What an arm returned for one question.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Ranking {
     /// The documents, best first, each once.
     pub found: Vec<Found>,
@@ -42,6 +41,19 @@ pub struct Ranking {
     pub abstained: bool,
     /// What a graph arm did; `None` for an arm that uses no graph.
     pub graph: Option<GraphTrace>,
+    /// How long each stage took, for an arm that says.
+    pub stages: StageTimes,
+}
+
+/// What an arm is asked.
+#[derive(Debug, Clone, Copy)]
+pub struct Asked<'a> {
+    /// The question.
+    pub question: &'a str,
+    /// Its vector.
+    pub vector: &'a [f32],
+    /// Who asks. Arms 1 to 3 know no scopes and pay no attention to it.
+    pub principal: &'a Principal,
 }
 
 /// How a graph arm reached its documents.
@@ -81,9 +93,8 @@ pub trait Arm {
         true
     }
 
-    /// Ranks at most [`DEPTH`] documents for `question`, whose vector is
-    /// `vector`.
-    fn rank(&self, question: &str, vector: &[f32]) -> Result<Ranking, EvalError>;
+    /// Ranks at most [`DEPTH`] documents.
+    fn rank(&self, asked: &Asked<'_>) -> Result<Ranking, EvalError>;
 }
 
 /// Arm 1: FTS5 BM25 over passage header and body.
@@ -126,8 +137,8 @@ impl Arm for Bm25Arm {
         false
     }
 
-    fn rank(&self, question: &str, _vector: &[f32]) -> Result<Ranking, EvalError> {
-        let found = self.index.search(question, DEPTH)?.into_iter();
+    fn rank(&self, asked: &Asked<'_>) -> Result<Ranking, EvalError> {
+        let found = self.index.search(asked.question, DEPTH)?.into_iter();
         Ok(Ranking {
             found: found
                 .map(|hit| self.tokens.found(hit.doc, hit.text))
@@ -141,7 +152,6 @@ impl Arm for Bm25Arm {
 pub struct StoreIndex {
     store: VectorStore,
     tokens: Tokens,
-    bytes: u64,
 }
 
 impl StoreIndex {
@@ -171,16 +181,10 @@ impl StoreIndex {
                 ..DocumentVectors::default()
             })?;
         }
-        // Closing folds the write-ahead log into the file, so its size is whole.
         drop(store);
-        let file = std::fs::metadata(path).map_err(|source| EvalError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
         Ok(Self {
             store: VectorStore::open(path)?,
             tokens: Tokens::new(passages, |p| &p.body),
-            bytes: file.len(),
         })
     }
 
@@ -190,13 +194,7 @@ impl StoreIndex {
         Ok(Self {
             store: VectorStore::open(path)?,
             tokens: Tokens::default(),
-            bytes: 0,
         })
-    }
-
-    /// The database file's size.
-    pub const fn bytes(&self) -> u64 {
-        self.bytes
     }
 
     /// Arm 2 ([`SearchMode::Semantic`]) or arm 3 ([`SearchMode::Hybrid`]).
@@ -234,10 +232,10 @@ impl Arm for StoreArm<'_> {
         }
     }
 
-    fn rank(&self, question: &str, vector: &[f32]) -> Result<Ranking, EvalError> {
+    fn rank(&self, asked: &Asked<'_>) -> Result<Ranking, EvalError> {
         let matches = self.index.store.query(&SearchQuery {
-            vector,
-            text: question,
+            vector: asked.vector,
+            text: asked.question,
             mode: self.mode,
             limit: DEPTH,
             filter: &SearchFilter::default(),
@@ -254,71 +252,6 @@ impl Arm for StoreArm<'_> {
             found,
             ..Ranking::default()
         })
-    }
-}
-
-/// An arm whose first documents are put in the order a reranker gives them.
-pub struct RerankArm<'a> {
-    arm: StoreArm<'a>,
-    reranker: &'a dyn Reranker,
-    candidates: usize,
-    /// The whole text, header included, of each passage by document, heading,
-    /// and body: sections may have the same body.
-    texts: BTreeMap<(&'a DocId, Option<&'a str>, &'a str), &'a str>,
-}
-
-impl<'a> RerankArm<'a> {
-    /// Reranks the first `candidates` documents of `arm`.
-    pub fn new(
-        arm: StoreArm<'a>,
-        reranker: &'a dyn Reranker,
-        candidates: usize,
-        passages: &'a [IndexedPassage],
-    ) -> Self {
-        let texts = passages.iter();
-        Self {
-            arm,
-            reranker,
-            candidates,
-            texts: texts
-                .map(|p| {
-                    (
-                        (&p.doc, p.heading.as_deref(), p.body.as_str()),
-                        p.text.as_str(),
-                    )
-                })
-                .collect(),
-        }
-    }
-}
-
-impl Arm for RerankArm<'_> {
-    fn name(&self) -> &'static str {
-        "reranked"
-    }
-
-    fn rank(&self, question: &str, vector: &[f32]) -> Result<Ranking, EvalError> {
-        let mut ranking = self.arm.rank(question, vector)?;
-        let rest = ranking
-            .found
-            .split_off(self.candidates.min(ranking.found.len()));
-        let whole = |found: &Found| {
-            let text = self
-                .texts
-                .get(&(&found.doc, found.heading.as_deref(), found.text.as_str()));
-            text.map_or_else(|| found.text.clone(), |text| (*text).to_string())
-        };
-        let texts: Vec<String> = ranking.found.iter().map(whole).collect();
-        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let scores = self.reranker.score(question, &texts)?;
-        let mut ranked: Vec<(f32, Found)> = scores.into_iter().zip(ranking.found).collect();
-        ranked.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        ranking.found = ranked
-            .into_iter()
-            .map(|(_, found)| found)
-            .chain(rest)
-            .collect();
-        Ok(ranking)
     }
 }
 

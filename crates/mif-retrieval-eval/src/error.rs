@@ -29,6 +29,15 @@ pub enum EvalError {
     /// The `mif-store` database failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
+    /// The corpus could not be indexed.
+    #[error(transparent)]
+    Ingest(#[from] mif_retrieval_ingest::IngestError),
+    /// The index failed.
+    #[error(transparent)]
+    Index(#[from] mif_retrieval_store::StoreError),
+    /// The pipeline could not search the index.
+    #[error(transparent)]
+    Pipeline(#[from] mif_retrieval_pipeline::PipelineError),
     /// A gate failed.
     #[error("gate failed: {0}")]
     Gate(String),
@@ -45,6 +54,9 @@ pub enum EvalError {
 impl ToProblem for EvalError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
+            Self::Ingest(error) => return error.to_problem(),
+            Self::Index(error) => return error.to_problem(),
+            Self::Pipeline(error) => return error.to_problem(),
             Self::Io { .. } => ("io", "File access failed", 500),
             Self::InvalidCorpus(_) => ("invalid-corpus", "Invalid corpus", 400),
             Self::Config(_) => ("invalid-config", "Invalid evaluation configuration", 400),

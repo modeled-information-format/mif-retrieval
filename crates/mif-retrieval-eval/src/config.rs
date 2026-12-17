@@ -79,6 +79,19 @@ impl CorpusRules {
             .unwrap_or(&self.default_scope)
     }
 
+    /// The same scopes as the text of a `scopes.toml`.
+    pub(crate) fn scopes_toml(&self) -> String {
+        use std::fmt::Write;
+        let mut text = format!("default = \"{}\"\n", self.default_scope);
+        for (folder, scope) in &self.scopes {
+            let _ = writeln!(
+                text,
+                "[[rules]]\npath = \"{folder}/**\"\nscope = \"{scope}\""
+            );
+        }
+        text
+    }
+
     /// Whether questions must leave `doc` out.
     pub fn excludes(&self, doc: &CorpusDoc) -> bool {
         let in_folder = |folder: &String| {

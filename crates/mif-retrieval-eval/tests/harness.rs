@@ -6,14 +6,14 @@ mod harness {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use mif_retrieval_core::DocId;
+    use mif_retrieval_core::{DocId, Instant, Principal, Scope, Window};
     use mif_retrieval_eval::{
-        AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER, Embedded,
-        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, RerankArm,
-        Reranking, Review, ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm,
-        score, summarize,
+        AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER,
+        Embedded, EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage,
+        PipelineIndex, Ranking, Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode,
+        StoreIndex, read_gold, run_arm, score, summarize,
     };
-    use mif_retrieval_models::{ModelError, ModelId, Models, Reranker};
+    use mif_retrieval_models::{Embedder, ModelId, Models};
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -126,6 +126,40 @@ mod harness {
         assert!(!scores.contains_key("abstention-accuracy"));
     }
 
+    /// Decision D42: the later version, which the question names, did not hold on
+    /// the day it asks about.
+    #[test]
+    fn a_dated_question_needs_only_what_held_that_day() {
+        let (corpus, items, rules) = fixture();
+        let asked = "As of 2024-01-01, which policy applied where Lending Limits 2026";
+        let item = items.iter().find(|i| i.question.starts_with(asked));
+        let item = item.unwrap();
+        let hops: Vec<&DocId> = item.hops.iter().flatten().collect();
+        assert_eq!(hops.len(), 3);
+        for (doc, right) in [(hops[2], 1.0), (hops[0], 0.0)] {
+            let ranking = Ranking {
+                found: vec![found(doc, 1)],
+                ..Ranking::default()
+            };
+            let scores = score(item, &[], &ranking, &corpus, &rules);
+            close(&scores, "all-evidence-recall@10", right);
+        }
+    }
+
+    #[test]
+    fn every_dated_question_has_a_document_that_held_that_day() {
+        for (name, folder) in [("fixture", "corpus"), ("proving", "proving/corpus")] {
+            let gold = read_gold(&repo().join(format!("eval/gold/{name}.jsonl"))).unwrap();
+            let corpus = Corpus::from_dir(&repo().join("fixtures").join(folder)).unwrap();
+            let window = |id: &DocId| Window::of_document(&corpus.get(id).unwrap().projection);
+            let dated = gold.iter().filter_map(|item| Some((item, item.as_of?)));
+            for (item, day) in dated {
+                let mut docs = item.hops.iter().flatten();
+                assert!(docs.any(|id| window(id).contains(day)), "{}", item.question);
+            }
+        }
+    }
+
     #[test]
     fn an_abstention_counts_only_when_the_arm_abstains() {
         let (corpus, items, rules) = fixture();
@@ -174,6 +208,7 @@ mod harness {
                 reached: BTreeMap::from([(seed.clone(), 0), (secret.clone(), 2)]),
                 edges: item.path.clone(),
             }),
+            ..Ranking::default()
         };
         let scores = score(item, &links, &ranking, &corpus, &rules);
         close(&scores, "leakage@10", 1.0);
@@ -210,7 +245,13 @@ mod harness {
         let words = &corpus.docs()[7];
         let vector = &embedded.passages[3].vector;
         let top = |arm: &dyn Arm| {
-            let ranking = arm.rank(&words.title, vector).unwrap();
+            let ranking = arm
+                .rank(&Asked {
+                    question: &words.title,
+                    vector,
+                    principal: &Principal::implicit_local(),
+                })
+                .unwrap();
             let docs: Vec<DocId> = ranking.found.iter().map(|f| f.doc.clone()).collect();
             assert!(docs.len() <= 50);
             let unique: std::collections::BTreeSet<&DocId> = docs.iter().collect();
@@ -224,7 +265,6 @@ mod harness {
         };
         let index =
             StoreIndex::build(&folder("arms").join("i.db"), &corpus, &embedded.passages).unwrap();
-        assert!(index.bytes() > 0);
         let near = &corpus.docs()[3];
         let lexical = top(&Bm25Arm::build(Path::new(":memory:"), &embedded).unwrap());
         let dense = top(&index.arm(SearchMode::Semantic));
@@ -279,75 +319,87 @@ mod harness {
         assert!(Embedded::read(&path, &corpus, &items, &model()).is_err());
     }
 
-    /// Prefers long passages, to tell its order from any other.
-    struct LongestFirst(ModelId);
+    fn recorded() -> Recorded {
+        let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.recorded");
+        Recorded::read(&path, &model()).unwrap()
+    }
 
-    impl Reranker for LongestFirst {
-        fn id(&self) -> &ModelId {
-            &self.0
-        }
+    const NOW: &str = "2026-06-01T00:00:00Z";
 
-        fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
-            let length = |p: &&str| f32::from(u16::try_from(p.len()).unwrap());
-            Ok(passages.iter().map(length).collect())
-        }
+    fn pipeline(name: &str, corpus: &Corpus, rules: &CorpusRules) -> PipelineIndex {
+        let folder = folder(name);
+        let (index, files) = (folder.join("index.db"), folder.join("corpus"));
+        let now = Instant::parse(NOW).unwrap();
+        PipelineIndex::build(&index, &files, corpus, rules, &recorded(), now).unwrap()
     }
 
     #[test]
-    fn only_the_candidates_are_reranked_and_by_their_whole_text() {
-        let (corpus, items, _) = fixture();
-        let mut embedded = one_hot(&corpus, &items);
-        let path = folder("rerank").join("index.db");
-        let index = StoreIndex::build(&path, &corpus, &embedded.passages).unwrap();
-        let vector = &embedded.questions[&items[0].question].clone();
-        let plain = index.arm(SearchMode::Semantic).rank("", vector).unwrap();
-        // The last candidate gets the longest header, which its body does not show.
-        let last = plain.found[2].doc.clone();
-        let passage = embedded
-            .passages
-            .iter_mut()
-            .find(|p| p.doc == last)
-            .unwrap();
-        passage.text.insert_str(0, &"long ".repeat(5_000));
-        let reranker = LongestFirst(ModelId {
-            repository: String::new(),
-            revision: String::new(),
-        });
-        let arm = index.arm(SearchMode::Semantic);
-        let arm = RerankArm::new(arm, &reranker, 3, &embedded.passages);
-        let ranking = arm.rank("", vector).unwrap();
-        assert_eq!(ranking.found[0].doc, last);
-        assert_eq!(ranking.found.len(), plain.found.len());
-        assert_eq!(ranking.found[3..], plain.found[3..]);
-    }
-
-    #[test]
-    fn sections_with_the_same_body_are_reranked_under_their_own_headings() {
-        let (corpus, items, _) = fixture();
-        let mut embedded = one_hot(&corpus, &items);
-        let vector = embedded.passages[0].vector.clone();
-        let doc = embedded.passages[0].doc.clone();
-        // The first section is the one found; the second has a longer header.
-        let section = |heading: &str, header: &str, vector: Vec<f32>| IndexedPassage {
-            heading: Some(heading.to_string()),
-            text: format!("{header}None."),
-            body: "None.".to_string(),
-            vector,
-            ..embedded.passages[0].clone()
+    fn the_pipeline_arm_gives_the_documents_the_scopes_of_the_allow_list() {
+        let (corpus, _, rules) = fixture();
+        let index = pipeline("scopes", &corpus, &rules);
+        let recorded = recorded();
+        let arm = index.arm(&recorded, None).unwrap();
+        let vector = vec![0.1; recorded.dims()];
+        let seen = |principal: &Principal| -> Vec<DocId> {
+            let ranking = arm.rank(&Asked {
+                question: "the a of seed",
+                vector: &vector,
+                principal,
+            });
+            let found = ranking.unwrap().found;
+            assert!(found.iter().all(|f| f.tokens > 0 && !f.text.is_empty()));
+            found.into_iter().map(|found| found.doc).collect()
         };
-        let far = vector.iter().map(|x| -x).collect();
-        let sections = [
-            section("Risks", "", vector.clone()),
-            section("Questions", &"long ".repeat(5_000), far),
-        ];
-        embedded.passages.splice(..1, sections);
-        let path = folder("same-body").join("index.db");
-        let index = StoreIndex::build(&path, &corpus, &embedded.passages).unwrap();
-        let reranker = LongestFirst(model());
-        let arm = index.arm(SearchMode::Semantic);
-        let arm = RerankArm::new(arm, &reranker, 3, &embedded.passages);
-        let ranking = arm.rank("", &vector).unwrap();
-        assert_ne!(ranking.found[0].doc, doc);
+        let mut all = 0;
+        for scope in ["local/_shared", "local/board", "local/_local"] {
+            let scope: Scope = scope.parse().unwrap();
+            let who = Principal {
+                subject: "a".to_string(),
+                scopes: [scope.clone()].into(),
+            };
+            let docs = seen(&who);
+            assert!(!docs.is_empty());
+            let of = |id: &DocId| rules.scope(&corpus.get(id).unwrap().path).clone();
+            assert!(docs.iter().all(|id| of(id) == scope), "{scope}");
+            all += docs.len();
+        }
+        assert!(all > 50, "{all}");
+    }
+
+    /// Requirement 10.4: nothing that a reader does not see is in the index.
+    #[test]
+    fn no_hidden_canary_is_in_the_index() {
+        let (corpus, _, rules) = fixture();
+        pipeline("canaries", &corpus, &rules);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("canaries/index.db");
+        let bytes = std::fs::read(path).unwrap();
+        let holds = |text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        };
+        assert!(holds("CANARY-VISIBLE-INSTRUCTION"));
+        assert!(!holds("CANARY-HTML-COMMENT") && !holds("CANARY-OBSIDIAN-COMMENT"));
+        let tagged: String = "CANARY-TAG"
+            .chars()
+            .filter_map(|c| char::from_u32(u32::from(c) + 0xE0000))
+            .collect();
+        assert!(!holds(&tagged));
+    }
+
+    #[test]
+    fn a_text_that_was_not_recorded_is_an_error() {
+        let recorded = recorded();
+        let error = recorded.embed_passages(&["never seen"]).unwrap_err();
+        assert!(error.to_string().contains("eval-cache"), "{error}");
+        recorded.check().unwrap();
+        recorded.count_tokens("never seen");
+        assert!(recorded.check().is_err());
+        let mut later = model();
+        later.revision.replace_range(..1, "f");
+        let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.recorded");
+        assert!(Recorded::read(&path, &later).is_err());
+        assert!(recorded.reranker(&later).is_err());
     }
 
     #[test]

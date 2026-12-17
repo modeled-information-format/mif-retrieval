@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use mif_retrieval_core::DocId;
+use mif_retrieval_core::{DocId, Window};
 
 use crate::Corpus;
 use crate::arms::Ranking;
@@ -56,8 +56,18 @@ pub fn score(
             f64::from(u8::from(ranking.abstained)),
         );
     } else {
-        let gold: BTreeSet<&DocId> = item.hops.iter().flatten().collect();
-        for (name, value) in evidence(&gold, &ranked, &context) {
+        // A question about a day may name a document that did not hold on it;
+        // a search for that day is right to leave it out.
+        let holds = |id: &&DocId| {
+            let Some((day, doc)) = item.as_of.zip(corpus.get(id)) else {
+                return true;
+            };
+            Window::of_document(&doc.projection).contains(day)
+        };
+        let gold: BTreeSet<&DocId> = item.hops.iter().flatten().filter(holds).collect();
+        // With no gold document left there is nothing to find or to score.
+        let found = (!gold.is_empty()).then(|| evidence(&gold, &ranked, &context));
+        for (name, value) in found.into_iter().flatten() {
             add(name, value);
         }
     }

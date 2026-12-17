@@ -52,6 +52,8 @@ impl CorpusDoc {
 pub struct Corpus {
     docs: Vec<CorpusDoc>,
     by_id: BTreeMap<DocId, usize>,
+    /// Every file by bundle path, as it was read.
+    pub(crate) files: Vec<(String, String)>,
     /// Markdown files that are not MIF documents, with the reason.
     pub skipped: Vec<(String, String)>,
 }
@@ -70,7 +72,7 @@ impl Corpus {
         let mut read: Vec<(DocId, ReadDocument)> = Vec::new();
         let mut by_id = BTreeMap::new();
         let mut by_path = BTreeMap::new();
-        for (path, text) in files {
+        for (path, text) in files.clone() {
             let doc = match read_document(&path, &text.replace("\r\n", "\n")) {
                 Ok(doc) => doc,
                 Err(e) => {
@@ -113,6 +115,7 @@ impl Corpus {
         Ok(Self {
             docs,
             by_id,
+            files,
             skipped,
         })
     }

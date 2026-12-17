@@ -138,7 +138,8 @@ impl Models {
             .ok_or_else(|| ModelError::Config(format!("no embedder '{}'", self.embedder)))
     }
 
-    fn selected_reranker(&self) -> Result<&RerankerEntry, ModelError> {
+    /// The configured reranker.
+    pub fn selected_reranker(&self) -> Result<&RerankerEntry, ModelError> {
         self.rerankers
             .get(&self.reranker)
             .ok_or_else(|| ModelError::Config(format!("no reranker '{}'", self.reranker)))

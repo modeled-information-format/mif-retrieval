@@ -46,13 +46,13 @@ hooks:
 # Fast evaluation: the fixture corpus with cached vectors, so no model is needed
 eval-ci:
     cargo run -q -p mif-retrieval-cli -- eval run --name fixture --corpus fixtures/corpus \
-        --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
-    @echo "eval-ci: no arm fell below its baseline"
+        --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin --rerank 20 --gates fast > /dev/null
+    @echo "eval-ci: no arm fell below its baseline, and the fast gates hold"
 
 # Write the fixture's cached vectors
 eval-cache:
     cargo run -q --release -p mif-retrieval-cli -- eval run --name fixture \
-        --corpus fixtures/corpus --no-baseline \
+        --corpus fixtures/corpus --no-baseline --rerank 20 \
         --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
 # Score the outside question sets (reported, never gated). The first run downloads their
@@ -74,10 +74,10 @@ eval-full: test-models eval-sanity
     : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
     cargo build -q --release -p mif-retrieval-cli
     target/release/mif-retrieval eval run --name proving --corpus fixtures/proving/corpus \
-        --time 20 --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
+        --time 20 --gates full --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/proving.json
     target/release/mif-retrieval eval run --name design-patterns-for-ai \
-        --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 \
+        --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 --gates full \
         --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/design-patterns-for-ai.json
 

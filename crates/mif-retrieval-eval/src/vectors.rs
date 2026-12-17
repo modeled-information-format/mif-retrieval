@@ -158,13 +158,8 @@ impl Embedded {
                 .collect(),
             questions: self.questions.keys().cloned().collect(),
         };
-        let mut bytes =
-            serde_json::to_vec(&header).map_err(|e| EvalError::Config(e.to_string()))?;
-        bytes.push(b'\n');
         let vectors = self.passages.iter().map(|p| &p.vector);
-        for value in vectors.chain(self.questions.values()).flatten() {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
+        let bytes = to_bytes(&header, vectors.chain(self.questions.values()))?;
         crate::write_file(path, &bytes)
     }
 
@@ -181,11 +176,7 @@ impl Embedded {
             path: path.display().to_string(),
             source,
         })?;
-        let end = bytes.iter().position(|b| *b == b'\n');
-        let (head, rest) = end
-            .and_then(|end| bytes.split_at_checked(end))
-            .ok_or_else(|| bad("no header line"))?;
-        let header: Header = serde_json::from_slice(head).map_err(|e| bad(&e.to_string()))?;
+        let (header, numbers): (Header, _) = from_bytes(&bytes).map_err(|e| bad(&e))?;
         let expected = Self::source_digest(corpus, items);
         if header.source != expected {
             return Err(bad(&format!(
@@ -205,8 +196,6 @@ impl Embedded {
                 header.embedder, made_by
             )));
         }
-        let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();
-        let numbers: Vec<f32> = numbers.iter().map(|b| f32::from_le_bytes(*b)).collect();
         if header.dim == 0
             || numbers.len() != header.dim * (header.passages.len() + header.questions.len())
         {
@@ -242,4 +231,31 @@ impl Embedded {
             questions: header.questions.into_iter().zip(vectors).collect(),
         })
     }
+}
+
+/// `header` as a line of JSON, and after it `vectors` as little-endian `f32`.
+pub fn to_bytes<'a>(
+    header: &impl Serialize,
+    vectors: impl Iterator<Item = &'a Vec<f32>>,
+) -> Result<Vec<u8>, EvalError> {
+    let mut bytes = serde_json::to_vec(header).map_err(|e| EvalError::Config(e.to_string()))?;
+    bytes.push(b'\n');
+    for value in vectors.flatten() {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+/// The header and the numbers that [`to_bytes`] wrote, or what is wrong.
+pub fn from_bytes<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<(T, Vec<f32>), String> {
+    let end = bytes.iter().position(|b| *b == b'\n');
+    let (head, rest) = end
+        .and_then(|end| bytes.split_at_checked(end))
+        .ok_or("no header line")?;
+    let header = serde_json::from_slice(head).map_err(|e| e.to_string())?;
+    let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();
+    Ok((
+        header,
+        numbers.iter().map(|b| f32::from_le_bytes(*b)).collect(),
+    ))
 }

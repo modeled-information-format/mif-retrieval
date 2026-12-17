@@ -109,6 +109,21 @@ pub enum Stage {
     Assemble,
 }
 
+impl fmt::Display for Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Understand => "understand",
+            Self::Embed => "embed",
+            Self::Lexical => "lexical",
+            Self::Dense => "dense",
+            Self::Graph => "graph",
+            Self::Fuse => "fuse",
+            Self::Rerank => "rerank",
+            Self::Assemble => "assemble",
+        })
+    }
+}
+
 /// How long each stage that ran took, in milliseconds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct StageTimes(pub BTreeMap<Stage, f64>);
