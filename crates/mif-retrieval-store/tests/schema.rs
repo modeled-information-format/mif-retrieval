@@ -166,6 +166,20 @@ mod schema {
         assert!(matches!(result, Err(StoreError::Damaged(_))), "{result:?}");
     }
 
+    /// Development builds had this table in version 1.
+    #[test]
+    fn an_index_of_version_1_that_has_entity_types_is_migrated() {
+        let path = folder("v1-types").join("i.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(MIGRATE_V1_SQL).unwrap();
+        db.execute_batch("CREATE TABLE entity_types (name TEXT);")
+            .unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        drop(db);
+        let index = Index::open(&path).unwrap();
+        assert_eq!(index.schema_version(), SCHEMA_VERSION);
+    }
+
     /// An index of version 1 keeps its documents, and gets the tables of names
     /// that version 2 has.
     #[test]

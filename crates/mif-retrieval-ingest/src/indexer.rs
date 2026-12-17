@@ -591,7 +591,13 @@ impl Indexer<'_> {
             ),
             From::Index(rows) => {
                 let passages = with_headers(rows.passages, &context, &count);
-                (rows.sections, passages, rows.names)
+                let mut known = rows.names;
+                // An index of version 1 had no names. What the document
+                // defines and mentions is known once its text is read again.
+                if known.aliases.is_empty() {
+                    known.aliases = names(&meta, &serde_json::Value::Null).aliases;
+                }
+                (rows.sections, passages, known)
             },
         };
         DocRows {

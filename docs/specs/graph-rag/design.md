@@ -1277,13 +1277,17 @@ filter but `change`.
 
 Events come from schema version 2. It also makes the tables of entities and of
 their names anew, with a row for each document that names an entity, and with
-vectors; they are empty until the next build, which finds every document's names
-changed and writes them:
+vectors; they are empty until the next build, which finds the names of every
+document it reads changed and writes them. A document that it keeps without
+reading it, such as one that a release no longer holds, gets its title as a name,
+and the rest when its text is next read. Development builds made `entity_types`
+in version 1, so it is dropped if it is there:
 
 ```sql
 DROP TABLE alias_fts;
 DROP TABLE aliases;
 DROP TABLE entities;
+DROP TABLE IF EXISTS entity_types;
 CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
   name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
   dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));

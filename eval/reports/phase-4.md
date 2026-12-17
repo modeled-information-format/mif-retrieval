@@ -49,3 +49,7 @@ Everything else passes. Through the server, on held-out questions:
 - **A fix made after review broke something.** A relationship that had ended hid
   the same one declared again. The proving vault's baseline caught it, no test
   did; it is fixed in `172e150`, with a test.
+- **The report is of `172e150`.** A last review then found two defects in how an
+  index of schema version 1 is upgraded, and both are fixed. New indexes, which
+  are all that the acceptance builds, are made as before, so it was not run
+  again.

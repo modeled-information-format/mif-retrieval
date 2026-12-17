@@ -1,6 +1,7 @@
 DROP TABLE alias_fts;
 DROP TABLE aliases;
 DROP TABLE entities;
+DROP TABLE IF EXISTS entity_types;
 CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
   name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
   dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));

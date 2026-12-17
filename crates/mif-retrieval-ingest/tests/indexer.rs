@@ -672,6 +672,28 @@ mod indexer {
         assert_eq!(release(TAPE).as_deref(), Some("1.1.0"));
     }
 
+    /// A document whose text is not read again has no names after a migration.
+    #[test]
+    fn a_document_of_an_earlier_release_gets_its_title_as_a_name_again() {
+        let bench = Bench::new("renamed");
+        let documents = bench.handed(&[TAPE, POLLINATION]);
+        bench.load("1.0.0", &documents, false).unwrap();
+        let db = rusqlite::Connection::open(bench.folder.join("index.db")).unwrap();
+        db.execute_batch("DELETE FROM aliases; DELETE FROM entities; DELETE FROM entity_types;")
+            .unwrap();
+        drop(db);
+        let second = bench.load("1.1.0", &documents[..1], false).unwrap();
+        assert_eq!(counts(&second), (0, 2, 0, 0));
+        let kept = bench.all("index.db").into_iter();
+        let kept = kept.filter(|rows| rows.meta.source == POLLINATION);
+        let names: Vec<_> = kept.flat_map(|rows| rows.names.aliases).collect();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].kind, AliasKind::Title);
+        // It has what it can have, and is not written again.
+        let third = bench.load("1.2.0", &documents[..1], false).unwrap();
+        assert_eq!(counts(&third), (0, 0, 2, 0));
+    }
+
     /// Requirement 9.5.
     #[test]
     fn a_retired_document_stops_holding_when_it_was_first_retired() {

@@ -1781,6 +1781,7 @@ dependencies = [
  "mif-schema",
  "pulldown-cmark",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_norway",
