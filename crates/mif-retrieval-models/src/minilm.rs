@@ -114,7 +114,9 @@ impl Reranker for MiniLmCrossEncoder {
 
     fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
         each(passages, |passage| {
-            Ok(self.run(&self.tokens.read((query, *passage))?)?)
+            // The model gives a logit, which may be negative.
+            let logit = self.run(&self.tokens.read((query, *passage))?)?;
+            Ok(1.0 / (1.0 + (-logit).exp()))
         })
     }
 }

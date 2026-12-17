@@ -231,11 +231,11 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 4.1, 4.2, 6.3, 9.1, 11.1, 11.3, 11.4; Design: Pipeline and routing, Store schema,
     version 1, Principal, Date expressions_
 
-- [ ] 1.8 Implement reranking and the switchable factors
-  - [ ] 1.8.1 The settings `rerank_candidates` (0, 10, or 20; 0 by default) and `reranker`, in the
+- [x] 1.8 Implement reranking and the switchable factors
+  - [x] 1.8.1 The settings `rerank_candidates` (0, 10, or 20; 0 by default) and `reranker`, in the
         configuration file and as arguments; rerank that many when it is not 0; 5-second timeout
         returning the fused order with `reranked: false`
-  - [ ] 1.8.2 Freshness factor and trust factor behind switches, both off until phase 3 decides
+  - [x] 1.8.2 Freshness factor and trust factor behind switches, both off until phase 3 decides
         them, with the half-life formula
   - [x] 1.8.3 Measure `Qwen3Reranker` and `MiniLmCrossEncoder` and have the owner decide: off by
         default, 10 or 20 candidates when configured (D10)

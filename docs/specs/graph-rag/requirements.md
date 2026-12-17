@@ -201,9 +201,9 @@ context holds the answer.
    pipeline SHALL rerank its top `rerank_candidates` documents' best passages
    with the configured reranker.
 2. WHERE freshness weighting is switched on, the pipeline SHALL multiply each
-   reranked score by the freshness factor defined in the design.
+   score by the freshness factor defined in the design.
 3. WHERE trust weighting is switched on, the pipeline SHALL multiply each
-   reranked score by the trust factor defined in the design.
+   score by the trust factor defined in the design.
 4. IF the reranker fails to load or times out, THEN the pipeline SHALL return
    the fused order and SHALL mark the response `reranked: false`.
 

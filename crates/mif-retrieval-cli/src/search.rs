@@ -5,11 +5,11 @@ use std::path::PathBuf;
 
 use clap::Args;
 use mif_retrieval_core::{Instant, Principal, Scope};
-use mif_retrieval_pipeline::{DEPTH, Found, Query, Searcher};
+use mif_retrieval_pipeline::{DEPTH, Found, Query, Reranked, Reranking, Searcher};
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
-use crate::settings::{CommandError, Config, Folders, bundle};
+use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle};
 
 #[derive(Debug, Args)]
 pub struct SearchArgs {
@@ -48,6 +48,14 @@ pub struct SearchArgs {
     /// Search this concept type. May be repeated.
     #[arg(long, value_name = "TYPE")]
     concept_type: Vec<String>,
+    /// Rerank this many of the best documents: 0, 10 or 20 [default: the
+    /// configuration file's `rerank_candidates`, or else 0].
+    #[arg(long, value_name = "COUNT")]
+    rerank_candidates: Option<RerankCandidates>,
+    /// The reranker, by its name in the search models [default: the
+    /// configuration file's `reranker`, or else the one those select].
+    #[arg(long, value_name = "NAME")]
+    reranker: Option<String>,
     /// The most documents to show, up to 50.
     #[arg(long, default_value_t = 10)]
     limit: usize,
@@ -61,6 +69,11 @@ pub struct SearchArgs {
 struct Answer {
     /// The instant it is for.
     as_of: Instant,
+    /// Whether the best are in the order of a reranker.
+    reranked: bool,
+    /// Why they are not, when they should be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rerank_problem: Option<String>,
     documents: Vec<Document>,
 }
 
@@ -101,12 +114,26 @@ impl SearchArgs {
             entity_types: self.entity_type,
             concept_types: self.concept_type,
         };
-        let embedder = config
-            .search_models(self.models.as_ref())?
-            .load_embedder()?;
+        let mut models = config.search_models(self.models.as_ref())?;
+        let candidates = self.rerank_candidates.unwrap_or(config.rerank_candidates).0;
+        if let Some(name) = self.reranker.or(config.reranker).filter(|_| candidates > 0) {
+            models = models.with_reranker(&name)?;
+        }
+        let embedder = models.load_embedder()?;
         let index = Index::open_read_only(&file)?;
-        let searcher = Searcher::new(&index, embedder.as_ref())?;
-        let found = searcher.search(&query, &who, Instant::now())?;
+        let (reranking, problem) = match candidates {
+            0 => (None, None),
+            _ => match models.load_reranker() {
+                Ok(reranker) => (Some(Reranking::new(reranker, candidates)), None),
+                // The answer is worth more than its order.
+                Err(error) => (None, Some(error.to_string())),
+            },
+        };
+        let searcher = Searcher::new(&index, embedder.as_ref())?.with_reranking(reranking.as_ref());
+        let mut found = searcher.search(&query, &who, Instant::now())?;
+        if let Some(problem) = problem {
+            found.reranked = Reranked::Failed(problem);
+        }
         let answer = answer(&index, found, &who, self.limit)?;
         if self.json {
             let text = serde_json::to_string_pretty(&answer);
@@ -143,6 +170,11 @@ fn answer(
     }
     Ok(Answer {
         as_of: found.as_of,
+        reranked: found.reranked == Reranked::Yes,
+        rerank_problem: match found.reranked {
+            Reranked::Failed(problem) => Some(problem),
+            Reranked::Yes | Reranked::Off => None,
+        },
         documents,
     })
 }
@@ -154,6 +186,9 @@ fn describe(answer: &Answer) -> String {
         answer.documents.len(),
         answer.as_of
     );
+    if let Some(problem) = &answer.rerank_problem {
+        let _ = writeln!(out, "Not reranked: {problem}");
+    }
     for (place, document) in (1..).zip(&answer.documents) {
         let title = document.title.as_deref().unwrap_or(&document.id);
         let _ = write!(out, "{place:>3}. {title}\n     {}", document.path);

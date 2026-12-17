@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
 use mif_retrieval_core::{Principal, Scope};
@@ -112,9 +113,39 @@ pub struct Config {
     /// Personal data.
     #[serde(default)]
     pub pii: Pii,
+    /// How many of the best documents are reranked: 0, 10 or 20.
+    #[serde(default)]
+    pub rerank_candidates: RerankCandidates,
+    /// The name of the reranker, among the search models.
+    pub reranker: Option<String>,
     /// Who searches.
     #[serde(default)]
     pub principal: PrincipalSettings,
+}
+
+/// How many of the best documents are reranked; none by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "usize")]
+pub struct RerankCandidates(pub usize);
+
+impl TryFrom<usize> for RerankCandidates {
+    type Error = &'static str;
+
+    fn try_from(candidates: usize) -> Result<Self, Self::Error> {
+        match candidates {
+            0 | 10 | 20 => Ok(Self(candidates)),
+            _ => Err("the number of documents to rerank must be 0, 10 or 20"),
+        }
+    }
+}
+
+impl FromStr for RerankCandidates {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        // What is no number is refused like a wrong one.
+        text.parse().unwrap_or(usize::MAX).try_into()
+    }
 }
 
 /// The `[principal]` table.
@@ -289,5 +320,16 @@ mod tests {
         std::fs::write(&file, "scope = 'mistyped'").unwrap();
         Config::load(None, &folders).unwrap_err();
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_the_measured_numbers_of_candidates_are_accepted() {
+        let read = |text: &str| toml::from_str::<Config>(text).map(|c| c.rerank_candidates.0);
+        assert_eq!(read("").unwrap(), 0);
+        assert_eq!(read("rerank_candidates = 20").unwrap(), 20);
+        let error = read("rerank_candidates = 50").unwrap_err().to_string();
+        assert!(error.contains("0, 10 or 20"), "{error}");
+        assert_eq!("10".parse(), Ok(RerankCandidates(10)));
+        "-1".parse::<RerankCandidates>().unwrap_err();
     }
 }

@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 
-use mif_retrieval_core::{DocId, Instant, Principal};
+use mif_retrieval_core::{DocId, DocMeta, Instant, Principal};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
-use crate::{PipelineError, date_expression};
+use crate::{PipelineError, Reranked, Reranking, date_expression};
 
 /// The constant of reciprocal rank fusion (RRF).
 const RRF: f64 = 60.0;
@@ -46,6 +46,8 @@ pub struct Found {
     pub as_of: Instant,
     /// The documents, best first, each once; at most [`DEPTH`].
     pub documents: Vec<Candidate>,
+    /// Whether the first of them are in the order of a reranker.
+    pub reranked: Reranked,
 }
 
 /// A document that may answer the question.
@@ -56,14 +58,48 @@ pub struct Candidate {
     /// Its passage in the search that ranked it higher; the closest in
     /// meaning when both ranked it the same.
     pub passage: PassageKey,
-    /// The fused score; higher is better.
+    /// The score that ranked it: the reranker's, or else the fused one, each
+    /// times the factors that are switched on. The two cannot be compared.
     pub score: f64,
+}
+
+/// What besides relevance counts in the score of a document. Both are off
+/// until phase 3 of the concept plan has measured them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Factors {
+    /// Whether a document that has decayed ranks lower.
+    pub freshness: bool,
+    /// Whether a less trusted document ranks lower.
+    pub trust: bool,
+}
+
+impl Factors {
+    /// What to multiply the score of `doc` by at `at`.
+    fn of(self, doc: &DocMeta, at: Instant) -> f64 {
+        let freshness = doc
+            .strength(at)
+            .filter(|_| self.freshness)
+            .map_or(1.0, |strength| 0.2_f64.mul_add(strength, 0.8));
+        let trust = match doc.trust_level.as_deref() {
+            _ if !self.trust => 1.0,
+            Some("verified") => 1.0,
+            Some("user_stated") => 0.95,
+            Some("high_confidence") => 0.9,
+            Some("low_confidence") => 0.5,
+            Some("uncertain") => 0.3,
+            // `moderate_confidence`, and what says nothing.
+            _ => 0.75,
+        };
+        freshness * trust
+    }
 }
 
 /// Searches an index with the model it was built with.
 pub struct Searcher<'a> {
     index: &'a Index,
     embedder: &'a dyn Embedder,
+    reranking: Option<&'a Reranking>,
+    factors: Factors,
 }
 
 impl<'a> Searcher<'a> {
@@ -75,7 +111,27 @@ impl<'a> Searcher<'a> {
     pub fn new(index: &'a Index, embedder: &'a dyn Embedder) -> Result<Self, PipelineError> {
         let id = embedder.id();
         index.check_embedder(&id.repository, &id.revision, embedder.dims())?;
-        Ok(Self { index, embedder })
+        Ok(Self {
+            index,
+            embedder,
+            reranking: None,
+            factors: Factors::default(),
+        })
+    }
+
+    /// This searcher with its best documents reranked, when there is a
+    /// reranker.
+    #[must_use]
+    pub const fn with_reranking(mut self, reranking: Option<&'a Reranking>) -> Self {
+        self.reranking = reranking;
+        self
+    }
+
+    /// This searcher with `factors` in the score.
+    #[must_use]
+    pub const fn with_factors(mut self, factors: Factors) -> Self {
+        self.factors = factors;
+        self
     }
 
     /// The documents that `who` may see for `query`, asked at `now`.
@@ -114,10 +170,66 @@ impl<'a> Searcher<'a> {
         };
         let dense = self.index.dense(vector, &filter, who)?;
         let lexical = self.index.lexical(&query.text, &filter, who)?;
+        let mut documents = fuse([dense, lexical]);
+        let reranked = self.rerank(&query.text, &mut documents, who)?;
+        let first = match (&reranked, self.reranking) {
+            (Reranked::Yes, Some(reranking)) => reranking.candidates().min(documents.len()),
+            _ => 0,
+        };
+        // A reranked document stays ahead of those that were not.
+        let (best, rest) = documents.split_at_mut(first);
+        self.weigh(best, as_of, who)?;
+        self.weigh(rest, as_of, who)?;
         Ok(Found {
             as_of,
-            documents: fuse([dense, lexical]),
+            documents,
+            reranked,
         })
+    }
+
+    /// Gives the first of `documents` the scores of the reranker.
+    fn rerank(
+        &self,
+        question: &str,
+        documents: &mut [Candidate],
+        who: &Principal,
+    ) -> Result<Reranked, StoreError> {
+        let Some(reranking) = self.reranking else {
+            return Ok(Reranked::Off);
+        };
+        let first = reranking.candidates().min(documents.len());
+        let mut passages = Vec::with_capacity(first);
+        for candidate in &documents[..first] {
+            let passage = self.index.passage(candidate.passage, who)?;
+            passages.push(passage.map_or_else(String::new, |passage| passage.text()));
+        }
+        Ok(match reranking.score(question, passages) {
+            Ok(scores) => {
+                for (candidate, score) in documents.iter_mut().zip(scores) {
+                    candidate.score = f64::from(score);
+                }
+                Reranked::Yes
+            },
+            Err(reason) => Reranked::Failed(reason),
+        })
+    }
+
+    /// Applies the factors to `documents` and puts them in the order of their
+    /// scores; equal ones keep theirs.
+    fn weigh(
+        &self,
+        documents: &mut [Candidate],
+        at: Instant,
+        who: &Principal,
+    ) -> Result<(), StoreError> {
+        if self.factors != Factors::default() {
+            for candidate in &mut *documents {
+                let doc = self.index.doc(&candidate.doc, who)?;
+                candidate.score *= doc.map_or(1.0, |doc| self.factors.of(&doc, at));
+            }
+        }
+        documents.sort_by(|a, b| b.score.total_cmp(&a.score));
+        Ok(())
     }
 }
 
