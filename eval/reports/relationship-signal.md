@@ -6,7 +6,7 @@ What is tried is design decision D53. It is compared with `main` (571e791) on th
 
 ## The questions
 
-Written for this by agents that were told nothing of how the tool works and saw only the facts or the notes. The facts and notes were drawn by a script, and none was used in an earlier set.
+Written for this by agents that were told nothing of how the tool works and saw only the facts or the notes. The facts and notes were drawn by a script, and none of the combinations was used in the last sealed set. But 16 of the 60 on design-patterns rest on a single fact that an earlier set asked for in some form, so they are new wordings of known facts.
 
 | Set | EA kit vault | design-patterns-for-ai |
 |---|---|---|
