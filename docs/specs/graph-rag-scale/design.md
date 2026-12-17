@@ -116,6 +116,7 @@ change needs a new recorded owner decision.
 | D36 | Telemetry leaves the server two ways: traces and metrics sent over OpenTelemetry (OTLP) to an OpenTelemetry Collector, and metrics read from a `/metrics` endpoint. The adopter chooses the monitoring system. Shared servers only, not the concept | Owner |
 | D37 | The tool emits signals and the adopter's platform handles them: no recipients, channels, or alert delivery here. Optional example rules are in the Prometheus format, tested in containers | Owner (the rule format derived) |
 | D38 | Telemetry export and the metrics endpoint are each off until a deployment switches them on, and the example rules are a separate file that need not be loaded | Owner |
+| D40 | The creator of an index decides whether the text of documents with personal data goes to hosted models (`pii.send_to_hosted`, on by default), as choosing hosted models already means sending them text | Owner (2026-12-16) |
 
 ## Architecture
 
@@ -331,9 +332,13 @@ overwritten in place.
 implement the concept's `Embedder` and `Reranker` traits:
 `aws-sdk-bedrockruntime` `InvokeModel` for embeddings and
 `aws-sdk-bedrockagentruntime` `Rerank` for reranking, with model identifiers
-set per index in configuration and recorded in `index_meta`. Before sending a
-document's text, the indexer checks its personal-data findings and skips the
-hosted call for any document with one, listing it in the build report.
+set per index in configuration and recorded in `index_meta`. The
+creator of the index decides whether documents with personal data are sent
+(D40). Where `pii.send_to_hosted` is off, the indexer skips the hosted call
+for any document with a personal-data finding and lists it in the build
+report: that document is found by keyword and through the graph, not by dense
+search. That setting needs `pii.check` at `report` or `block`, and is refused
+without it.
 
 ### Infrastructure files (satisfies Requirements 3.1, 10.1)
 

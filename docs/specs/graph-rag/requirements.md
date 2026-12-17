@@ -418,11 +418,14 @@ handled before indexing, so that retrieval cannot be used to inject or leak.
 1. WHEN the indexer reads a document, the indexer SHALL strip HTML comments,
    Obsidian comments (text between two double-percent markers), zero-width
    characters, and Unicode tag characters before splitting it.
-2. WHEN the indexer reads a document, the indexer SHALL scan it for personal
-   data (email addresses, telephone numbers, United States Social Security
-   numbers, and payment card numbers that pass the Luhn check) and SHALL
-   record each finding in the build report.
-3. WHERE `pii.block` is on, the indexer SHALL exclude a document with a
+2. WHERE an index's `pii.check` setting is `report` or `block`, the indexer
+   SHALL scan each document for personal data (email addresses, telephone
+   numbers, United States Social Security numbers, and payment card numbers
+   that pass the Luhn check) and SHALL record each finding in the build
+   report. The setting SHALL be `off` unless the index's creator sets it, and
+   WHILE it is `off` or `report` the indexer SHALL index personal data like
+   any other text.
+3. WHERE `pii.check` is `block`, the indexer SHALL exclude a document with a
    finding from the index.
 4. The server SHALL open the index read-only, and the index SHALL record for
    every edge its authoring document, whose provenance and trust level it

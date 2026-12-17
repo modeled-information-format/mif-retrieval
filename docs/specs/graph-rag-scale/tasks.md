@@ -184,7 +184,7 @@ owner.
 
 - [ ] S2.2 Add the hosted models
   - [ ] S2.2.1 `BedrockEmbedder` and `BedrockReranker` behind the `bedrock` feature, with model
-        identifiers per index and the personal-data guard; tests against an in-memory stand-in for
+        identifiers per index and the `pii.send_to_hosted` setting; tests against an in-memory stand-in for
         the SDK client
   - [ ] S2.2.2 Spans for Amazon Bedrock calls, the hosted-model call and token metrics, and their
         canary tests

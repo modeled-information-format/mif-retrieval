@@ -119,7 +119,7 @@ defined here.
 Every decision below was settled by the owner on 2026-12-16 or 2026-12-17
 unless marked as derived. A change to any of them needs a new recorded owner
 decision. Decision numbers are shared with the scale design, which holds D4 to
-D7, D19, D21, D22, D29 to D31, and D36 to D38.
+D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 
 | # | Decision | Basis |
 | --- | --- | --- |
@@ -148,6 +148,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38.
 | D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; D34 decides multi-hop questions; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
 | D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned vault and the proving vault, and also requires that the graph arm does not score below arm 4 on the pinned vault alone. The pinned vault has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
 | D35 | Structured JSON logs on standard error from phase 1, built from a fixed set of fields, with no query or document text at any level; events from libraries are dropped | Owner (dropping library events derived from review) |
+| D39 | The creator of an index governs personal data in it: `pii.check` is `off`, `report`, or `block` per index, and `off` by default. Only `block` keeps a document out | Owner (2026-12-16) |
 
 ## Architecture
 
@@ -359,8 +360,9 @@ test per form; a query that names two instants uses the first.
 ### Ingest (satisfies Requirements 1, 2, 16, 17.1, 18)
 
 **Reading.** Markdown is read with `mif-frontmatter` into the canonical
-JSON-LD projection and validated with `mif-schema` at the document's declared
-level. A release record from `graph/records.jsonld` is converted to Markdown
+JSON-LD projection and validated with `mif-schema` at Level 1, the floor every
+MIF document must meet; a document has no field that declares a higher level.
+A release record from `graph/records.jsonld` is converted to Markdown
 with `mif-frontmatter`'s lossless emitter and then follows the same path.
 
 **Scope.** Each document's scope is assigned from `scopes.toml` before any row
@@ -370,12 +372,35 @@ is written (D20).
 Obsidian comments (text between two double-percent markers), zero-width
 characters (U+200B to U+200D, U+2060, U+FEFF), and Unicode tag characters
 (U+E0000 to U+E007F). The removed byte count is recorded per document.
+Frontmatter strings are sanitized as the body is, and edges are read from the
+sanitized text. What is a comment is decided from the parsed Markdown
+(`pulldown-cmark`), as a renderer decides it:
 
-**Personal-data scan** (Requirements 16.2, 16.3): Rust regular expressions
+- Code shows its text, so a marker in it opens no comment, except a Mermaid
+  comment line (a line starting with two percent signs), which is removed.
+- What browsers treat as a comment is one: also `<? >`, `<! >`, and `</ >`.
+  A marker inside an attribute value is part of the value.
+- An HTML comment that is never closed hides the rest of the document, so the
+  rest is removed. A double-percent marker that is never closed is text.
+- A removed comment leaves its line breaks, so line numbers still match the
+  source file.
+
+**Personal-data scan** (Requirements 16.2, 16.3, D39). The creator of an index
+governs the personal data in it, which may be the very thing the index is for.
+`pii.check` is `off` (the default: no scan), `report` (findings are listed and
+everything is indexed), or `block` (a document with a finding is left out).
+The value is recorded in `index_meta`, so that a `doc_meta.pii_findings` of 0
+can be told from no scan. The scan uses Rust regular expressions
 for email addresses, North American and E.164 telephone numbers, United States
 Social Security numbers (`\b\d{3}-\d{2}-\d{4}\b` excluding 000, 666, and 9xx
 areas), and 13 to 19 digit card numbers that pass the Luhn check. Findings go
-to the build report with document, line, and kind, never the matched text.
+to the build report with document, line, and kind, never the matched text. The
+scan covers the whole file, frontmatter and comments included, after
+zero-width characters are removed, and then the sanitized document, in which a
+removed comment or a decoded string can join what the file keeps apart. A
+problem that quotes a refused value has personal data in it masked, whatever
+the setting. Ten digits with no separator are not taken for a telephone
+number, because identifiers and timestamps look the same.
 
 **Extraction**:
 
@@ -594,7 +619,7 @@ does without them. Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
-(JSON), `source_commit`, `release_version`, `scope`, and `built_at`
+(JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
 (Requirement 1.7).
 
 Dense search is a brute-force scan of passages in the principal's scopes,
