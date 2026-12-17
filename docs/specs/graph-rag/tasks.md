@@ -166,7 +166,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 1.2.2 Sanitizer for HTML comments, Obsidian comments, zero-width and tag characters, with
         removed-byte counts
   - [x] 1.2.3 Personal-data detectors (email, telephone, Social Security number, Luhn card) and
-        `pii.block`
+        the `pii.check` setting: `off` (default), `report`, `block`
   - _Requirements: 1.8, 16.1, 16.2, 16.3; Design: Ingest, Sanitizing, Personal-data scan_
 
 - [ ] 1.3 Extract metadata and assign scopes

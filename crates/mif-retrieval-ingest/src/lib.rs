@@ -12,6 +12,6 @@ mod sanitize;
 
 pub use error::IngestError;
 pub use personal::{Finding, FindingKind, scan_personal_data};
-pub use read::Reader;
+pub use read::{PersonalDataCheck, Reader};
 pub use report::{BuildReport, Cleaned, Flagged, Skipped};
 pub use sanitize::{sanitize, strip_invisible};

@@ -5,7 +5,7 @@ mod read {
     use std::path::{Path, PathBuf};
 
     use mif_retrieval_core::ReadDocument;
-    use mif_retrieval_ingest::{BuildReport, FindingKind, Reader};
+    use mif_retrieval_ingest::{BuildReport, FindingKind, PersonalDataCheck, Reader};
 
     const PATH: &str = "growers/notes/n.md";
 
@@ -43,9 +43,13 @@ mod read {
         )
     }
 
+    const fn checking(personal_data: PersonalDataCheck) -> Reader {
+        Reader { personal_data }
+    }
+
     fn read(markdown: &str) -> (Option<ReadDocument>, BuildReport) {
         let mut report = BuildReport::default();
-        let document = Reader::default().read(PATH, markdown, &mut report);
+        let document = checking(PersonalDataCheck::Report).read(PATH, markdown, &mut report);
         (document, report)
     }
 
@@ -60,7 +64,7 @@ mod read {
             for file in &files {
                 let path = file.strip_prefix(&root).unwrap().to_str().unwrap();
                 let text = std::fs::read_to_string(file).unwrap();
-                let found = Reader::default().read(path, &text, &mut report);
+                let found = checking(PersonalDataCheck::Report).read(path, &text, &mut report);
                 read += usize::from(found.is_some());
             }
             assert_eq!(read + report.skipped.len(), files.len());
@@ -91,7 +95,9 @@ mod read {
         let path = "growers/notes/canary-hidden.md";
         let text = std::fs::read_to_string(fixtures("corpus").join(path)).unwrap();
         let mut report = BuildReport::default();
-        let document = Reader::default().read(path, &text, &mut report).unwrap();
+        let document = checking(PersonalDataCheck::Report)
+            .read(path, &text, &mut report)
+            .unwrap();
         for text in [document.projection.to_string(), document.body.clone()] {
             assert!(
                 !text.contains("CANARY") && !text.contains("rival"),
@@ -152,9 +158,7 @@ mod read {
         let (found, report) = read(&text);
         assert!(found.is_some() && report.skipped.is_empty());
         let mut blocked = BuildReport::default();
-        let reader = Reader {
-            block_personal_data: true,
-        };
+        let reader = checking(PersonalDataCheck::Block);
         assert!(reader.read(PATH, &text, &mut blocked).is_none());
         assert!(
             blocked.skipped[0]
@@ -206,9 +210,7 @@ mod read {
                 (9, FindingKind::Telephone)
             ]
         );
-        let reader = Reader {
-            block_personal_data: true,
-        };
+        let reader = checking(PersonalDataCheck::Block);
         let mut blocked = BuildReport::default();
         assert!(reader.read(PATH, &text, &mut blocked).is_none());
     }
@@ -235,5 +237,21 @@ mod read {
         let metadata = &document.unwrap().edges[0].metadata;
         assert_eq!(*metadata, serde_json::json!({"note": 3, "": 1}));
         assert_eq!(report.cleaned[0].removed_bytes, "<!-- hidden -->".len() + 4);
+    }
+    #[test]
+    fn personal_data_is_indexed_and_not_looked_for_by_default() {
+        let path = "board/notes/invented-contacts.md";
+        let text = std::fs::read_to_string(fixtures("corpus").join(path)).unwrap();
+        let mut report = BuildReport::default();
+        let document = Reader::default().read(path, &text, &mut report).unwrap();
+        assert_eq!(report, BuildReport::default());
+        let contacts = [
+            "wren.hollis@quillmere.example",
+            "(555) 010-0142",
+            "+44 20 7946 0958",
+            "219-09-9999",
+            "4111 1111 1111 1111",
+        ];
+        assert!(contacts.iter().all(|c| document.body.contains(c)));
     }
 }

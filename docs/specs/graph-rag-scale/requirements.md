@@ -196,9 +196,13 @@ as an option, so that readers need no local model weights.
    the pipeline SHALL use the Amazon Bedrock models configured for it, and
    the pipeline SHALL embed queries with the same hosted model that built the
    index.
-2. IF a hosted model is configured and a document has a personal-data
-   finding, THEN the indexer SHALL NOT send that document's text to the
-   hosted model.
+2. WHERE an index's `pii.send_to_hosted` setting is off, the indexer SHALL NOT
+   send the text of a document with a personal-data finding to a hosted model.
+   The setting SHALL be on unless the index's creator turns it off.
+3. IF a hosted model is configured, `pii.send_to_hosted` is off, and
+   `pii.check` is `off`, THEN the indexer SHALL refuse the configuration with a
+   problem naming both settings, because without the check it cannot tell
+   which documents to hold back.
 
 ### 7. Stay within the team and enterprise budgets
 

@@ -2,6 +2,7 @@
 
 use mif_problem::ToProblem;
 use mif_retrieval_core::{CoreError, ReadDocument, read_document, read_edges};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::personal::mask_personal_data;
@@ -10,12 +11,25 @@ use crate::{
     strip_invisible,
 };
 
+/// What to do about personal data, which the creator of an index decides
+/// (`pii.check`, Requirements 16.2 and 16.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PersonalDataCheck {
+    /// Do not look for it. It is indexed like any other text.
+    #[default]
+    Off,
+    /// Index it, and list where it is in the build report.
+    Report,
+    /// List it, and leave the documents that hold it out of the index.
+    Block,
+}
+
 /// Reads documents for the index.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Reader {
-    /// `pii.block`: leave a document that holds personal data out of the
-    /// index (Requirement 16.3).
-    pub block_personal_data: bool,
+    /// What to do about personal data.
+    pub personal_data: PersonalDataCheck,
 }
 
 impl Reader {
@@ -24,7 +38,7 @@ impl Reader {
     /// Returns it with its hidden text removed from the body, the metadata,
     /// and the edges. Returns `None`, with the reason in `report`, for a
     /// document that is not to be indexed (Requirement 1.8). What was removed
-    /// and what personal data was found go to `report` either way.
+    /// and, when asked, where personal data is go to `report` either way.
     pub fn read(
         &self,
         path: &str,
@@ -32,14 +46,13 @@ impl Reader {
         report: &mut BuildReport,
     ) -> Option<ReadDocument> {
         let visible = strip_invisible(markdown);
-        // The file as it is, hidden comments included, then what would be
-        // indexed, in which a removed comment or a decoded string can bring
-        // together what the file keeps apart.
-        let mut findings = scan_personal_data(&visible);
         let mut result = read_valid(path, &visible);
-        if let Ok((document, _)) = &result {
-            add_missing(&mut findings, scan_document(&visible, document));
-        }
+        let findings = match self.personal_data {
+            PersonalDataCheck::Off => Vec::new(),
+            PersonalDataCheck::Report | PersonalDataCheck::Block => {
+                find(&visible, result.as_ref().ok().map(|(document, _)| document))
+            },
+        };
         let count = findings.len();
         if count > 0 {
             report.personal_data.push(Flagged {
@@ -47,7 +60,7 @@ impl Reader {
                 findings,
             });
         }
-        if self.block_personal_data && count > 0 && result.is_ok() {
+        if self.personal_data == PersonalDataCheck::Block && count > 0 && result.is_ok() {
             result = Err(IngestError::PersonalData {
                 path: path.to_string(),
                 count,
@@ -73,6 +86,17 @@ impl Reader {
             },
         }
     }
+}
+
+/// The personal data in the file as it is, hidden comments included, and in
+/// what would be indexed, where a removed comment or a decoded string can bring
+/// together what the file keeps apart.
+fn find(file: &str, document: Option<&ReadDocument>) -> Vec<Finding> {
+    let mut findings = scan_personal_data(file);
+    if let Some(document) = document {
+        add_missing(&mut findings, scan_document(file, document));
+    }
+    findings
 }
 
 /// The personal data in a sanitized document, by the lines of its file.
