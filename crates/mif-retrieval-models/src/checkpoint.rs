@@ -108,7 +108,13 @@ impl<'a> Checkpoint<'a> {
                 ..TruncationParams::default()
             }))
             .map_err(|e| self.unusable(file, &e))?;
-        Ok(Tokens { counting, reading })
+        let mut plain = counting.clone();
+        plain.set_encode_special_tokens(true);
+        Ok(Tokens {
+            counting,
+            reading,
+            plain,
+        })
     }
 
     /// Loads the weights with `load`, and fails unless it asked for exactly
@@ -216,6 +222,7 @@ impl SimpleBackend for Weights {
 pub struct Tokens {
     counting: Tokenizer,
     reading: Tokenizer,
+    plain: Tokenizer,
 }
 
 impl Tokens {
@@ -225,6 +232,16 @@ impl Tokens {
         self.counting
             .encode_fast(text, false)
             .map_or(text.len(), |encoding| encoding.len())
+    }
+
+    /// The tokens of `text` and none that the model adds. The model's markers
+    /// in it are read as such only if `markers` is set.
+    pub fn ids(&self, text: &str, markers: bool) -> Result<Vec<u32>, ModelError> {
+        let tokenizer = if markers { &self.counting } else { &self.plain };
+        let encoding = tokenizer
+            .encode_fast(text, false)
+            .map_err(|e| ModelError::Tokenize(e.to_string()))?;
+        Ok(encoding.get_ids().to_vec())
     }
 
     /// `text`, or a pair, as the model reads it.
