@@ -221,6 +221,24 @@ mod search {
         assert_eq!(index.called(&who).unwrap().len(), 1);
         assert_eq!(index.entity_vectors(&who).unwrap().len(), 1);
         assert_eq!(index.edge_types(&who).unwrap(), ["uses"]);
+        let linked = |n: usize, at: Option<&str>| -> Vec<String> {
+            let docs = std::iter::once(id(n).parse().unwrap()).collect();
+            let at = at.map(|at| Instant::parse(at).unwrap());
+            let found = index.linked(&docs, at, &who).unwrap().into_iter();
+            found.map(|(doc, _)| doc.to_string()).collect()
+        };
+        // Either way round, and nothing of or by the other scope.
+        assert_eq!(linked(0, None), [id(1)]);
+        assert_eq!(linked(1, None), [id(0)]);
+        assert!(linked(3, None).is_empty());
+        db.execute(
+            "UPDATE edges SET valid_until = '2026-03-01T00:00:00.000000Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(linked(0, Some("2026-02-01")), [id(1)]);
+        assert!(linked(0, Some("2026-03-01")).is_empty());
+        assert!(!index.kinds(&who).unwrap().is_empty());
     }
 
     #[test]

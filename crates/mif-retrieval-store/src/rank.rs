@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mif_retrieval_core::{Alias, DocId, Edge, MergeStatus, Principal};
+use mif_retrieval_core::{Alias, DocId, Edge, Instant, MergeStatus, Principal};
 use rusqlite::{Row, named_params};
 
 use crate::entities::{alias, vector};
-use crate::meta::{parsed, scopes};
+use crate::meta::{parsed, scopes, stored};
 use crate::{GraphDoc, Index, PassageKey, StoreError};
 
 /// All that a ranking over the graph walks: what a principal may see of it.
@@ -149,6 +149,53 @@ impl Index {
             who,
             |row| Ok(row.get(0)?),
         )
+    }
+
+    /// The entity types of the documents that `who` may see.
+    pub fn kinds(&self, who: &Principal) -> Result<Vec<String>, StoreError> {
+        self.seen(
+            "SELECT DISTINCT d.entity_type FROM doc_meta d JOIN seen ON seen.id = d.id \
+             WHERE d.entity_type IS NOT NULL ORDER BY 1",
+            who,
+            |row| Ok(row.get(0)?),
+        )
+    }
+
+    /// The documents that have an authored relationship with one of `docs`,
+    /// whichever of the two declares it, with their entity types: those that
+    /// `who` may see, by relationships that hold at `at`.
+    pub fn linked(
+        &self,
+        docs: &BTreeSet<DocId>,
+        at: Option<Instant>,
+        who: &Principal,
+    ) -> Result<Vec<(DocId, Option<String>)>, StoreError> {
+        let docs: Vec<&str> = docs.iter().map(DocId::as_str).collect();
+        let mut query = self.conn.prepare_cached(
+            "WITH seen AS (SELECT id FROM doc_meta \
+               WHERE acl_scope IN (SELECT value FROM json_each(:scopes))), \
+             named AS (SELECT s.id FROM json_each(:docs) n JOIN seen s ON s.id = n.value), \
+             ties AS ( \
+               SELECT e.dst_id AS other, e.* FROM named n JOIN edges e ON e.src_id = n.id \
+               UNION ALL \
+               SELECT e.src_id AS other, e.* FROM named n JOIN edges e ON e.dst_id = n.id) \
+             SELECT DISTINCT d.id, d.entity_type FROM ties t \
+             JOIN seen o ON o.id = t.origin_doc JOIN seen s ON s.id = t.other \
+             JOIN doc_meta d ON d.id = s.id \
+             WHERE t.origin = 'relationship' AND t.derived = 0 \
+             AND (:at IS NULL OR ((t.valid_from IS NULL OR t.valid_from <= :at) \
+               AND (t.valid_until IS NULL OR t.valid_until > :at))) ORDER BY d.id",
+        )?;
+        let mut rows = query.query(named_params! {
+            ":scopes": scopes(who),
+            ":docs": serde_json::json!(docs).to_string(),
+            ":at": at.map(stored),
+        })?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            found.push((parsed(row, "id")?, row.get("entity_type")?));
+        }
+        Ok(found)
     }
 
     /// What `read` makes of each row that `sql` finds, in which `seen` has the
