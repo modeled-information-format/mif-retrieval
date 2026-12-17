@@ -13,5 +13,5 @@ mod rerank;
 
 pub use dates::date_expression;
 pub use error::PipelineError;
-pub use hybrid::{Candidate, DEPTH, Factors, Found, Query, Searcher};
+pub use hybrid::{Candidate, DEPTH, Factors, Found, Mode, Query, Searcher};
 pub use rerank::{Reranked, Reranking};

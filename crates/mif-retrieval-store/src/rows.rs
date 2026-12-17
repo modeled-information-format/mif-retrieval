@@ -2,14 +2,14 @@
 //! with what the index should hold, and writes it when they differ.
 
 use mif_retrieval_core::{
-    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Names, Passage, Section,
+    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Names, Passage, Principal, Section,
 };
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde_json::Value;
 
 use crate::entities::vector;
 use crate::meta::{doc_meta, instant, maybe, parsed, read_index_meta, stored};
-use crate::{StoreError, Writer};
+use crate::{Index, StoreError, Writer};
 
 /// The rows of one document.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +28,26 @@ pub struct DocRows {
     pub names: Names,
     /// The vector of each entity it names.
     pub entity_vectors: Vec<Vec<f32>>,
+}
+
+impl Index {
+    /// All that the index holds of the document `id`, when `who` may see it,
+    /// but for its edges: those may lead to documents that `who` may not, and
+    /// [`Index::graph`] has them as `who` sees them.
+    pub fn rows(&self, id: &DocId, who: &Principal) -> Result<Option<DocRows>, StoreError> {
+        // Nothing is written, and all that is read is of the same build.
+        let reader = Writer {
+            tx: self.conn.unchecked_transaction()?,
+        };
+        if self.doc(id, who)?.is_none() {
+            return Ok(None);
+        }
+        let rows = reader.rows(id)?;
+        Ok(rows.map(|rows| DocRows {
+            edges: Vec::new(),
+            ..rows
+        }))
+    }
 }
 
 impl DocRows {

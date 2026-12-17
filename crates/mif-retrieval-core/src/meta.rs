@@ -112,6 +112,43 @@ impl DocMeta {
     }
 }
 
+/// How fresh what a document says is at an instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Freshness {
+    /// It does not hold yet.
+    NotYetValid,
+    /// It does not hold any more.
+    Expired,
+    /// It does not decay.
+    Timeless,
+    /// It has three quarters of its strength or more.
+    Fresh,
+    /// It has half of its strength or more.
+    Ageing,
+    /// It has less.
+    Stale,
+}
+
+impl DocMeta {
+    /// How fresh the document is at `at`.
+    pub fn freshness(&self, at: Instant) -> Freshness {
+        let window = self.window();
+        if window.from.is_some_and(|from| from > at) {
+            return Freshness::NotYetValid;
+        }
+        if !window.contains(at) {
+            return Freshness::Expired;
+        }
+        match self.strength(at) {
+            None => Freshness::Timeless,
+            Some(strength) if strength >= 0.75 => Freshness::Fresh,
+            Some(strength) if strength >= 0.5 => Freshness::Ageing,
+            Some(_) => Freshness::Stale,
+        }
+    }
+}
+
 /// What an index says about how it was built (Requirement 1.7).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexMeta {

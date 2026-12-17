@@ -924,10 +924,12 @@ placed under an `untrusted` object in the response, and its text is wrapped as
 `<retrieved-content doc="…">…</retrieved-content>`. Before wrapping, every
 case-insensitive occurrence of `<retrieved-content` or `</retrieved-content`
 inside the text has its `<` replaced by `&lt;`, and the `doc` attribute value
-is the document identifier, which can hold no quote or angle bracket. A fixture
+is the document identifier, which can hold no quote or angle bracket. Short
+names (a title, a path, a heading, a type) are under `untrusted` with the same
+replacement but without the tags, which would be longer than they are. A fixture
 canary contains a closing tag to test this.
 
-**Claim check** (Requirements 10.3, 10.4) ports the figure and date extraction
+**Claim check** (Requirements 10.3, 10.4; done with the server in task 2.5, since the tool is part of its surface) ports the figure and date extraction
 and the "stated" rules of the plugin's `src/engine/claims.ts`, applied to the
 draft answer the agent submits with `check_claims`, against the evidence of
 the identifiers it cites. The plugin's own `check_claims` checks a vault
@@ -938,6 +940,8 @@ when it has no figure or date), the cited identifiers whose text states its
 figures and dates, and whether it is supported; and the cited identifiers that
 do not resolve to a document the principal can read. The server keeps no
 session state, so the check needs only the answer and its cited identifiers.
+The plugin lets a line that says "(computed" state any figure; a draft answer
+cannot excuse itself that way.
 
 **Abstention**: for a question routed to the graph stage whose linked entities
 have no connecting path within `max_hops`, or whose top reranked score is
@@ -958,6 +962,51 @@ answerable questions.
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
+
+`concept`, `path_to`, and `similar_to` name a document by its identifier, its
+path in the bundle, or its whole title; the other inputs that name one take
+its identifier. A title that several documents have is refused with their
+identifiers. `min_cosine` needs `similar_to` or the mode `semantic`, whose
+score is a cosine. Until phase 3 there is no mode `graph`, and `auto` is
+`hybrid`. A depth or a length beyond its bound is refused; a `limit` is read as
+the nearest it can be. A relationship type that no document uses is refused with
+those that are used, since a mistyped one would look like an answer.
+
+A response is one object. What the server says itself (the instant, totals,
+the offset of the next page) is at its top, and everything that comes from
+documents is under its `untrusted` key:
+
+```json
+{"as_of": "2026-12-17T09:00:00Z", "mode": "hybrid", "reranked": false, "total": 12,
+ "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
+ "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
+   "score": 0.03, "freshness": "fresh", "heading": "...",
+   "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>"}]}}
+```
+
+A refused or failed call is a tool result with `isError`, whose structured
+content is the problem document. Where it must quote documents, such as the
+relationship types in use, it has an `untrusted` key too. A call of a tool that
+does not exist is a protocol error.
+
+```rust
+pub struct Settings {
+    pub file: PathBuf,
+    pub who: Principal,
+    pub embedder: Box<dyn Embedder>,
+    pub reranking: Result<Option<Reranking>, String>,
+    pub log: Box<dyn Fn(&Event) + Send + Sync>,
+}
+impl Engine {
+    pub fn new(settings: Settings) -> Result<Self, ToolError>;
+    pub fn call(&self, tool: &str, arguments: Map<String, Value>) -> Result<Value, Refusal>;
+}
+pub fn serve_stdio(engine: Engine) -> Result<(), ServeError>;
+```
+
+Each call opens the index anew, read-only, so it answers from the last build
+and calls can run at the same time. A panic in one fails that call alone,
+which is why the release build unwinds.
 
 The plugin's `detail` and `response_format` inputs are left out: every
 response is structured content with a fixed shape. The server uses rmcp 3.13
@@ -1274,7 +1323,8 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (5 s, since Qwen3 takes up to 2.9 s for 20 candidates) | Fused order returned with `reranked: false` | 5.4 |
 | Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
-| Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
+| Unsupported protocol revision | Named in a request's own metadata: refused with the supported revisions listed. Asked for in `initialize`: answered with the newest that has one, as the protocol requires, and the client decides | 12.5 |
+| Panic in a tool call | `internal-error` problem; the server goes on | 22.2 |
 | Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
 | Log file cannot be opened | Start-up fails naming the path | 22.1 |
 | Log write fails while serving | The event is dropped; the request is answered | 22.1 |

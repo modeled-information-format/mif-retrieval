@@ -13,11 +13,23 @@ const RRF: f64 = 60.0;
 /// The most documents a search returns.
 pub const DEPTH: usize = 50;
 
+/// How to search.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// By words and by meaning, fused.
+    #[default]
+    Hybrid,
+    /// By meaning alone; the score is the cosine.
+    Semantic,
+}
+
 /// What to search for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query {
     /// The question.
     pub text: String,
+    /// How to search.
+    pub mode: Mode,
     /// The instant the answer is for. Without one it is the instant a date
     /// expression in the question names, else that of the request.
     pub as_of: Option<Instant>,
@@ -60,8 +72,9 @@ pub struct Candidate {
     /// Its passage in the search that ranked it higher; the closest in
     /// meaning when both ranked it the same.
     pub passage: PassageKey,
-    /// The score that ranked it: the reranker's, or else the fused one, each
-    /// times the factors that are switched on. The two cannot be compared.
+    /// The score that ranked it: the reranker's, or else the fused one, or the
+    /// cosine of a search by meaning alone, each times the factors that are
+    /// switched on. They cannot be compared.
     pub score: f64,
 }
 
@@ -112,7 +125,12 @@ impl<'a> Searcher<'a> {
     /// Fails when `index` was built with another model than `embedder`.
     pub fn new(index: &'a Index, embedder: &'a dyn Embedder) -> Result<Self, PipelineError> {
         let id = embedder.id();
-        index.check_embedder(&id.repository, &id.revision, embedder.dims())?;
+        index
+            .check_embedder(&id.repository, &id.revision, embedder.dims())
+            .map_err(|error| PipelineError::Store {
+                stage: Stage::Dense,
+                error,
+            })?;
         Ok(Self {
             index,
             embedder,
@@ -165,7 +183,7 @@ impl<'a> Searcher<'a> {
         vector: &[f32],
         who: &Principal,
         now: Instant,
-    ) -> Result<Found, StoreError> {
+    ) -> Result<Found, PipelineError> {
         let mut stages = StageTimes::default();
         let as_of = stages.time(Stage::Understand, || query.instant(now));
         let filter = Filter {
@@ -174,16 +192,28 @@ impl<'a> Searcher<'a> {
             concept_types: query.concept_types.clone(),
             at: (!query.include_expired).then_some(as_of),
         };
-        let dense = stages.time(Stage::Dense, || self.index.dense(vector, &filter, who))?;
-        let lexical = stages.time(Stage::Lexical, || {
-            self.index.lexical(&query.text, &filter, who)
-        })?;
-        let mut documents = stages.time(Stage::Fuse, || fuse([dense, lexical]));
+        let failed = |stage| move |error| PipelineError::Store { stage, error };
+        let dense = stages
+            .time(Stage::Dense, || self.index.dense(vector, &filter, who))
+            .map_err(failed(Stage::Dense))?;
+        let mut documents = match query.mode {
+            Mode::Semantic => closest(dense),
+            Mode::Hybrid => {
+                let lexical = stages
+                    .time(Stage::Lexical, || {
+                        self.index.lexical(&query.text, &filter, who)
+                    })
+                    .map_err(failed(Stage::Lexical))?;
+                stages.time(Stage::Fuse, || fuse([dense, lexical]))
+            },
+        };
         let reranked = match self.reranking {
             None => Reranked::Off,
-            Some(reranking) => stages.time(Stage::Rerank, || {
-                self.rerank(reranking, &query.text, &mut documents, who)
-            })?,
+            Some(reranking) => stages
+                .time(Stage::Rerank, || {
+                    self.rerank(reranking, &query.text, &mut documents, who)
+                })
+                .map_err(failed(Stage::Rerank))?,
         };
         let first = match (&reranked, self.reranking) {
             (Reranked::Yes, Some(reranking)) => reranking.candidates().min(documents.len()),
@@ -191,8 +221,8 @@ impl<'a> Searcher<'a> {
         };
         // A reranked document stays ahead of those that were not.
         let (best, rest) = documents.split_at_mut(first);
-        self.weigh(best, as_of, who)?;
-        self.weigh(rest, as_of, who)?;
+        self.weigh(best, as_of, who).map_err(failed(Stage::Fuse))?;
+        self.weigh(rest, as_of, who).map_err(failed(Stage::Fuse))?;
         Ok(Found {
             as_of,
             documents,
@@ -243,6 +273,16 @@ impl<'a> Searcher<'a> {
         documents.sort_by(|a, b| b.score.total_cmp(&a.score));
         Ok(())
     }
+}
+
+/// The first [`DEPTH`] documents of one list, with the scores they have there.
+fn closest(hits: Vec<Hit>) -> Vec<Candidate> {
+    let candidates = hits.into_iter().take(DEPTH).map(|hit| Candidate {
+        doc: hit.doc,
+        passage: hit.passage,
+        score: hit.score,
+    });
+    candidates.collect()
 }
 
 /// The best [`DEPTH`] documents of `lists` by RRF.

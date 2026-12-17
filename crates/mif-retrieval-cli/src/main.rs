@@ -5,8 +5,10 @@ mod entities;
 mod eval;
 mod index;
 mod log;
+mod open;
 mod run;
 mod search;
+mod serve;
 mod settings;
 
 use std::io::Write;
@@ -30,6 +32,9 @@ enum Command {
     Index(index::IndexArgs),
     /// Search the index of a bundle.
     Search(search::SearchArgs),
+    /// Serve the index of a bundle to an agent, over the Model Context
+    /// Protocol.
+    Serve(serve::ServeArgs),
     /// Entities that may be one: list, accept, and take back.
     #[command(subcommand)]
     Entities(entities::EntitiesCommand),
@@ -75,6 +80,7 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Index(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Search(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Serve(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Entities(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Eval(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
     };

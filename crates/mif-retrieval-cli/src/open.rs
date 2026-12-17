@@ -1,0 +1,87 @@
+//! What `search` and `serve` need: an index, who asks, and the search models.
+
+use std::path::PathBuf;
+
+use clap::Args;
+use mif_retrieval_core::{Principal, Scope};
+use mif_retrieval_models::Embedder;
+use mif_retrieval_pipeline::Reranking;
+
+use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle, must_be_indexed};
+
+#[derive(Debug, Args)]
+pub struct OpenArgs {
+    /// The folder of the bundle.
+    root: PathBuf,
+    /// The index file [default: the one that `index` writes].
+    #[arg(long, value_name = "FILE")]
+    index: Option<PathBuf>,
+    /// The configuration file [default:
+    /// $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one].
+    #[arg(long, value_name = "FILE")]
+    config: Option<PathBuf>,
+    /// The search models [default: the built-in ones].
+    #[arg(long, value_name = "FILE")]
+    models: Option<PathBuf>,
+    /// Search as one who may read this scope, such as local/_shared. May be
+    /// repeated [default: the configuration file's `principal.scopes`, or else
+    /// local/_local and local/_shared].
+    #[arg(long, value_name = "SCOPE")]
+    scope: Vec<Scope>,
+    /// Rerank this many of the best documents: 0, 10 or 20 [default: the
+    /// configuration file's `rerank_candidates`, or else 0].
+    #[arg(long, value_name = "COUNT")]
+    rerank_candidates: Option<RerankCandidates>,
+    /// The reranker, by its name in the search models [default: the
+    /// configuration file's `reranker`, or else the one those select].
+    #[arg(long, value_name = "NAME")]
+    reranker: Option<String>,
+}
+
+/// An index to search, and the models to do it with.
+pub struct Opened {
+    /// The index file.
+    pub file: PathBuf,
+    /// Who asks.
+    pub who: Principal,
+    /// The embedding model.
+    pub embedder: Box<dyn Embedder>,
+    /// The reranking, if any, or why it cannot be had.
+    pub reranking: Result<Option<Reranking>, String>,
+}
+
+impl OpenArgs {
+    /// The folders and the configuration file.
+    pub fn configuration(&self) -> Result<(Folders, Config), CommandError> {
+        let folders = Folders::of_environment()?;
+        let config = Config::load(self.config.as_deref(), &folders)?;
+        Ok((folders, config))
+    }
+
+    /// Finds the index and loads the models.
+    pub fn open(self, folders: &Folders, config: Config) -> Result<Opened, CommandError> {
+        let root = bundle(&self.root)?;
+        let file = config.index_file(self.index, folders, &root);
+        must_be_indexed(&file)?;
+        let who = config.principal.with(self.scope);
+        let mut models = config.search_models(self.models.as_ref())?;
+        let candidates = self.rerank_candidates.unwrap_or(config.rerank_candidates).0;
+        if let Some(name) = self.reranker.or(config.reranker).filter(|_| candidates > 0) {
+            models = models.with_reranker(&name)?;
+        }
+        let embedder = models.load_embedder()?;
+        let reranking = match candidates {
+            0 => Ok(None),
+            _ => models
+                .load_reranker()
+                .map(|reranker| Some(Reranking::new(reranker, candidates)))
+                .map_err(|error| error.to_string()),
+        };
+        Ok(Opened {
+            file,
+            who,
+            embedder,
+            reranking,
+        })
+    }
+}

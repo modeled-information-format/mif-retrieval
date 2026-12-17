@@ -1,0 +1,39 @@
+//! `mif-retrieval serve`.
+
+use clap::Args;
+use mif_retrieval_mcp::{Engine, Settings, serve_stdio};
+
+use crate::log::{Log, LogArgs};
+use crate::open::OpenArgs;
+use crate::settings::CommandError;
+
+#[derive(Debug, Args)]
+pub struct ServeArgs {
+    #[command(flatten)]
+    open: OpenArgs,
+    /// Serve over standard input and output, for a client that starts this
+    /// program itself.
+    #[arg(long, required = true)]
+    stdio: bool,
+    #[command(flatten)]
+    log: LogArgs,
+}
+
+impl ServeArgs {
+    /// Serves until the client leaves.
+    pub fn run(self) -> Result<String, CommandError> {
+        let (folders, mut config) = self.open.configuration()?;
+        let log = Log::open(self.log, std::mem::take(&mut config.log))?;
+        log.take_panics();
+        let opened = self.open.open(&folders, config)?;
+        let engine = Engine::new(Settings {
+            file: opened.file,
+            who: opened.who,
+            embedder: opened.embedder,
+            reranking: opened.reranking,
+            log: Box::new(move |event| log.write(event)),
+        })?;
+        serve_stdio(engine)?;
+        Ok(String::new())
+    }
+}

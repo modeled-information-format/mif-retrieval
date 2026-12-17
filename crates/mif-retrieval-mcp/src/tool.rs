@@ -1,0 +1,119 @@
+//! The tools, in the order they are listed.
+
+use std::sync::Arc;
+
+use rmcp::handler::server::common::schema_for_type;
+use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
+
+use crate::args;
+
+/// A tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Search,
+    GetConcept,
+    ListRelationships,
+    ExpandNeighborhood,
+    FindPath,
+    ListDependents,
+    CheckClaims,
+    ListChanges,
+}
+
+impl Tool {
+    /// Every tool, as they are listed (Requirement 12.3).
+    pub const ALL: [Self; 8] = [
+        Self::Search,
+        Self::GetConcept,
+        Self::ListRelationships,
+        Self::ExpandNeighborhood,
+        Self::FindPath,
+        Self::ListDependents,
+        Self::CheckClaims,
+        Self::ListChanges,
+    ];
+
+    /// The tool that a client calls `name`.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tool| tool.name() == name)
+    }
+
+    /// What a client calls it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Search => "mif_retrieval_search",
+            Self::GetConcept => "mif_retrieval_get_concept",
+            Self::ListRelationships => "mif_retrieval_list_relationships",
+            Self::ExpandNeighborhood => "mif_retrieval_expand_neighborhood",
+            Self::FindPath => "mif_retrieval_find_path",
+            Self::ListDependents => "mif_retrieval_list_dependents",
+            Self::CheckClaims => "mif_retrieval_check_claims",
+            Self::ListChanges => "mif_retrieval_list_changes",
+        }
+    }
+
+    const fn description(self) -> &'static str {
+        match self {
+            Self::Search => {
+                "Find documents for a question, by words and by meaning, or the documents nearest \
+                 in meaning to one (similar_to). Each result has its best passage. A superseded \
+                 document is listed under the one that replaced it. A date in the question, or \
+                 as_of, asks for what held then."
+            },
+            Self::GetConcept => {
+                "Read one document: its text or one section of it, how fresh it is, what replaces \
+                 it, and how many relationships it has of each type; with include, also its \
+                 citations, provenance, and entities."
+            },
+            Self::ListRelationships => {
+                "List the typed relationships of one document or several, those they declare and \
+                 those declared to them. Compare several with combine, follow more hops with depth \
+                 or one type per hop with path, or find the chain to a second document with \
+                 path_to."
+            },
+            Self::ExpandNeighborhood => {
+                "The documents around one document, one or two hops out, with every relationship \
+                 among them, nearest first."
+            },
+            Self::FindPath => {
+                "The shortest paths between two documents, each with the relationships that lead \
+                 from one document to the next."
+            },
+            Self::ListDependents => {
+                "The lines in other documents that rest on statements of one document that \
+                 changed. Give the old lines; the answer says where they are repeated or built on."
+            },
+            Self::CheckClaims => {
+                "Check a draft answer before giving it: whether the documents it cites state the \
+                 figures and dates in each sentence. Withhold the sentences that are not \
+                 supported. A sentence without a figure or date is not checked."
+            },
+            Self::ListChanges => {
+                "What changed between two dates: documents that were replaced, and documents that \
+                 stopped holding."
+            },
+        }
+    }
+
+    fn schema(self) -> Arc<JsonObject> {
+        match self {
+            Self::Search => schema_for_type::<args::Search>(),
+            Self::GetConcept => schema_for_type::<args::GetConcept>(),
+            Self::ListRelationships => schema_for_type::<args::ListRelationships>(),
+            Self::ExpandNeighborhood => schema_for_type::<args::ExpandNeighborhood>(),
+            Self::FindPath => schema_for_type::<args::FindPath>(),
+            Self::ListDependents => schema_for_type::<args::ListDependents>(),
+            Self::CheckClaims => schema_for_type::<args::CheckClaims>(),
+            Self::ListChanges => schema_for_type::<args::ListChanges>(),
+        }
+    }
+
+    /// The tool as a client is told of it.
+    pub fn listed(self) -> Listed {
+        let annotations = ToolAnnotations::new()
+            .read_only(true)
+            .idempotent(true)
+            .open_world(false);
+        Listed::new(self.name(), self.description(), self.schema()).with_annotations(annotations)
+    }
+}

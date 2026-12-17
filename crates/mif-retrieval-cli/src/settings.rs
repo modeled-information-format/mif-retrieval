@@ -9,6 +9,7 @@ use mif_ontology::CalibrationConfig;
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
 use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
+use mif_retrieval_mcp::{ServeError, ToolError};
 use mif_retrieval_models::{ModelError, Models};
 use mif_retrieval_pipeline::PipelineError;
 use mif_retrieval_store::StoreError;
@@ -37,6 +38,12 @@ pub enum CommandError {
     /// Searching failed.
     #[error(transparent)]
     Pipeline(#[from] PipelineError),
+    /// The server failed.
+    #[error(transparent)]
+    Tool(#[from] ToolError),
+    /// The server stopped.
+    #[error(transparent)]
+    Serve(#[from] ServeError),
     /// The embedding model failed.
     #[error(transparent)]
     Model(#[from] ModelError),
@@ -49,6 +56,8 @@ impl ToProblem for CommandError {
             Self::Store(error) => error.to_problem(),
             Self::Pipeline(error) => error.to_problem(),
             Self::Model(error) => error.to_problem(),
+            Self::Tool(error) => error.to_problem(),
+            Self::Serve(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
                 slug: "invalid-config",
                 version: "v1",

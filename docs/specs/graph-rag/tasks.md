@@ -309,13 +309,13 @@ Its acceptance, task 4.5, is the entry condition of the
         `docs/reference/plugin-parity.md`
   - _Requirements: 7.5; Design: Parity, Testing strategy_
 
-- [ ] 2.5 Serve the tools over standard input and output
-  - [ ] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
+- [x] 2.5 Serve the tools over standard input and output
+  - [x] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
         tool order, strict schemas, and the eight tools with the inputs in the design's table
-  - [ ] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
+  - [x] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
-  - [ ] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
-  - [ ] 2.5.4 One `request` event per tool call and a `stage` warning per fallback or failure; the
+  - [x] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
+  - [x] 2.5.4 One `request` event per tool call and a `stage` warning per fallback or failure; the
         canary tests over the running server at the most verbose level, with standard output
         holding only protocol messages
   - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,

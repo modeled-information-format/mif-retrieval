@@ -1,37 +1,22 @@
 //! `mif-retrieval search`.
 
 use std::fmt::Write;
-use std::path::PathBuf;
 
 use clap::Args;
-use mif_retrieval_core::{Instant, Principal, Scope};
-use mif_retrieval_pipeline::{DEPTH, Found, Query, Reranked, Reranking, Searcher};
+use mif_retrieval_core::{Instant, Principal};
+use mif_retrieval_pipeline::{DEPTH, Found, Mode, Query, Reranked, Searcher};
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
-use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle, must_be_indexed};
+use crate::open::OpenArgs;
+use crate::settings::CommandError;
 
 #[derive(Debug, Args)]
 pub struct SearchArgs {
-    /// The folder of the bundle.
-    root: PathBuf,
+    #[command(flatten)]
+    open: OpenArgs,
     /// The question.
     question: String,
-    /// The index file [default: the one that `index` writes].
-    #[arg(long, value_name = "FILE")]
-    index: Option<PathBuf>,
-    /// The configuration file [default:
-    /// $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one].
-    #[arg(long, value_name = "FILE")]
-    config: Option<PathBuf>,
-    /// The search models [default: the built-in ones].
-    #[arg(long, value_name = "FILE")]
-    models: Option<PathBuf>,
-    /// Search as one who may read this scope, such as local/_shared. May be
-    /// repeated [default: the configuration file's `principal.scopes`, or else
-    /// local/_local and local/_shared].
-    #[arg(long, value_name = "SCOPE")]
-    scope: Vec<Scope>,
     /// Search what held at this date or time [default: the first date in the
     /// question, or else now].
     #[arg(long, value_name = "DATE")]
@@ -48,14 +33,6 @@ pub struct SearchArgs {
     /// Search this concept type. May be repeated.
     #[arg(long, value_name = "TYPE")]
     concept_type: Vec<String>,
-    /// Rerank this many of the best documents: 0, 10 or 20 [default: the
-    /// configuration file's `rerank_candidates`, or else 0].
-    #[arg(long, value_name = "COUNT")]
-    rerank_candidates: Option<RerankCandidates>,
-    /// The reranker, by its name in the search models [default: the
-    /// configuration file's `reranker`, or else the one those select].
-    #[arg(long, value_name = "NAME")]
-    reranker: Option<String>,
     /// The most documents to show, up to 50.
     #[arg(long, default_value_t = 10)]
     limit: usize,
@@ -95,41 +72,30 @@ impl SearchArgs {
                 "--limit must be from 1 to {DEPTH}"
             )));
         }
-        let folders = Folders::of_environment()?;
-        let config = Config::load(self.config.as_deref(), &folders)?;
-        let root = bundle(&self.root)?;
-        let file = config.index_file(self.index, &folders, &root);
-        must_be_indexed(&file)?;
-        let who = config.principal.with(self.scope);
+        let (folders, config) = self.open.configuration()?;
+        let opened = self.open.open(&folders, config)?;
         let query = Query {
             text: self.question,
+            mode: Mode::Hybrid,
             as_of: self.as_of,
             include_expired: self.include_expired,
             namespaces: self.namespace,
             entity_types: self.entity_type,
             concept_types: self.concept_type,
         };
-        let mut models = config.search_models(self.models.as_ref())?;
-        let candidates = self.rerank_candidates.unwrap_or(config.rerank_candidates).0;
-        if let Some(name) = self.reranker.or(config.reranker).filter(|_| candidates > 0) {
-            models = models.with_reranker(&name)?;
-        }
-        let embedder = models.load_embedder()?;
-        let index = Index::open_read_only(&file)?;
-        let (reranking, problem) = match candidates {
-            0 => (None, None),
-            _ => match models.load_reranker() {
-                Ok(reranker) => (Some(Reranking::new(reranker, candidates)), None),
-                // The answer is worth more than its order.
-                Err(error) => (None, Some(error.to_string())),
-            },
+        let index = Index::open_read_only(&opened.file)?;
+        let (reranking, problem) = match opened.reranking {
+            Ok(reranking) => (reranking, None),
+            // The answer is worth more than its order.
+            Err(problem) => (None, Some(problem)),
         };
-        let searcher = Searcher::new(&index, embedder.as_ref())?.with_reranking(reranking.as_ref());
-        let mut found = searcher.search(&query, &who, Instant::now())?;
+        let searcher =
+            Searcher::new(&index, opened.embedder.as_ref())?.with_reranking(reranking.as_ref());
+        let mut found = searcher.search(&query, &opened.who, Instant::now())?;
         if let Some(problem) = problem {
             found.reranked = Reranked::Failed(problem);
         }
-        let answer = answer(&index, found, &who, self.limit)?;
+        let answer = answer(&index, found, &opened.who, self.limit)?;
         if self.json {
             let text = serde_json::to_string_pretty(&answer);
             return text
