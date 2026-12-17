@@ -129,6 +129,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -986,6 +996,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "globset"
+version = "0.4.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
+dependencies = [
+ "aho-corasick",
+ "bstr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1492,6 +1514,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mif-ontology"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "466093e4e43ea3c8477b22f82a7bfe5b48bc507b9c5c6414eed3aa9763ff90fd"
+dependencies = [
+ "jsonschema",
+ "mif-core",
+ "mif-problem",
+ "mif-schema",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mif-problem"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1553,14 +1591,19 @@ version = "0.1.0"
 name = "mif-retrieval-ingest"
 version = "0.1.0"
 dependencies = [
+ "globset",
+ "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
+ "mif-retrieval-store",
  "mif-schema",
  "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -1579,7 +1622,9 @@ version = "0.1.0"
 name = "mif-retrieval-store"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "mif-problem",
+ "mif-retrieval-core",
  "rusqlite",
  "serde_json",
  "thiserror 2.0.21",

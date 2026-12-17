@@ -49,7 +49,9 @@ mod read {
 
     fn read(markdown: &str) -> (Option<ReadDocument>, BuildReport) {
         let mut report = BuildReport::default();
-        let document = checking(PersonalDataCheck::Report).read(PATH, markdown, &mut report);
+        let document = checking(PersonalDataCheck::Report)
+            .read(PATH, markdown, &mut report)
+            .map(|reading| reading.document);
         (document, report)
     }
 
@@ -97,7 +99,8 @@ mod read {
         let mut report = BuildReport::default();
         let document = checking(PersonalDataCheck::Report)
             .read(path, &text, &mut report)
-            .unwrap();
+            .unwrap()
+            .document;
         for text in [document.projection.to_string(), document.body.clone()] {
             assert!(
                 !text.contains("CANARY") && !text.contains("rival"),
@@ -243,7 +246,10 @@ mod read {
         let path = "board/notes/invented-contacts.md";
         let text = std::fs::read_to_string(fixtures("corpus").join(path)).unwrap();
         let mut report = BuildReport::default();
-        let document = Reader::default().read(path, &text, &mut report).unwrap();
+        let document = Reader::default()
+            .read(path, &text, &mut report)
+            .unwrap()
+            .document;
         assert_eq!(report, BuildReport::default());
         let contacts = [
             "wren.hollis@quillmere.example",

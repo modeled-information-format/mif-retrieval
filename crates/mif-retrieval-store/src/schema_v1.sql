@@ -4,7 +4,7 @@ CREATE TABLE doc_meta (
   id TEXT PRIMARY KEY, acl_scope TEXT NOT NULL, source TEXT NOT NULL,
   title TEXT, namespace TEXT, concept_type TEXT, entity_type TEXT,
   ontology_id TEXT, ontology_version TEXT, summary TEXT,
-  created TEXT, modified TEXT, valid_from TEXT, valid_until TEXT, recorded_at TEXT, ttl TEXT,
+  created TEXT, modified TEXT, valid_from TEXT, valid_until TEXT, recorded_at TEXT, ttl TEXT, lapses_at TEXT,
   decay_model TEXT, half_life TEXT, decay_strength REAL, last_reinforced TEXT, last_accessed TEXT,
   access_count INTEGER, reinforcement_history TEXT,
   trust_level TEXT, confidence REAL, source_type TEXT, release TEXT,

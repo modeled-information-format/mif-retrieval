@@ -16,9 +16,9 @@ publish = false
 workspace = true
 
 [dependencies]
+chrono.workspace = true
 mif-problem.workspace = true
+mif-retrieval-core.workspace = true
 rusqlite.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+thiserror.workspace = true

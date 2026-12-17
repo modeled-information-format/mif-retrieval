@@ -14,7 +14,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// An open index file.
 #[derive(Debug)]
 pub struct Index {
-    conn: Connection,
+    pub(crate) conn: Connection,
     version: i64,
 }
 

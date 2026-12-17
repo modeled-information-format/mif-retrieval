@@ -34,6 +34,26 @@ pub struct Reader {
     pub personal_data: PersonalDataCheck,
 }
 
+impl PersonalDataCheck {
+    /// The setting as it is written.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Report => "report",
+            Self::Block => "block",
+        }
+    }
+}
+
+/// A document that was read and is to be indexed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// The document, without hidden text.
+    pub document: ReadDocument,
+    /// The number of personal-data findings.
+    pub personal_data: usize,
+}
+
 impl Reader {
     /// Reads the Markdown document at bundle path `path`.
     ///
@@ -41,12 +61,7 @@ impl Reader {
     /// and the edges. Returns `None`, with the reason in `report`, for a
     /// document that is not to be indexed (Requirement 1.8). What was removed
     /// and, when asked, where personal data is go to `report` either way.
-    pub fn read(
-        &self,
-        path: &str,
-        markdown: &str,
-        report: &mut BuildReport,
-    ) -> Option<ReadDocument> {
+    pub fn read(&self, path: &str, markdown: &str, report: &mut BuildReport) -> Option<Reading> {
         let visible = strip_invisible(markdown);
         let mut result = read_valid(path, &visible);
         let findings = match self.personal_data {
@@ -77,7 +92,10 @@ impl Reader {
                         removed_bytes,
                     });
                 }
-                Some(document)
+                Some(Reading {
+                    document,
+                    personal_data: count,
+                })
             },
             Err(error) => {
                 report.skipped.push(Skipped {

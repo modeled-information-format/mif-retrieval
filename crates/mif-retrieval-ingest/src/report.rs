@@ -15,6 +15,8 @@ pub struct BuildReport {
     pub cleaned: Vec<Cleaned>,
     /// Documents that hold personal data, indexed or not.
     pub personal_data: Vec<Flagged>,
+    /// What else there is to know about documents that were read.
+    pub notices: Vec<Notice>,
 }
 
 /// A document that was not indexed.
@@ -42,4 +44,40 @@ pub struct Flagged {
     pub path: String,
     /// Where, and of what kind.
     pub findings: Vec<Finding>,
+}
+
+/// Something to know about a document that did not keep it out of the index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Notice {
+    /// Bundle-relative path.
+    pub path: String,
+    /// What it is.
+    #[serde(flatten)]
+    pub kind: NoticeKind,
+}
+
+/// The kinds of [`Notice`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "notice", rename_all = "kebab-case")]
+pub enum NoticeKind {
+    /// A date or duration could not be read, so the index goes without it.
+    UnusableValue {
+        /// The field, such as `temporal.validUntil`.
+        field: String,
+    },
+    /// The document declares another version of its ontology than the one
+    /// that was loaded.
+    OntologyVersion {
+        /// The ontology.
+        id: String,
+        /// The version the document declares.
+        declared: String,
+        /// The version that was loaded.
+        loaded: String,
+    },
+    /// The definition of the document's ontology was not found.
+    OntologyNotLoaded {
+        /// The ontology.
+        id: String,
+    },
 }

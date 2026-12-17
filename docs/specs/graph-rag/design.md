@@ -253,7 +253,11 @@ statistics (Requirement 11.4); an edge into a scope the principal does not
 hold is masked by the same `acl_scope` filter on its target.
 
 **Scope assignment** (D20). `scopes.toml` lists rules in order; each has a
-`namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. The
+`namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. A
+namespace prefix matches whole segments (`board` matches `board/notes`, not
+`boarding`), and `*` in a glob stays within a folder where `**` does not. A
+pattern that can match nothing, such as one with a leading slash, is refused,
+because its documents would otherwise get the default scope unnoticed. The
 first match wins; an optional `default` applies when none matches; with no
 default, the document is skipped and listed in the build report (Requirement
 1.10). The default file has the rules `_shared/**` to `local/_shared` and
@@ -420,6 +424,10 @@ number, because identifiers and timestamps look the same.
 | `summary` | `doc_meta.summary` | Used in context lines |
 | Release file `release` | `doc_meta.release` | The release version the record was last loaded from |
 
+A date or duration that cannot be read is left empty and listed in the build
+report, as is a document whose ontology version differs from the loaded
+definition's, or whose ontology was not found under `.mif/ontologies`.
+
 Every edge row also records `origin_doc`, the document whose frontmatter or
 body produced it, and `indexed_at`. An incremental update deletes the rows
 whose `origin_doc` is the changed document, derived inverses included, and
@@ -548,7 +556,7 @@ CREATE TABLE doc_meta (
   id TEXT PRIMARY KEY, acl_scope TEXT NOT NULL, source TEXT NOT NULL,
   title TEXT, namespace TEXT, concept_type TEXT, entity_type TEXT,
   ontology_id TEXT, ontology_version TEXT, summary TEXT,
-  created TEXT, modified TEXT, valid_from TEXT, valid_until TEXT, recorded_at TEXT, ttl TEXT,
+  created TEXT, modified TEXT, valid_from TEXT, valid_until TEXT, recorded_at TEXT, ttl TEXT, lapses_at TEXT,
   decay_model TEXT, half_life TEXT, decay_strength REAL, last_reinforced TEXT, last_accessed TEXT,
   access_count INTEGER, reinforcement_history TEXT,
   trust_level TEXT, confidence REAL, source_type TEXT, release TEXT,
@@ -608,6 +616,10 @@ external-content full-text tables in step with every insert, delete, and
 update (Requirement 2.6). `entities.source_doc` and `aliases.source_doc` name
 the document an entity or alias came from, so a removed document's entity
 rows and aliases are deleted with it.
+
+Instants are stored in UTC with six fractional digits, so that text order is
+time order; a year past 9999 is stored as the end of 9999. `lapses_at` is `recorded_at`, else `created`, plus `ttl`: a query
+at an instant asks that it be before both `valid_until` and `lapses_at`.
 
 Vectors are little-endian `f32` with no header, as `mif-store` stores them.
 Migrations follow `mif-store`'s pattern: one `MIGRATE_Vn_SQL` constant per
@@ -1022,6 +1034,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Partial incremental update | Transaction rolled back for that document | 2.5 |
 | Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
 | Another program's database, or not a database | `not-an-index` problem; the file is left unchanged | 3.1 |
+| Two documents with one identifier | `duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
 | Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
