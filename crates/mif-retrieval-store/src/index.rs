@@ -1,7 +1,7 @@
 //! Opening the index file.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
@@ -137,7 +137,22 @@ fn immutable_uri(path: &Path) -> String {
 
 /// Switches to write-ahead logging, so that readers and the indexer do not
 /// block each other, and migrates.
+///
+/// SQLite refuses that switch at once, without the connection's own wait, when
+/// another process is making it too, so it is tried again for as long.
 fn prepare(conn: &mut Connection) -> rusqlite::Result<()> {
+    let start = Instant::now();
+    loop {
+        match try_prepare(conn) {
+            Err(e) if is_busy(&e) && start.elapsed() < BUSY_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(5));
+            },
+            result => return result,
+        }
+    }
+}
+
+fn try_prepare(conn: &mut Connection) -> rusqlite::Result<()> {
     if version(conn)? < SCHEMA_VERSION {
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
     }
@@ -185,4 +200,8 @@ fn damaged_or(
 
 fn is_read_only(error: &rusqlite::Error) -> bool {
     error.sqlite_error_code() == Some(ErrorCode::ReadOnly)
+}
+
+fn is_busy(error: &rusqlite::Error) -> bool {
+    error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
 }
