@@ -9,6 +9,7 @@ use mif_retrieval_core::{Event, Instant, Principal};
 use mif_retrieval_ingest::{Extractor, Indexer, Ontologies, PersonalDataCheck, Reader, ScopeRules};
 use mif_retrieval_mcp::{Engine, Settings};
 use mif_retrieval_models::{Embedder, ModelError, ModelId};
+use mif_retrieval_pipeline::Routing;
 use mif_retrieval_store::Index;
 use serde_json::{Value, json};
 
@@ -111,6 +112,8 @@ pub fn engine(
         who: principal(scopes)?,
         embedder: Box::new(Words::new()),
         reranking: Ok(None),
+        routing: Routing::built_in()?,
+        calibration: CalibrationConfig::default(),
         log: Box::new(log),
     })?)
 }

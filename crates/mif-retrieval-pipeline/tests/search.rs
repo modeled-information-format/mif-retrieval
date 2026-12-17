@@ -6,7 +6,7 @@ mod search {
 
     use mif_retrieval_core::{Instant, Principal};
     use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
-    use mif_retrieval_pipeline::{Factors, Found, Query, Reranked, Reranking, Searcher};
+    use mif_retrieval_pipeline::{Factors, Found, Mode, Query, Reranked, Reranking, Searcher};
     use mif_retrieval_store::Index;
     use rusqlite::Connection;
 
@@ -118,6 +118,8 @@ mod search {
             .with_factors(factors);
         let query = Query {
             text: question.to_string(),
+            // Where the factors are the caller's and not the routing's.
+            mode: Mode::Hybrid,
             ..Query::default()
         };
         let now = Instant::parse("2026-01-01").unwrap();

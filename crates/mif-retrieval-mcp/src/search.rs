@@ -70,10 +70,12 @@ impl Engine {
         check(&asked)?;
         let query = Query {
             text: asked.query.clone().unwrap_or_default(),
-            mode: if asked.similar_to.is_some() || asked.mode == args::Mode::Semantic {
-                Mode::Semantic
-            } else {
-                Mode::Hybrid
+            mode: match asked.mode {
+                _ if asked.similar_to.is_some() => Mode::Semantic,
+                args::Mode::Auto => Mode::Auto,
+                args::Mode::Hybrid => Mode::Hybrid,
+                args::Mode::Semantic => Mode::Semantic,
+                args::Mode::Graph => Mode::Graph,
             },
             as_of: asked.as_of,
             include_expired: asked.include_expired,
@@ -119,6 +121,8 @@ impl Engine {
             },
             mode: if query.mode == Mode::Semantic {
                 "semantic"
+            } else if found.graph.is_some() {
+                "graph"
             } else {
                 "hybrid"
             },
@@ -133,10 +137,12 @@ impl Engine {
     fn find(&self, query: &Query, now: Instant, work: &mut Work<'_>) -> Result<Found, ToolError> {
         work.begins(Stage::Lexical)?;
         let settings = &self.settings;
-        let reranks = query.mode == Mode::Hybrid;
+        let reranks = query.mode != Mode::Semantic;
         let reranking = settings.reranking.as_ref().ok().and_then(Option::as_ref);
         let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?
-            .with_reranking(reranking.filter(|_| reranks));
+            .with_reranking(reranking.filter(|_| reranks))
+            .with_routing(settings.routing.clone())
+            .with_calibration(settings.calibration.clone());
         let found = searcher.search(query, &settings.who, now)?;
         work.stages.0.extend(found.stages.0.clone());
         work.not_reranked = reranks
@@ -205,7 +211,7 @@ fn check(asked: &args::Search) -> Result<(), ToolError> {
         (Some(query), None) if query.trim().is_empty() || query.chars().count() > MAX_QUERY => {
             return refuse("`query` must have from 1 to 1,000 characters");
         },
-        (None, Some(_)) if asked.mode == args::Mode::Hybrid => {
+        (None, Some(_)) if matches!(asked.mode, args::Mode::Hybrid | args::Mode::Graph) => {
             return refuse("`similar_to` is by meaning alone; leave out `mode`");
         },
         _ => {},

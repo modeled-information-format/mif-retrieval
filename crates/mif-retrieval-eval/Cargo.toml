@@ -21,6 +21,7 @@ mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-store.workspace = true
 mif-retrieval-core.workspace = true
+mif-retrieval-graph.workspace = true
 mif-retrieval-ingest.workspace = true
 mif-retrieval-models.workspace = true
 mif-retrieval-pipeline.workspace = true

@@ -11,9 +11,10 @@ mod harness {
         AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER,
         Embedded, EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage,
         PipelineIndex, Ranking, Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode,
-        StoreIndex, read_gold, run_arm, score, summarize,
+        Setup, StoreIndex, read_gold, run_arm, score, summarize,
     };
     use mif_retrieval_models::{Embedder, ModelId, Models};
+    use mif_retrieval_pipeline::Routing;
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -338,7 +339,14 @@ mod harness {
         let (corpus, _, rules) = fixture();
         let index = pipeline("scopes", &corpus, &rules);
         let recorded = recorded();
-        let arm = index.arm(&recorded, None).unwrap();
+        let arm = index
+            .arm(
+                "pipeline",
+                &recorded,
+                None,
+                &Setup::new(Routing::built_in().unwrap()),
+            )
+            .unwrap();
         let vector = vec![0.1; recorded.dims()];
         let seen = |principal: &Principal| -> Vec<DocId> {
             let ranking = arm.rank(&Asked {

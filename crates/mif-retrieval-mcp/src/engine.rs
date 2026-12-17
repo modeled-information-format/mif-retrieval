@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::time::Instant as Clock;
 
+use mif_ontology::CalibrationConfig;
 use mif_problem::ToProblem;
 use mif_retrieval_core::{
     DocId, Event, EventId, Instant, Outcome, Principal, ProblemType, Stage, StageResult,
@@ -11,7 +12,7 @@ use mif_retrieval_core::{
 };
 use mif_retrieval_graph::Graph;
 use mif_retrieval_models::Embedder;
-use mif_retrieval_pipeline::{Reranking, Searcher};
+use mif_retrieval_pipeline::{Reranking, Routing, Searcher};
 use mif_retrieval_store::{DocRows, Index};
 use serde_json::{Map, Value, json};
 
@@ -36,6 +37,10 @@ pub struct Settings {
     /// The reranking, if any, or why it cannot be had; the answers then come
     /// without it.
     pub reranking: Result<Option<Reranking>, String>,
+    /// What each kind of question is searched for with.
+    pub routing: Routing,
+    /// How alike a question must be to an entity to be about it.
+    pub calibration: CalibrationConfig,
     /// Where events go.
     pub log: Log,
 }

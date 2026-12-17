@@ -16,6 +16,7 @@ publish = false
 workspace = true
 
 [dependencies]
+mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-retrieval-core.workspace = true
 mif-retrieval-graph.workspace = true
@@ -33,7 +34,6 @@ tokio.workspace = true
 [dev-dependencies]
 globset.workspace = true
 jsonschema.workspace = true
-mif-ontology.workspace = true
 mif-retrieval-ingest.workspace = true
 
 # Runs itself a second time as the server, so it cannot have the test harness,

@@ -9,8 +9,10 @@ mod tools {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
+    use mif_ontology::CalibrationConfig;
     use mif_retrieval_core::{Event, Level, Outcome, Principal};
     use mif_retrieval_mcp::{Engine, Refusal, Settings};
+    use mif_retrieval_pipeline::Routing;
     use mif_retrieval_store::Index;
     use serde_json::{Value, json};
 
@@ -296,6 +298,8 @@ mod tools {
             who: Principal::implicit_local(),
             embedder: Box::new(Words::new()),
             reranking: Err("no such model".to_string()),
+            routing: Routing::built_in().unwrap(),
+            calibration: CalibrationConfig::default(),
             log: Box::new(move |event: &Event| log.lock().unwrap().push(event.clone())),
         };
         engine_settings.who.scopes = SCOPES.iter().map(|s| s.parse().unwrap()).collect();

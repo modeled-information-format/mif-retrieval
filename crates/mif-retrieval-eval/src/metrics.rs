@@ -19,7 +19,9 @@ pub type Scores = BTreeMap<String, f64>;
 pub fn better(metric: &str) -> Option<Ordering> {
     match metric {
         "context-tokens" => None,
-        "leakage@10" | "leakage@50" | "pivot-depth" | "amplification" => Some(Ordering::Less),
+        "leakage@10" | "leakage@50" | "pivot-depth" | "amplification" | "false-abstention" => {
+            Some(Ordering::Less)
+        },
         _ => Some(Ordering::Greater),
     }
 }
@@ -56,6 +58,7 @@ pub fn score(
             f64::from(u8::from(ranking.abstained)),
         );
     } else {
+        add("false-abstention", f64::from(u8::from(ranking.abstained)));
         // A question about a day may name a document that did not hold on it;
         // a search for that day is right to leave it out.
         let holds = |id: &&DocId| {

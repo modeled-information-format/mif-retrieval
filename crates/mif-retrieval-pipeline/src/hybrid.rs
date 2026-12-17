@@ -1,26 +1,40 @@
 //! Hybrid retrieval: full-text and vector search, fused.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use mif_retrieval_core::{DocId, DocMeta, Instant, Principal, Stage, StageTimes};
+use mif_ontology::CalibrationConfig;
+use mif_retrieval_core::{DocId, DocMeta, Instant, Principal, Stage, StageTimes, trust_factor};
+use mif_retrieval_graph::{RankGraph, RankOptions, Seeds, Tie, TypeWeights, Walked};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
-use crate::{PipelineError, Reranked, Reranking, date_expression};
+use crate::links::{links, named, without};
+use crate::route::route;
+use crate::support::{Stated, is_there, stated};
+use crate::{
+    Link, PipelineError, Plan, Reranked, Reranking, Route, Routing, Walk, date_expression,
+};
 
 /// The constant of reciprocal rank fusion (RRF).
 const RRF: f64 = 60.0;
 /// The most documents a search returns.
 pub const DEPTH: usize = 50;
+/// From how many of the best documents [`Walk::Neighbors`] goes on.
+const EXPANDED: usize = 10;
 
 /// How to search.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
-    /// By words and by meaning, fused.
+    /// As the routing says for the kind of question.
     #[default]
+    Auto,
+    /// By words and by meaning, fused.
     Hybrid,
     /// By meaning alone; the score is the cosine.
     Semantic,
+    /// By words, by meaning, and over the graph, fused, whatever the kind of
+    /// question.
+    Graph,
 }
 
 /// What to search for.
@@ -30,8 +44,9 @@ pub struct Query {
     pub text: String,
     /// How to search.
     pub mode: Mode,
-    /// The instant the answer is for. Without one it is the instant a date
-    /// expression in the question names, else that of the request.
+    /// The instant the answer is for. Without one it is the instant that a date
+    /// expression in the question names, outside of the names in it, or else
+    /// that of the request.
     pub as_of: Option<Instant>,
     /// Whether to return documents that do not hold at that instant too.
     pub include_expired: bool,
@@ -43,14 +58,6 @@ pub struct Query {
     pub concept_types: Vec<String>,
 }
 
-impl Query {
-    fn instant(&self, now: Instant) -> Instant {
-        self.as_of
-            .or_else(|| date_expression(&self.text, now))
-            .unwrap_or(now)
-    }
-}
-
 /// What a search found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -60,8 +67,29 @@ pub struct Found {
     pub documents: Vec<Candidate>,
     /// Whether the first of them are in the order of a reranker.
     pub reranked: Reranked,
+    /// The kind of question, where it made a difference.
+    pub route: Option<Route>,
+    /// Whether a relationship that the question states is missing from the
+    /// index, so that what was found does not answer it. Only a search over the
+    /// graph can tell.
+    pub unsupported: bool,
+    /// What the graph added, when it took part.
+    pub graph: Option<Trace>,
     /// How long each stage took.
     pub stages: StageTimes,
+}
+
+/// What a walk over the graph did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trace {
+    /// What the question names.
+    pub links: Vec<Link>,
+    /// The documents that the walk started from.
+    pub seeds: BTreeSet<DocId>,
+    /// Every document that it reached, with the fewest hops from a seed.
+    pub reached: BTreeMap<DocId, usize>,
+    /// The relationships between two documents that were found.
+    pub ties: Vec<Tie>,
 }
 
 /// A document that may answer the question.
@@ -78,8 +106,7 @@ pub struct Candidate {
     pub score: f64,
 }
 
-/// What besides relevance counts in the score of a document. Both are off
-/// until phase 3 of the concept plan has measured them.
+/// What besides relevance counts in the score of a document.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Factors {
     /// Whether a document that has decayed ranks lower.
@@ -95,15 +122,10 @@ impl Factors {
             .strength(at)
             .filter(|_| self.freshness)
             .map_or(1.0, |strength| 0.2_f64.mul_add(strength, 0.8));
-        let trust = match doc.trust_level.as_deref() {
-            _ if !self.trust => 1.0,
-            Some("verified") => 1.0,
-            Some("user_stated") => 0.95,
-            Some("high_confidence") => 0.9,
-            Some("low_confidence") => 0.5,
-            Some("uncertain") => 0.3,
-            // `moderate_confidence`, and what says nothing.
-            _ => 0.75,
+        let trust = if self.trust {
+            trust_factor(doc.trust_level.as_deref())
+        } else {
+            1.0
         };
         freshness * trust
     }
@@ -115,6 +137,26 @@ pub struct Searcher<'a> {
     embedder: &'a dyn Embedder,
     reranking: Option<&'a Reranking>,
     factors: Factors,
+    routing: Routing,
+    walk: Walk,
+    calibration: CalibrationConfig,
+}
+
+/// The documents before any is reranked, and the graph that was walked.
+struct Ranked {
+    documents: Vec<Candidate>,
+    graph: Option<(RankGraph, Trace)>,
+    unsupported: bool,
+}
+
+/// What was understood of a question.
+struct Understood {
+    /// The instant that it is about, when it says one.
+    instant: Option<Instant>,
+    route: Option<Route>,
+    plan: Plan,
+    links: Vec<Link>,
+    stated: Vec<Stated>,
 }
 
 impl<'a> Searcher<'a> {
@@ -136,7 +178,32 @@ impl<'a> Searcher<'a> {
             embedder,
             reranking: None,
             factors: Factors::default(),
+            routing: Routing::built_in()?,
+            walk: Walk::Rank,
+            calibration: CalibrationConfig::default(),
         })
+    }
+
+    /// This searcher with `routing` in place of the built-in one.
+    #[must_use]
+    pub const fn with_routing(mut self, routing: Routing) -> Self {
+        self.routing = routing;
+        self
+    }
+
+    /// This searcher with `walk` as what [`Mode::Graph`] does.
+    #[must_use]
+    pub const fn with_walk(mut self, walk: Walk) -> Self {
+        self.walk = walk;
+        self
+    }
+
+    /// This searcher with `calibration` for how alike a question must be to an
+    /// entity to be about it.
+    #[must_use]
+    pub fn with_calibration(mut self, calibration: CalibrationConfig) -> Self {
+        self.calibration = calibration;
+        self
     }
 
     /// This searcher with its best documents reranked, when there is a
@@ -147,7 +214,8 @@ impl<'a> Searcher<'a> {
         self
     }
 
-    /// This searcher with `factors` in the score.
+    /// This searcher with `factors` in the score, in every mode but
+    /// [`Mode::Auto`], where the routing says which count.
     #[must_use]
     pub const fn with_factors(mut self, factors: Factors) -> Self {
         self.factors = factors;
@@ -185,28 +253,24 @@ impl<'a> Searcher<'a> {
         now: Instant,
     ) -> Result<Found, PipelineError> {
         let mut stages = StageTimes::default();
-        let as_of = stages.time(Stage::Understand, || query.instant(now));
+        let failed = |stage| move |error| PipelineError::Store { stage, error };
+        let understood = stages
+            .time(Stage::Understand, || {
+                self.understand(query, vector, who, now)
+            })
+            .map_err(failed(Stage::Understand))?;
+        let as_of = understood.instant.unwrap_or(now);
         let filter = Filter {
             namespaces: query.namespaces.clone(),
             entity_types: query.entity_types.clone(),
             concept_types: query.concept_types.clone(),
             at: (!query.include_expired).then_some(as_of),
         };
-        let failed = |stage| move |error| PipelineError::Store { stage, error };
-        let dense = stages
-            .time(Stage::Dense, || self.index.dense(vector, &filter, who))
-            .map_err(failed(Stage::Dense))?;
-        let mut documents = match query.mode {
-            Mode::Semantic => closest(dense),
-            Mode::Hybrid => {
-                let lexical = stages
-                    .time(Stage::Lexical, || {
-                        self.index.lexical(&query.text, &filter, who)
-                    })
-                    .map_err(failed(Stage::Lexical))?;
-                stages.time(Stage::Fuse, || fuse([dense, lexical]))
-            },
-        };
+        let Ranked {
+            mut documents,
+            graph,
+            unsupported,
+        } = self.candidates(query, vector, &understood, &filter, who, &mut stages)?;
         let reranked = match self.reranking {
             None => Reranked::Off,
             Some(reranking) => stages
@@ -221,13 +285,222 @@ impl<'a> Searcher<'a> {
         };
         // A reranked document stays ahead of those that were not.
         let (best, rest) = documents.split_at_mut(first);
-        self.weigh(best, as_of, who).map_err(failed(Stage::Fuse))?;
-        self.weigh(rest, as_of, who).map_err(failed(Stage::Fuse))?;
+        let factors = understood.plan.factors();
+        self.weigh(best, factors, as_of, who)
+            .and_then(|()| self.weigh(rest, factors, as_of, who))
+            .map_err(failed(Stage::Fuse))?;
+        let graph = graph.map(|(graph, mut trace)| {
+            trace.ties = graph.ties(documents.iter().map(|found| &found.doc));
+            trace
+        });
         Ok(Found {
             as_of,
             documents,
             reranked,
+            route: understood.route,
+            unsupported,
+            graph,
             stages,
+        })
+    }
+
+    /// The documents for `query` before any is reranked.
+    fn candidates(
+        &self,
+        query: &Query,
+        vector: &[f32],
+        understood: &Understood,
+        filter: &Filter,
+        who: &Principal,
+        stages: &mut StageTimes,
+    ) -> Result<Ranked, PipelineError> {
+        let failed = |stage| move |error| PipelineError::Store { stage, error };
+        let dense = stages
+            .time(Stage::Dense, || self.index.dense(vector, filter, who))
+            .map_err(failed(Stage::Dense))?;
+        if query.mode == Mode::Semantic {
+            return Ok(Ranked {
+                documents: closest(dense),
+                graph: None,
+                unsupported: false,
+            });
+        }
+        let lexical = stages
+            .time(Stage::Lexical, || {
+                self.index.lexical(&query.text, filter, who)
+            })
+            .map_err(failed(Stage::Lexical))?;
+        let lists = [dense, lexical];
+        let Some(walk) = understood.plan.graph else {
+            return Ok(Ranked {
+                documents: stages.time(Stage::Fuse, || fuse(&lists)),
+                graph: None,
+                unsupported: false,
+            });
+        };
+        stages
+            .time(Stage::Graph, || {
+                self.walk(walk, understood, &lists, filter.at, who)
+            })
+            .map_err(failed(Stage::Graph))
+    }
+
+    /// What kind of question `query` is, what it names, and what to do about
+    /// it. What does not matter for that is not found out.
+    fn understand(
+        &self,
+        query: &Query,
+        vector: &[f32],
+        who: &Principal,
+        now: Instant,
+    ) -> Result<Understood, StoreError> {
+        let text = &query.text;
+        let mut instant = query.as_of;
+        if instant.is_none() && date_expression(text, now).is_some() {
+            // The date of "the fire of March 2025" is a part of its name.
+            let named = named(text, &self.index.called(who)?);
+            instant = date_expression(&without(text, &named), now);
+        }
+        let mut understood = Understood {
+            instant,
+            route: None,
+            plan: Plan {
+                graph: None,
+                freshness: self.factors.freshness,
+                trust: self.factors.trust,
+            },
+            links: Vec::new(),
+            stated: Vec::new(),
+        };
+        match query.mode {
+            Mode::Hybrid | Mode::Semantic => return Ok(understood),
+            Mode::Auto if self.routing.is_plain() => {
+                understood.plan = self.routing.plan(Route::Factual);
+                return Ok(understood);
+            },
+            Mode::Auto | Mode::Graph => {},
+        }
+        let (links, places) = links(self.index, text, vector, who, &self.calibration)?;
+        let used = self.index.edge_types(who)?;
+        let mut types: Vec<&str> = TypeWeights::core_types().collect();
+        types.extend(used.iter().map(String::as_str));
+        if query.mode == Mode::Graph {
+            understood.plan.graph = Some(self.walk);
+        } else {
+            let route = route(
+                text,
+                instant.is_some(),
+                links.len(),
+                &places,
+                types.iter().copied(),
+            );
+            understood.plan = self.routing.plan(route);
+            understood.route = Some(route);
+        }
+        understood.stated = stated(text, &links, &places, &types);
+        understood.links = links;
+        Ok(understood)
+    }
+
+    /// The documents of `lists` by what `walk` makes of them and of the graph
+    /// at `at`.
+    fn walk(
+        &self,
+        walk: Walk,
+        understood: &Understood,
+        lists: &[Vec<Hit>; 2],
+        at: Option<Instant>,
+        who: &Principal,
+    ) -> Result<Ranked, StoreError> {
+        let Understood {
+            plan,
+            links,
+            stated,
+            ..
+        } = understood;
+        let source = self.index.rank_source(who)?;
+        let weights = if self.routing.typed_weights {
+            TypeWeights::new(self.index.index_meta()?.type_weights)
+        } else {
+            TypeWeights::uniform()
+        };
+        let named = links.iter().filter_map(|link| link.document.clone());
+        let options = RankOptions {
+            at,
+            weights: &weights,
+            trust: plan.trust,
+            named: &named.collect(),
+        };
+        let graph = RankGraph::new(&source, &options);
+        let entity = |link: &Link| {
+            let weight = if link.tier == 1 { 1.0 } else { 0.5 };
+            (link.entity.clone(), weight)
+        };
+        let mut seeds = Seeds {
+            entities: links.iter().map(entity).collect(),
+            passages: Vec::new(),
+        };
+        // Each document that passes the filter is in the first list, with the
+        // passage that is closest to the question.
+        let passages: HashMap<&DocId, PassageKey> =
+            lists[0].iter().map(|hit| (&hit.doc, hit.passage)).collect();
+        let hits = |documents: Vec<(DocId, f64)>| -> Vec<Hit> {
+            let hits = documents.into_iter().filter_map(|(doc, score)| {
+                let passage = *passages.get(&doc)?;
+                Some(Hit {
+                    doc,
+                    passage,
+                    score,
+                })
+            });
+            hits.take(DEPTH).collect()
+        };
+        let best = fuse(lists);
+        let (documents, walked) = match walk {
+            Walk::Names => {
+                let mut walked = graph.rank(&seeds, self.routing.damping);
+                let documents = std::mem::take(&mut walked.documents);
+                (closest(hits(documents)), walked)
+            },
+            Walk::Rank => {
+                let passages = best.iter().map(|found| (found.passage, found.score));
+                seeds.passages = passages.collect();
+                let mut walked = graph.rank(&seeds, self.routing.damping);
+                let near = hits(std::mem::take(&mut walked.documents));
+                let [dense, lexical] = lists;
+                (fuse(&[dense.clone(), lexical.clone(), near]), walked)
+            },
+            Walk::Neighbors => {
+                let first = best.iter().take(EXPANDED);
+                let first: Vec<_> = first.map(|c| (c.doc.clone(), c.score)).collect();
+                let near = hits(graph.expand(&first));
+                let seeds: BTreeSet<DocId> = first.into_iter().map(|(doc, _)| doc).collect();
+                let mut reached: BTreeMap<DocId, usize> =
+                    near.iter().map(|hit| (hit.doc.clone(), 1)).collect();
+                reached.extend(seeds.iter().map(|doc| (doc.clone(), 0)));
+                let walked = Walked {
+                    documents: Vec::new(),
+                    seeds,
+                    reached,
+                };
+                let best = best.into_iter().map(|found| Hit {
+                    doc: found.doc,
+                    passage: found.passage,
+                    score: found.score,
+                });
+                (fuse(&[best.collect(), near]), walked)
+            },
+        };
+        let trace = Trace {
+            links: links.clone(),
+            seeds: walked.seeds,
+            reached: walked.reached,
+            ties: Vec::new(),
+        };
+        Ok(Ranked {
+            documents,
+            graph: Some((graph, trace)),
+            unsupported: !is_there(stated, &source, at),
         })
     }
 
@@ -256,18 +529,19 @@ impl<'a> Searcher<'a> {
         })
     }
 
-    /// Applies the factors to `documents` and puts them in the order of their
+    /// Applies `factors` to `documents` and puts them in the order of their
     /// scores; equal ones keep theirs.
     fn weigh(
         &self,
         documents: &mut [Candidate],
+        factors: Factors,
         at: Instant,
         who: &Principal,
     ) -> Result<(), StoreError> {
-        if self.factors != Factors::default() {
+        if factors != Factors::default() {
             for candidate in &mut *documents {
                 let doc = self.index.doc(&candidate.doc, who)?;
-                candidate.score *= doc.map_or(1.0, |doc| self.factors.of(&doc, at));
+                candidate.score *= doc.map_or(1.0, |doc| factors.of(&doc, at));
             }
         }
         documents.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -286,19 +560,19 @@ fn closest(hits: Vec<Hit>) -> Vec<Candidate> {
 }
 
 /// The best [`DEPTH`] documents of `lists` by RRF.
-fn fuse(lists: [Vec<Hit>; 2]) -> Vec<Candidate> {
+fn fuse(lists: &[Vec<Hit>]) -> Vec<Candidate> {
     // Each document with its best share so far, which says whose passage it has.
     let mut documents: HashMap<DocId, (Candidate, f64)> = HashMap::new();
     for list in lists {
         for (hit, share) in shares(list) {
-            let (candidate, best) = documents.entry(hit.doc.clone()).or_insert((
-                Candidate {
-                    doc: hit.doc,
+            let (candidate, best) = documents.entry(hit.doc.clone()).or_insert_with(|| {
+                let candidate = Candidate {
+                    doc: hit.doc.clone(),
                     passage: hit.passage,
                     score: 0.0,
-                },
-                share,
-            ));
+                };
+                (candidate, share)
+            });
             candidate.score += share;
             if share > *best {
                 (candidate.passage, *best) = (hit.passage, share);
@@ -314,10 +588,10 @@ fn fuse(lists: [Vec<Hit>; 2]) -> Vec<Candidate> {
 /// What each hit adds to its document's score. Hits with the same score have
 /// the same rank: text that many documents share matches equally in all, and
 /// an order made up among them must not decide anything.
-fn shares(hits: Vec<Hit>) -> impl Iterator<Item = (Hit, f64)> {
+fn shares(hits: &[Hit]) -> impl Iterator<Item = (&Hit, f64)> {
     let mut rank = 0.0;
     let mut previous = None;
-    hits.into_iter().zip(1_u32..).map(move |(hit, place)| {
+    hits.iter().zip(1_u32..).map(move |(hit, place)| {
         if previous != Some(hit.score) {
             (rank, previous) = (f64::from(place), Some(hit.score));
         }
@@ -342,7 +616,7 @@ mod tests {
     fn a_document_in_both_lists_comes_first_with_its_better_passage() {
         let dense = vec![hit(1, 10, 0.9), hit(2, 20, 0.8)];
         let lexical = vec![hit(2, 21, 7.0), hit(3, 30, 5.0)];
-        let found = fuse([dense, lexical]);
+        let found = fuse(&[dense, lexical]);
         let passages: Vec<_> = found.iter().map(|c| c.passage).collect();
         assert_eq!(passages, [PassageKey(21), PassageKey(10), PassageKey(30)]);
         assert!((found[0].score - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
@@ -351,7 +625,7 @@ mod tests {
     #[test]
     fn equal_scores_share_a_rank_and_at_most_the_depth_is_returned() {
         let list = vec![hit(1, 1, 0.5), hit(2, 2, 0.5), hit(3, 3, 0.4)];
-        let added: Vec<f64> = shares(list).map(|(_, share)| share).collect();
+        let added: Vec<f64> = shares(&list).map(|(_, share)| share).collect();
         assert_eq!(added, [1.0 / 61.0, 1.0 / 61.0, 1.0 / 63.0]);
 
         let many = (0_u32..60).map(|n| Hit {
@@ -361,25 +635,6 @@ mod tests {
             passage: PassageKey(i64::from(n)),
             score: -f64::from(n),
         });
-        assert_eq!(fuse([many.collect(), Vec::new()]).len(), DEPTH);
-    }
-
-    #[test]
-    fn the_instant_is_the_callers_then_the_questions_then_now() {
-        let day = |date: &str| Instant::parse(date).unwrap();
-        let now = day("2026-12-16");
-        let as_of = |text: &str, given: Option<Instant>| {
-            let query = Query {
-                text: text.to_string(),
-                as_of: given,
-                ..Query::default()
-            };
-            query.instant(now)
-        };
-        let dated = "who led on 2025-03-04?";
-        assert_eq!(as_of(dated, Some(day("2024-01-01"))), day("2024-01-01"));
-        assert_eq!(Some(as_of(dated, None)), date_expression(dated, now));
-        assert_ne!(as_of(dated, None), now);
-        assert_eq!(as_of("who leads?", None), now);
+        assert_eq!(fuse(&[many.collect(), Vec::new()]).len(), DEPTH);
     }
 }

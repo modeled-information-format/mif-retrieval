@@ -149,6 +149,21 @@ impl DocMeta {
     }
 }
 
+/// What to multiply by for how far a document is trusted, from its trust
+/// level (design, "Validity, freshness, and trust").
+#[must_use]
+pub fn trust_factor(level: Option<&str>) -> f64 {
+    match level {
+        Some("verified") => 1.0,
+        Some("user_stated") => 0.95,
+        Some("high_confidence") => 0.9,
+        Some("low_confidence") => 0.5,
+        Some("uncertain") => 0.3,
+        // `moderate_confidence`, and what says nothing.
+        _ => 0.75,
+    }
+}
+
 /// What an index says about how it was built (Requirement 1.7).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IndexMeta {

@@ -7,8 +7,19 @@ use crate::gold::{GoldItem, QuestionType};
 use crate::report::{ArmScores, BuildCost, Comparison, Latency};
 use crate::stats::{count, mean};
 
-/// The arm that answers by default, which the gates hold.
+/// Arm 4, which the gates of phase 1 hold.
 const ARM: &str = "pipeline";
+/// The arm that answers by default: arm 4, or arm 6 where it was adopted.
+const DEFAULT: &str = "auto";
+/// The graph arms.
+const GRAPH: [&str; 3] = ["neighbors", "graph", "graph-only"];
+/// The least share of 2-hop questions whose path is among what is returned.
+const PATHS: f64 = 0.8;
+/// The least share of unanswerable questions that are said to be so, and the
+/// largest of the others.
+const ABSTENTION: (f64, f64) = (0.8, 0.02);
+/// How many times as long as arm 4 the default may take.
+const SLOWER: f64 = 1.5;
 /// The arm of phase 0 that it replaces.
 const BEFORE: &str = "hybrid";
 /// The most a question type may lose to [`BEFORE`] on the fixture.
@@ -53,8 +64,19 @@ impl GateSet {
     pub fn check(self, run: &Measured<'_>) -> (Vec<String>, Vec<String>) {
         let mut gates = vec![run.leakage()];
         match self {
-            Self::Fast => gates.extend(run.losses()),
-            Self::Full | Self::Phase1 => gates.extend([run.evidence(), run.warm(), run.built()]),
+            Self::Fast => {
+                gates.extend(run.losses(ARM, BEFORE));
+                gates.extend(run.losses(DEFAULT, ARM));
+                gates.extend(GRAPH.map(|arm| run.paths(arm)));
+            },
+            Self::Full => gates.extend([
+                run.evidence(DEFAULT),
+                run.abstention(),
+                run.warm(DEFAULT),
+                run.slower(),
+                run.built(),
+            ]),
+            Self::Phase1 => gates.extend([run.evidence(ARM), run.warm(ARM), run.built()]),
         }
         if self == Self::Phase1 {
             gates.push(run.upgrade());
@@ -66,11 +88,11 @@ impl GateSet {
 }
 
 impl Measured<'_> {
-    /// The metric of every question that has it.
-    fn values(&self, metric: &str) -> Vec<f64> {
+    /// The metric of every question that has it, as `arm` answered it.
+    fn values(&self, arm: &str, metric: &str) -> Vec<f64> {
         let by_item = self
             .scores
-            .get(ARM)
+            .get(arm)
             .into_iter()
             .flat_map(|arm| arm.values());
         by_item
@@ -79,19 +101,70 @@ impl Measured<'_> {
     }
 
     fn leakage(&self) -> (bool, String) {
-        let values = self.values("leakage@50");
+        let arms = [ARM, DEFAULT].into_iter().chain(GRAPH);
+        let values = arms.flat_map(|arm| {
+            let leaked = self.values(arm, "leakage@50").into_iter();
+            leaked.chain(self.values(arm, "pivot-depth"))
+        });
+        let values: Vec<f64> = values.collect();
         let leaked = values.iter().filter(|value| **value > 0.0).count();
         (
             !values.is_empty() && leaked == 0,
             format!(
-                "forbidden documents returned for {leaked} of {} questions (0)",
+                "forbidden documents returned or reached in {leaked} of {} checks (0)",
                 values.len()
             ),
         )
     }
 
-    fn evidence(&self) -> (bool, String) {
-        let values = self.values("evidence-recall");
+    /// Only the questions of several hops, as a question about an earlier day
+    /// has documents on its path that did not hold then.
+    fn paths(&self, arm: &str) -> (bool, String) {
+        let by_item = self.scores.get(arm);
+        let items = self.items.iter();
+        let items = items.filter(|item| item.question_type == QuestionType::MultiHop);
+        let value = |item: &GoldItem| by_item?.get(&item.id)?.get("path-correctness").copied();
+        let values: Vec<f64> = items.filter_map(value).collect();
+        let share = mean(&values);
+        (
+            !values.is_empty() && share >= PATHS,
+            format!(
+                "{arm}: path correctness {share:.3} over {} questions (at least {PATHS})",
+                values.len()
+            ),
+        )
+    }
+
+    fn abstention(&self) -> (bool, String) {
+        let (least, most) = ABSTENTION;
+        let right = self.values(DEFAULT, "abstention-accuracy");
+        let wrong = self.values(DEFAULT, "false-abstention");
+        let (share, mistaken) = (mean(&right), mean(&wrong));
+        (
+            !right.is_empty() && !wrong.is_empty() && share >= least && mistaken <= most,
+            format!(
+                "abstention {share:.3} over {} questions without an answer (at least {least}), \
+                 {mistaken:.3} over {} with one (at most {most})",
+                right.len(),
+                wrong.len()
+            ),
+        )
+    }
+
+    fn slower(&self) -> (bool, String) {
+        let of = |arm: &str| self.latency.iter().find(|latency| latency.arm == arm);
+        of(DEFAULT).zip(of(ARM)).map_or_else(
+            || (false, "warm latency was not compared".to_string()),
+            |(now, before)| {
+                let times = now.warm_p95 / before.warm_p95;
+                let line = format!("warm p95 {times:.2} times that of {ARM} (at most {SLOWER})");
+                (times <= SLOWER, line)
+            },
+        )
+    }
+
+    fn evidence(&self, arm: &str) -> (bool, String) {
+        let values = self.values(arm, "evidence-recall");
         let recall = mean(&values);
         (
             !values.is_empty() && recall >= EVIDENCE,
@@ -102,8 +175,8 @@ impl Measured<'_> {
         )
     }
 
-    fn warm(&self) -> (bool, String) {
-        let latency = self.latency.iter().find(|latency| latency.arm == ARM);
+    fn warm(&self, arm: &str) -> (bool, String) {
+        let latency = self.latency.iter().find(|latency| latency.arm == arm);
         latency.map_or_else(
             || (false, "warm latency was not measured".to_string()),
             |l| {
@@ -126,29 +199,29 @@ impl Measured<'_> {
         )
     }
 
-    fn against_before(&self) -> impl Iterator<Item = &Comparison> {
+    fn compared(&self, arm: &str, before: &str) -> impl Iterator<Item = &Comparison> {
         let comparisons = self.comparisons.iter();
-        comparisons.filter(|c| c.arm == ARM && c.against == BEFORE && c.split.is_none())
+        comparisons.filter(move |c| c.arm == arm && c.against == before && c.split.is_none())
     }
 
-    /// No question type loses more than a point to the arm of phase 0.
-    fn losses(&self) -> Vec<(bool, String)> {
+    /// No question type loses more than a point of `before` in `arm`.
+    fn losses(&self, arm: &str, before: &str) -> Vec<(bool, String)> {
         let types: std::collections::BTreeSet<QuestionType> =
             self.items.iter().map(|item| item.question_type).collect();
         let change = |question_type: QuestionType| {
             let found = self
-                .against_before()
+                .compared(arm, before)
                 .find(|c| c.question_type == question_type);
             found.map_or_else(
                 || {
                     (
                         false,
-                        format!("{question_type:?}: not compared with {BEFORE}"),
+                        format!("{arm}, {question_type:?}: not compared with {before}"),
                     )
                 },
                 |c| {
                     let line = format!(
-                        "{question_type:?} {} {:+.3} from {BEFORE} (at least -{MOST_LOST})",
+                        "{arm}, {question_type:?} {} {:+.3} from {before} (at least -{MOST_LOST})",
                         c.metric, c.difference.mean
                     );
                     (c.difference.mean >= -MOST_LOST, line)
@@ -160,7 +233,7 @@ impl Measured<'_> {
 
     fn upgrade(&self) -> (bool, String) {
         let (least, alpha) = UPGRADE;
-        let mut found = self.against_before();
+        let mut found = self.compared(ARM, BEFORE);
         found.find(|c| c.question_type == QuestionType::SingleHop).map_or_else(
             || (false, format!("single-hop: not compared with {BEFORE}")),
             |c| {
@@ -269,12 +342,55 @@ mod tests {
                 latency: &[],
                 build: None,
             };
-            GateSet::Fast.check(&run).1.len()
+            run.losses(ARM, BEFORE).iter().filter(|(ok, _)| !ok).count()
         };
         assert_eq!(lost(-0.01, item.question_type), 0);
         assert_eq!(lost(-0.011, item.question_type), 1);
         // Its own type was not compared.
         assert_eq!(lost(0.0, QuestionType::Abstain), 1);
+    }
+
+    #[test]
+    fn the_default_is_held_to_abstention_and_to_the_time_of_arm_4() {
+        let arm = |name: &str, scores: &[(&str, f64)]| {
+            let scores = scores
+                .iter()
+                .map(|(name, value)| ((*name).to_string(), *value));
+            let scores = BTreeMap::from([("q".to_string(), scores.collect())]);
+            (name.to_string(), scores)
+        };
+        let failed = |right: f64, wrong: f64, times: f64, pivot: f64| {
+            let scores: ArmScores = [
+                arm("pipeline", &[("leakage@50", 0.0)]),
+                arm("graph", &[("pivot-depth", pivot)]),
+                arm(
+                    "auto",
+                    &[
+                        ("evidence-recall", 0.8),
+                        ("abstention-accuracy", right),
+                        ("false-abstention", wrong),
+                    ],
+                ),
+            ]
+            .into();
+            let of = |arm: &str, warm_p95| Latency {
+                arm: arm.to_string(),
+                ..latency(warm_p95)
+            };
+            let run = Measured {
+                items: &[],
+                scores: &scores,
+                comparisons: &[],
+                latency: &[of("pipeline", 100.0), of("auto", 100.0 * times)],
+                build: Some(&build(120.0)),
+            };
+            GateSet::Full.check(&run).1.len()
+        };
+        assert_eq!(failed(0.8, 0.02, 1.5, 0.0), 0);
+        assert_eq!(failed(0.79, 0.02, 1.5, 0.0), 1);
+        assert_eq!(failed(0.8, 0.03, 1.5, 0.0), 1);
+        assert_eq!(failed(0.8, 0.02, 1.6, 0.0), 1);
+        assert_eq!(failed(0.8, 0.02, 1.5, 2.0), 1);
     }
 
     #[test]

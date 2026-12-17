@@ -167,6 +167,62 @@ mod search {
         assert_eq!(found(&index, &episodic), []);
     }
 
+    /// Requirement 11.2: what another scope says is in no ranking over the graph
+    /// and links no question, though the local documents lead to it.
+    #[test]
+    fn nothing_of_another_scope_is_ranked_or_linked() {
+        let index = index("ranked");
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("search-ranked.db");
+        let db = Connection::open(path).unwrap();
+        let id = |n: usize| format!("urn:mif:00000000-0000-4000-8000-00000000000{n}");
+        // The document 3 is of another scope.
+        for (n, (from, to, kind)) in [(0, 1, "uses"), (0, 3, "uses"), (3, 0, "hides")]
+            .into_iter()
+            .enumerate()
+        {
+            db.execute(
+                "INSERT INTO edges (origin_doc, origin, ord, derived, src_id, dst_id, dst_raw, \
+                 type, strength, indexed_at) \
+                 VALUES (?1, 'relationship', ?2, 0, ?1, ?3, 'x', ?4, 1.0, '2026-01-01')",
+                rusqlite::params![id(from), n, id(to), kind],
+            )
+            .unwrap();
+        }
+        for n in [0, 3] {
+            let vector: Vec<u8> = [1.0_f32, 0.0]
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect();
+            db.execute(
+                "INSERT INTO entities (urn, source_doc, entity_type, name, defined, text, dim, \
+                 vector) VALUES (?1, ?2, 't', 'n', 1, 'n', 2, ?3)",
+                rusqlite::params![format!("urn:x:{n}"), id(n), vector],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO aliases (alias, target, kind, source_doc) VALUES (?1, ?1, 'name', ?2)",
+                [format!("urn:x:{n}"), id(n)],
+            )
+            .unwrap();
+        }
+        let who = Principal::implicit_local();
+        let source = index.rank_source(&who).unwrap();
+        assert_eq!(source.docs.len(), 4);
+        assert!(source.docs.iter().all(|doc| doc.id.as_str() != id(3)));
+        assert!(source.passages.iter().all(|(_, doc)| doc.as_str() != id(3)));
+        let ends: Vec<_> = source.edges.iter().map(|edge| edge.dst.is_some()).collect();
+        assert_eq!(ends, [true, false]);
+        let mentions: Vec<_> = source
+            .mentions
+            .iter()
+            .map(|(_, urn)| urn.as_str())
+            .collect();
+        assert_eq!(mentions, ["urn:x:0"]);
+        assert_eq!(index.called(&who).unwrap().len(), 1);
+        assert_eq!(index.entity_vectors(&who).unwrap().len(), 1);
+        assert_eq!(index.edge_types(&who).unwrap(), ["uses"]);
+    }
+
     #[test]
     fn another_scope_is_never_found_or_read() {
         let index = index("scopes");

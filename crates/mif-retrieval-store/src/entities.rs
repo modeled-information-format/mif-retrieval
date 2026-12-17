@@ -44,7 +44,7 @@ fn entity(row: &Row<'_>) -> Result<Entity, StoreError> {
     })
 }
 
-fn alias(row: &Row<'_>) -> Result<Alias, StoreError> {
+pub fn alias(row: &Row<'_>) -> Result<Alias, StoreError> {
     let known = |kind: &str| AliasKind::ALL.into_iter().find(|k| k.as_str() == kind);
     Ok(Alias {
         alias: row.get("alias")?,

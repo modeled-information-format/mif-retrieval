@@ -60,6 +60,8 @@ pub enum Mode {
     Hybrid,
     /// By meaning alone.
     Semantic,
+    /// By words, by meaning, and by how documents are related, together.
+    Graph,
 }
 
 /// Which relationships of a document to follow.

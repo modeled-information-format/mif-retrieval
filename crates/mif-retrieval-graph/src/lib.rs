@@ -6,7 +6,9 @@
 //! A [`Graph`] is loaded per query, for one principal and one instant. Its
 //! primitives are ports of the Obsidian plugin's, at the commit in
 //! `eval/plugin.lock`; `docs/reference/plugin-parity.md` lists what differs.
-//! Personalized PageRank is added by phase 3 of the concept plan.
+//!
+//! A [`RankGraph`] ranks documents by how near they are to where a question
+//! starts, by personalized PageRank.
 
 mod changes;
 mod claims;
@@ -17,10 +19,12 @@ mod graph;
 mod neighborhood;
 mod paths;
 mod pattern;
+mod rank;
 mod relationships;
 mod standing;
 mod stated;
 mod walk;
+mod weights;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
@@ -33,9 +37,11 @@ pub use neighborhood::{
     Reached, TypedEdge,
 };
 pub use paths::{MAX_HOPS, MAX_PATHS, Paths, Step, Way};
+pub use rank::{RankGraph, RankOptions, Seeds, Tie, Walked};
 pub use relationships::{
     Combine, Counts, MAX_DEPTH, MAX_PATH_STEPS, MAX_RELATIONSHIPS, PathStep, Related,
     RelationshipQuery, Relationships, Summary,
 };
 pub use standing::Standing;
 pub use stated::{CheckedSentence, Evidence, check_answer};
+pub use weights::TypeWeights;

@@ -9,13 +9,13 @@ use clap::{Args, ValueEnum};
 use mif_retrieval_eval::{
     AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError,
     GateSet, GoldItem, GoldLock, Latency, Measured, PipelineIndex, PluginLock, Recorded, RunReport,
-    RunSource, SearchMode, StoreIndex, count, embed_corpus, read_gold, read_reviews,
+    RunSource, SearchMode, Setup, StoreIndex, count, embed_corpus, read_gold, read_reviews,
     require_checkout, run_arm, summarize, write_file,
 };
 
 use mif_retrieval_core::{Instant as At, Principal, Scope, Stage, StageTimes};
 use mif_retrieval_models::{Embedder, ModelError, ModelId, Models};
-use mif_retrieval_pipeline::Reranking;
+use mif_retrieval_pipeline::{Factors, Reranking, Routing};
 
 use crate::eval::{gold_file, review_file};
 
@@ -64,12 +64,35 @@ pub struct RunArgs {
     /// The gates to hold the run to besides its baseline.
     #[arg(long, value_enum)]
     gates: Option<Gates>,
+    /// Write what each arm scored on each question here, for `eval adopt`.
+    #[arg(long, value_name = "FILE")]
+    scores: Option<PathBuf>,
     /// Write the report here, as JSON and, beside it, as Markdown.
     #[arg(long)]
     report: Option<PathBuf>,
+    /// What each kind of question is searched for with [default: the built-in
+    /// routing].
+    #[arg(long, value_name = "FILE", conflicts_with = "time")]
+    routing: Option<PathBuf>,
+    /// Run the pipeline's arms, except `auto`, with this in the ranking. May be
+    /// repeated.
+    #[arg(long, value_enum, conflicts_with = "time")]
+    switch: Vec<Switch>,
     /// The folder holding the gold sets and `baselines/`.
     #[arg(long, default_value = "eval")]
     eval_dir: PathBuf,
+}
+
+/// What phase 3 measures with and without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Switch {
+    /// A document that has decayed ranks lower.
+    Freshness,
+    /// A less trusted document ranks lower.
+    Trust,
+    /// A document that was replaced is under the one that replaced it. `auto`
+    /// has this too.
+    Folding,
 }
 
 /// See [`GateSet`].
@@ -98,11 +121,15 @@ impl From<Gates> for GateSet {
 const BASELINE_EMBEDDER: &str = "all-MiniLM-L6-v2";
 
 /// The arms and what each is compared with.
-const PAIRS: [(&str, &str); 4] = [
+const PAIRS: [(&str, &str); 8] = [
     ("hybrid", "bm25"),
     ("hybrid", "dense"),
     ("pipeline", "hybrid"),
     ("reranked", "pipeline"),
+    ("neighbors", "pipeline"),
+    ("graph", "pipeline"),
+    ("graph-only", "pipeline"),
+    ("auto", "pipeline"),
 ];
 
 /// The built-in models with `name` as the embedder.
@@ -141,11 +168,8 @@ impl RunArgs {
             Box::new(Bm25Arm::build(&scratch.0.join(BM25), &embedded)?),
             Box::new(store.arm(SearchMode::Semantic)),
             Box::new(store.arm(SearchMode::Hybrid)),
-            Box::new(index.arm(&recorded, None)?),
         ];
-        if reranking.is_some() {
-            arms.push(Box::new(index.arm(&recorded, reranking.as_ref())?));
-        }
+        arms.extend(index.arms(&recorded, reranking.as_ref(), &self.setup()?)?);
         let thousands = count(index.documents().max(1)) / 1_000.0;
         let build = self.vectors.is_none().then(|| BuildCost {
             documents: index.documents(),
@@ -218,6 +242,29 @@ impl RunArgs {
         self.finish(&report)
     }
 
+    /// What the pipeline's arms run with.
+    fn setup(&self) -> Result<Setup, EvalError> {
+        let routing = match &self.routing {
+            None => Routing::built_in()?,
+            Some(path) => {
+                let text = std::fs::read_to_string(path).map_err(|source| EvalError::Io {
+                    path: path.display().to_string(),
+                    source,
+                })?;
+                Routing::parse(&text)?
+            },
+        };
+        let switched = |switch| self.switch.contains(&switch);
+        Ok(Setup {
+            routing,
+            factors: Factors {
+                freshness: switched(Switch::Freshness),
+                trust: switched(Switch::Trust),
+            },
+            fold: switched(Switch::Folding),
+        })
+    }
+
     /// The commit of the plugin's clone, when one is given.
     fn plugin(&self) -> Result<Option<String>, EvalError> {
         let Some(repo) = &self.plugin_repo else {
@@ -235,6 +282,9 @@ impl RunArgs {
         items: &[GoldItem],
         scores: &ArmScores,
     ) -> Result<(Vec<String>, Vec<String>), EvalError> {
+        if let Some(file) = &self.scores {
+            Baseline::new(source.clone(), "none: one run", items, scores)?.write(file)?;
+        }
         let file = format!("{}.json", self.name);
         let file = self.eval_dir.join("baselines").join(file);
         if let Some(decision) = &self.record_baseline {
@@ -467,11 +517,13 @@ impl ColdArgs {
             "hybrid" => StoreIndex::open(&at(STORE))?
                 .arm(SearchMode::Hybrid)
                 .rank(&asked)?,
-            "pipeline" => {
+            name => {
                 let index = PipelineIndex::open(&at(PIPELINE), self.now)?;
-                index.arm(embedder.as_ref(), None)?.rank(&asked)?
+                let setup = Setup::new(Routing::built_in()?);
+                index
+                    .arm(name, embedder.as_ref(), None, &setup)?
+                    .rank(&asked)?
             },
-            other => return Err(EvalError::Config(format!("no arm '{other}'"))),
         };
         Ok(String::new())
     }

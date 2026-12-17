@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use mif_retrieval_core::{Instant, Principal};
 use mif_retrieval_pipeline::{DEPTH, Found, Mode, Query, Reranked, Searcher};
 use mif_retrieval_store::Index;
@@ -33,6 +33,11 @@ pub struct SearchArgs {
     /// Search this concept type. May be repeated.
     #[arg(long, value_name = "TYPE")]
     concept_type: Vec<String>,
+    /// How to search: hybrid is by words and by meaning, semantic by meaning
+    /// alone, and graph by words, by meaning, and by how documents are related.
+    /// Auto is what was measured to be best for the kind of question.
+    #[arg(long, value_enum, default_value_t)]
+    mode: SearchMode,
     /// The most documents to show, up to 50.
     #[arg(long, default_value_t = 10)]
     limit: usize,
@@ -41,11 +46,34 @@ pub struct SearchArgs {
     json: bool,
 }
 
+/// How to search.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+enum SearchMode {
+    #[default]
+    Auto,
+    Hybrid,
+    Semantic,
+    Graph,
+}
+
+impl From<SearchMode> for Mode {
+    fn from(mode: SearchMode) -> Self {
+        match mode {
+            SearchMode::Auto => Self::Auto,
+            SearchMode::Hybrid => Self::Hybrid,
+            SearchMode::Semantic => Self::Semantic,
+            SearchMode::Graph => Self::Graph,
+        }
+    }
+}
+
 /// What the search found.
 #[derive(Debug, Serialize)]
 struct Answer {
     /// The instant it is for.
     as_of: Instant,
+    /// Whether relationships between documents took part.
+    graph: bool,
     /// Whether the best are in the order of a reranker.
     reranked: bool,
     /// Why they are not, when they should be.
@@ -73,10 +101,10 @@ impl SearchArgs {
             )));
         }
         let (folders, config) = self.open.configuration()?;
-        let opened = self.open.open(&folders, config)?;
+        let opened = self.open.open(&folders, &config)?;
         let query = Query {
             text: self.question,
-            mode: Mode::Hybrid,
+            mode: self.mode.into(),
             as_of: self.as_of,
             include_expired: self.include_expired,
             namespaces: self.namespace,
@@ -89,8 +117,10 @@ impl SearchArgs {
             // The answer is worth more than its order.
             Err(problem) => (None, Some(problem)),
         };
-        let searcher =
-            Searcher::new(&index, opened.embedder.as_ref())?.with_reranking(reranking.as_ref());
+        let searcher = Searcher::new(&index, opened.embedder.as_ref())?
+            .with_reranking(reranking.as_ref())
+            .with_routing(opened.routing)
+            .with_calibration(opened.calibration);
         let mut found = searcher.search(&query, &opened.who, Instant::now())?;
         if let Some(problem) = problem {
             found.reranked = Reranked::Failed(problem);
@@ -131,6 +161,7 @@ fn answer(
     }
     Ok(Answer {
         as_of: found.as_of,
+        graph: found.graph.is_some(),
         reranked: found.reranked == Reranked::Yes,
         rerank_problem: match found.reranked {
             Reranked::Failed(problem) => Some(problem),

@@ -6,6 +6,7 @@
 //! later stage is measured on. Later tasks of the concept plan
 //! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
 
+mod adopt;
 mod arms;
 mod bm25;
 mod calibrate;
@@ -27,6 +28,7 @@ mod stats;
 mod templates;
 mod vectors;
 
+pub use adopt::{Adoption, Scored, adoptions, adoptions_to_markdown};
 pub use arms::{
     Arm, Asked, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
 };
@@ -43,7 +45,7 @@ pub use gold::{
 pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
 pub use mif_store::SearchMode;
-pub use pipeline::{PipelineArm, PipelineIndex};
+pub use pipeline::{ARMS, PipelineArm, PipelineIndex, Setup};
 pub use recorded::Recorded;
 pub use report::{
     ArmScores, Baseline, BuildCost, Comparison, Group, Latency, Reranking, RunReport, RunSource,

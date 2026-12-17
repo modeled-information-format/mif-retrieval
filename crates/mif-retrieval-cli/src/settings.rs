@@ -11,7 +11,7 @@ use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
 use mif_retrieval_mcp::{ServeError, ToolError};
 use mif_retrieval_models::{ModelError, Models};
-use mif_retrieval_pipeline::PipelineError;
+use mif_retrieval_pipeline::{PipelineError, Routing};
 use mif_retrieval_store::StoreError;
 use serde::Deserialize;
 
@@ -122,6 +122,8 @@ pub struct Config {
     pub scopes: Option<PathBuf>,
     /// The search models.
     pub models: Option<PathBuf>,
+    /// What each kind of question is searched for with.
+    pub routing: Option<PathBuf>,
     /// Globs of bundle paths to leave out.
     #[serde(default)]
     pub ignore: Vec<String>,
@@ -218,6 +220,7 @@ impl Config {
             &mut config.index_dir,
             &mut config.scopes,
             &mut config.models,
+            &mut config.routing,
             &mut config.log.file,
         ] {
             let home = std::env::home_dir();
@@ -249,6 +252,18 @@ impl Config {
         let text = std::fs::read_to_string(file)
             .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
         Ok(Models::parse(&text)?)
+    }
+
+    /// What each kind of question is searched for with: what the file `named`
+    /// says, or else the one that the configuration file names, or else the
+    /// built-in one.
+    pub fn routing(&self, named: Option<&PathBuf>) -> Result<Routing, CommandError> {
+        let Some(file) = named.or(self.routing.as_ref()) else {
+            return Ok(Routing::built_in()?);
+        };
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
+        Ok(Routing::parse(&text)?)
     }
 
     /// How sure entity linking must be: what `calibration.json` beside the file

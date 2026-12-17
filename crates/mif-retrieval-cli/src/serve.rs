@@ -25,12 +25,14 @@ impl ServeArgs {
         let (folders, mut config) = self.open.configuration()?;
         let log = Log::open(self.log, std::mem::take(&mut config.log))?;
         log.take_panics();
-        let opened = self.open.open(&folders, config)?;
+        let opened = self.open.open(&folders, &config)?;
         let engine = Engine::new(Settings {
             file: opened.file,
             who: opened.who,
             embedder: opened.embedder,
             reranking: opened.reranking,
+            routing: opened.routing,
+            calibration: opened.calibration,
             log: Box::new(move |event| log.write(event)),
         })?;
         serve_stdio(engine)?;
