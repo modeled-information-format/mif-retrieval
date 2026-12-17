@@ -213,7 +213,11 @@ Its acceptance, task 4.5, is the entry condition of the
         `origin_doc`, derived inverses included; entities and aliases by `source_doc`), removal
         with dangling marking, restore re-resolution
   - [ ] 1.6.2 `mif-retrieval index <root> [--changed-only] [--ignore GLOB]` and the build report
-  - _Requirements: 2.1 to 2.6; Design: Ingest, Error handling_
+  - [ ] 1.6.3 Scopes assigned again on every run, and headers rebuilt where a related document's
+        title or scope changed or it was removed or restored; tests that after each of these,
+        and after a change to `scopes.toml` alone, no stored header or full-text row holds a
+        title its reader may not see
+  - _Requirements: 2.1 to 2.8; Design: Ingest, Error handling_
 
 - [ ] 1.7 Implement hybrid retrieval with filters
   - [ ] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL

@@ -434,6 +434,15 @@ whose `origin_doc` is the changed document, derived inverses included, and
 writes the new ones in the same transaction; the full-text triggers keep
 `passage_fts` and `alias_fts` in step in that transaction (Requirement 2).
 
+Two things about an unchanged document can still go stale, and both decide
+what a reader sees. Its scope comes from `scopes.toml`, so every run assigns
+it again (Requirement 2.8). Its passage headers name the documents it relates
+to, so when one of those changes its title or scope, goes, or comes back, the
+documents with a relationship to it get new headers and vectors in the same
+transaction (Requirement 2.7). The indexer finds them through `edges`
+(`dst_id`, or `dst_raw` for one that is dangling), and leaves alone those
+whose headers come out the same.
+
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
 `PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
