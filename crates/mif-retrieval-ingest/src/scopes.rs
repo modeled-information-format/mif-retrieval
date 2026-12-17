@@ -99,11 +99,27 @@ fn matcher(namespace: Option<String>, path: Option<String>) -> Result<Matcher, S
     match (namespace, path) {
         (Some(prefix), None) => {
             let prefix = prefix.strip_suffix('/').unwrap_or(&prefix);
-            check_segments(prefix)?;
+            // What the MIF schema lets a segment of a namespace hold.
+            let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+            if prefix
+                .split('/')
+                .any(|s| s.is_empty() || !s.chars().all(named))
+            {
+                return Err(format!(
+                    "no document can have the namespace '{prefix}': write a plain prefix, \
+                     without wildcards or a leading slash, as in 'board/notes'"
+                ));
+            }
             Ok(Matcher::Namespace(prefix.to_string()))
         },
         (None, Some(glob)) => {
-            check_segments(&glob)?;
+            // Its documents would get the default scope without a word.
+            if glob.split('/').any(|s| matches!(s, "" | "." | "..")) {
+                return Err(format!(
+                    "no document has a path like '{glob}': write it from the root of the \
+                     bundle, without a leading or trailing slash, as in 'board/**'"
+                ));
+            }
             GlobBuilder::new(&glob)
                 .literal_separator(true)
                 .build()
@@ -112,19 +128,6 @@ fn matcher(namespace: Option<String>, path: Option<String>) -> Result<Matcher, S
         },
         _ => Err("each rule needs either a namespace or a path".to_string()),
     }
-}
-
-/// Refuses a pattern that no path or namespace of a bundle has, since the
-/// documents it was meant for would get the default scope without a word.
-fn check_segments(pattern: &str) -> Result<(), String> {
-    let unusual = |segment: &str| matches!(segment.trim(), "" | "." | "..");
-    if pattern.trim() != pattern || pattern.split('/').any(unusual) {
-        return Err(format!(
-            "'{pattern}' matches nothing: write it from the root of the bundle, without a \
-             leading or trailing slash, as in 'board/**'"
-        ));
-    }
-    Ok(())
 }
 
 fn invalid(name: &str, reason: &str) -> IngestError {
@@ -177,6 +180,20 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_may_have_an_unusual_name() {
+        for (glob, path) in [
+            (" drafts/**", " drafts/a.md"),
+            ("* /a.md", "b /a.md"),
+            ("{a,b}/*", "b/a.md"),
+        ] {
+            let rules = format!("[[rules]]\npath = \"{glob}\"\nscope = \"a/b\"");
+            assert_eq!(scope(&rules, path, None).as_deref(), Some("a/b"), "{glob}");
+        }
+        let rules = "[[rules]]\nnamespace = \"_semantic/a-B_2\"\nscope = \"a/b\"";
+        assert!(scope(rules, "x", Some("_semantic/a-B_2/c")).is_some());
+    }
+
+    #[test]
     fn without_a_file_shared_documents_are_shared_and_the_rest_private() {
         let rules = ScopeRules::load(Path::new("no/such/scopes.toml")).unwrap();
         let of = |path| rules.scope(path, None).cloned();
@@ -199,6 +216,8 @@ mod tests {
             "[[rules]]\nnamespace = \"/board\"\nscope = \"a/b\"",
             "[[rules]]\nnamespace = \" board\"\nscope = \"a/b\"",
             "[[rules]]\nnamespace = \"board//x\"\nscope = \"a/b\"",
+            "[[rules]]\nnamespace = \"board/**\"\nscope = \"a/b\"",
+            "[[rules]]\nnamespace = \"board/*\"\nscope = \"a/b\"",
             "[[rules]]\npath = \"/board/**\"\nscope = \"a/b\"",
             "[[rules]]\npath = \"./board/**\"\nscope = \"a/b\"",
             "[[rules]]\npath = \"board/../x/**\"\nscope = \"a/b\"",

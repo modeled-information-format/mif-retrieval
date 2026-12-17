@@ -152,13 +152,22 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Removes a document.
+    /// Removes a document and every row derived from it. Edges of other
+    /// documents that lead to it stay, and lead nowhere (Requirement 2.2).
     pub fn remove_doc(&self, id: &DocId) -> Result<(), StoreError> {
         self.remove(id.as_str())
     }
 
     fn remove(&self, id: &str) -> Result<(), StoreError> {
         for sql in [
+            "DELETE FROM passages WHERE doc_id = ?1",
+            "DELETE FROM sections WHERE doc_id = ?1",
+            "DELETE FROM edges WHERE origin_doc = ?1",
+            "UPDATE edges SET dst_id = NULL WHERE dst_id = ?1",
+            "DELETE FROM entities WHERE source_doc = ?1",
+            "DELETE FROM aliases WHERE source_doc = ?1",
+            "DELETE FROM entity_mentions WHERE doc_id = ?1",
+            "DELETE FROM citations WHERE doc_id = ?1",
             "DELETE FROM doc_meta WHERE id = ?1",
             "DELETE FROM sources WHERE doc_id = ?1",
         ] {
