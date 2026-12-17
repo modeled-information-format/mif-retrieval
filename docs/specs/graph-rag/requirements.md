@@ -73,7 +73,7 @@ Terms used throughout:
 | Index | The SQLite database `mif-retrieval` builds and reads |
 | Principal | The caller a query is asked as; locally, the one implicit local principal |
 | Scope | An access-control partition: a tenant plus an access list |
-| Arm 4 | The baseline: hybrid retrieval with reciprocal rank fusion (RRF) plus the reranker |
+| Arm 4 | The baseline: hybrid retrieval with reciprocal rank fusion (RRF) plus the reranker, when one is configured |
 | Gold set | The evaluation questions generated from authored typed paths |
 | Plugin | The MIF Obsidian plugin, whose `mif_vault_*` tools hold today's graph retrieval |
 
@@ -197,9 +197,9 @@ context holds the answer.
 
 **Acceptance Criteria:**
 
-1. WHEN the hybrid or fused list is ready, the pipeline SHALL rerank its top
-   `rerank_candidates` documents' best passages with the configured
-   cross-encoder.
+1. WHERE `rerank_candidates` is 10 or 20, WHEN the hybrid or fused list is ready, the
+   pipeline SHALL rerank its top `rerank_candidates` documents' best passages
+   with the configured reranker.
 2. WHERE freshness weighting is switched on, the pipeline SHALL multiply each
    reranked score by the freshness factor defined in the design.
 3. WHERE trust weighting is switched on, the pipeline SHALL multiply each

@@ -128,7 +128,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D3 | SQLite is the only backend on every tier. No PostgreSQL or Aurora | Owner |
 | D8 | The search models, an embedder (text to vectors) and a reranker (relevance scores), run locally in candle. Neither generates text. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
 | D9 | Default embedding model `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions); `Alibaba-NLP/gte-modernbert-base` (768 dimensions) selectable. `Qwen/Qwen3-Embedding-0.6B` is not built. Until 2026-12-16 gte-modernbert-base was to be the default; see "Embedder choice" | Owner (2026-12-16) |
-| D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
+| D10 | No reranking unless it is configured. `rerank_candidates` is 0 (the default), 10, or 20; `reranker` is `cross-encoder/ms-marco-MiniLM-L-6-v2` (its default) or `Qwen/Qwen3-Reranker-0.6B`. Until 2026-12-16 phase 1 was to adopt the pair with the best single-hop recall@10 within 800 ms; see "Reranker choice". Phase 3 measures again, with the graph's candidates | Owner (2026-12-16) |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
 | D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
 | D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite. Extended by D33 | Owner |
@@ -762,7 +762,7 @@ flowchart TB
   u --> f["Pre-filters inside SQL: scope, namespace, types, validity"]
   f --> h["Hybrid: BM25 and dense, RRF 60, top 50"]
   h --> r{"Route"}
-  r -->|"factual, aggregate"| rr["Rerank top rerank_candidates, freshness and trust factors when adopted"]
+  r -->|"factual, aggregate"| rr["Rerank top rerank_candidates when configured, freshness and trust factors when adopted"]
   r -->|"relational, multi-hop, temporal"| g["PPR over the masked typed graph"]
   g --> fu["RRF of lexical, dense, PPR"]
   fu --> rr
@@ -958,7 +958,8 @@ accepted.
 1. BM25: SQLite FTS5 over passage header and body.
 2. Dense.
 3. Hybrid: arms 1 and 2 fused by RRF at constant 60.
-4. Arm 3 plus the reranker (the baseline).
+4. Arm 3 plus the configured reranker (the baseline). With none, the default,
+   it is arm 3.
 5. Arm 4 plus one-hop typed expansion: the top 10 of arm 3 are expanded one hop
    over valid typed edges, the neighbors ranked by edge weight times the
    seed's fused score, fused with arm 3 by RRF, then reranked.
@@ -1050,12 +1051,23 @@ nine comparisons):
 None stays significant after the correction. Building the vault's index takes
 93 s per 1,000 documents with the small model and 546 s with the other.
 
-**Reranker choice** (D10). Phase 1 measures `Qwen3Reranker` and
-`MiniLmCrossEncoder` at 50, 20, and 10 candidates on the
-`design-patterns-for-ai` corpus and adopts the pair (reranker, candidates)
-with the best single-hop recall@10 among those within the 800 ms warm budget.
-If none meets the budget, the latency gate fails, the phase does not exit, and
-the owner is told with the measurements.
+**Reranker choice** (D10). Both rerankers were measured on hybrid search with
+the default embedder, against the same search without one. Each cell holds the
+score with the reranker and, in brackets, how many questions got better and
+worse.
+
+| Reranker, candidates | Vault, single-hop recall@10 (0.929 without) | Vault, multi-hop all-evidence-recall@10 (0.396) | MultiHop-RAG, multi-hop (0.610) | MultiHop-RAG, temporal (0.700) |
+|---|---|---|---|---|
+| MiniLM, 20 | 0.904 (6, 12) | 0.396 (10, 10) | 0.450 (6, 22) | 0.580 (3, 9) |
+| MiniLM, 50 | 0.896 (7, 15) | 0.356 (9, 13) | 0.390 (7, 29) | 0.500 (4, 14) |
+| Qwen3, 20 | 0.896 (5, 12) | 0.317 (8, 16) | 0.720 (14, 3) | 0.700 (4, 4) |
+
+With 10 candidates recall@10 cannot change, since only the order of the ten
+does. On the vault's single-hop questions that order did not get better: the
+mean reciprocal rank went from 0.943 to 0.939 with MiniLM and to 0.780 with
+Qwen3. Qwen3 takes 1.3 to 1.8 s for 10 candidates and 2.6 to 2.9 s for 20, over
+the 800 ms budget, so a search that uses it misses that budget by choice; the
+latency gate holds for the default configuration.
 
 **Where it runs** (D32). Everything runs on the owner's machine. `just check`
 runs the fast suite on the committed fixture corpus with cached vectors (D24)
@@ -1124,7 +1136,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Two documents with one identifier | `duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
 | Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
-| Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
+| Reranker load failure or timeout (5 s, since Qwen3 takes up to 2.9 s for 20 candidates) | Fused order returned with `reranked: false` | 5.4 |
 | Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
 | Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
 | Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
@@ -1197,7 +1209,7 @@ issues and pull requests is scale task S0.2.
 
 | Risk | Mitigation |
 | --- | --- |
-| The local reranker is too slow on a laptop CPU | D10's two rerankers and three candidate counts; the gate tells the owner with measurements if none fits |
+| The local reranker is too slow on a laptop CPU | Reranking is off unless configured (D10) |
 | ModernBERT or Qwen3 output in candle differs from the reference | Reference tests at cosine 0.999; tensor-name check at load; MiniLM stays available |
 | A larger embedding model is slow to index with | Index build gate; the small model is the default (D9) |
 | The gold set favors graph-shaped questions | Single-hop and negative templates; the held-out split; owner review of at least 150 items with an acceptance rule; MultiHop-RAG and FRAMES sanity runs |
