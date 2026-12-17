@@ -219,15 +219,15 @@ Its acceptance, task 4.5, is the entry condition of the
         title its reader may not see
   - _Requirements: 2.1 to 2.8; Design: Ingest, Error handling_
 
-- [ ] 1.7 Implement hybrid retrieval with filters
-  - [ ] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL
+- [x] 1.7 Implement hybrid retrieval with filters
+  - [x] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL
         statements
-  - [ ] 1.7.2 BM25 over `passage_fts`, brute-force cosine over passages, best passage per document,
+  - [x] 1.7.2 BM25 over `passage_fts`, brute-force cosine over passages, best passage per document,
         RRF 60, top 50, over all of the principal's scopes as one corpus
         Search by vector calls `Index::check_embedder` (task 1.5.4) first
-  - [ ] 1.7.3 The implicit local principal (`local/_local`, `local/_shared`, or the configured
+  - [x] 1.7.3 The implicit local principal (`local/_local`, `local/_shared`, or the configured
         list)
-  - [ ] 1.7.4 The date-expression parser with a table test per form, feeding `as_of`
+  - [x] 1.7.4 The date-expression parser with a table test per form, feeding `as_of`
   - _Requirements: 4.1, 4.2, 6.3, 9.1, 11.1, 11.3, 11.4; Design: Pipeline and routing, Store schema,
     version 1, Principal, Date expressions_
 

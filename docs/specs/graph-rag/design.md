@@ -472,12 +472,14 @@ arguments override both.
 | Search models | built in | `models` | `--models` |
 | Paths left out | none | `ignore` | `--ignore`, added to those |
 | Personal data | `off` | `pii.check` | `--pii-check` |
+| Scopes that a search may read | `local/_local`, `local/_shared` | `principal.scopes` | `--scope`, instead of those |
 
 `$XDG_CONFIG_HOME` is `~/.config` and `$XDG_DATA_HOME` is `~/.local/share`
 unless set. A new index and its folder are for the user alone, since they hold
 the text of the documents. The digest is of the bundle's full path, so that two folders of
 one name have two indexes; the configuration names a folder and not a file for
-the same reason. A relative path in the configuration file is relative to that
+the same reason. A path in the configuration file that starts with `~` is in the
+home folder, and a relative one is relative to that
 file. A file that is named but missing is an error. Downloaded models are in
 the cache folder that `mif-embed` uses and that cannot be set:
 `$XDG_CACHE_HOME/mif/models` on Linux, `~/Library/Caches/mif/models` on macOS.
@@ -783,6 +785,16 @@ Routing is a deterministic classifier, evaluated in this order:
    token, its words, or depends, related, connected, between, path, causes,
    leads to).
 4. **Factual**: anything else.
+
+`mif-retrieval search <root> <question>` runs the pipeline from the command
+line, over the index that `mif-retrieval index` wrote, with the same settings.
+
+Hits with equal scores share a rank before fusion, since text that many
+documents repeat matches equally in all of them. Measured on
+`design-patterns-for-ai` at `9739f104b4aa`, without a reranker, against the
+hybrid arm of phase 0: single-hop recall@10 0.950 (0.929), multi-hop
+all-evidence-recall@10 0.436 (0.396), aggregate recall@50 0.987 (0.892). The
+phase 1 gate repeats this with intervals.
 
 Phase 3 writes `routing.toml`, which records for each question type whether
 its graph arm passed the adoption gate. A type that failed routes to the
