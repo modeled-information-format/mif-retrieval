@@ -6,6 +6,7 @@
 //! later stage is measured on. Later tasks of the concept plan
 //! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
 
+mod arms;
 mod bm25;
 mod config;
 mod corpus;
@@ -13,20 +14,49 @@ mod error;
 mod generate;
 mod gold;
 mod graph;
+mod judge;
+mod metrics;
+mod report;
 mod review;
 mod split;
+mod stats;
 mod templates;
+mod vectors;
 
+pub use arms::{
+    Arm, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
+};
 pub use bm25::{Bm25, Hit, estimate_tokens};
-pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus};
-pub use corpus::{Corpus, CorpusDoc};
+pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};
+pub use corpus::{Corpus, CorpusDoc, require_checkout};
 pub use error::EvalError;
 pub use generate::{Generated, TemplateCount, generate};
 pub use gold::{
     EntityLink, GoldItem, PathEdge, QuestionType, Review, Split, Template, read_gold, to_jsonl,
+};
+pub use judge::{Judge, Reader};
+pub use metrics::{Scores, better, score};
+pub use mif_embed::Embedder;
+pub use mif_store::SearchMode;
+pub use report::{
+    ArmScores, Baseline, BuildCost, Comparison, Group, Latency, RunReport, RunSource, run_arm,
+    summarize,
 };
 pub use review::{
     ACCEPTED_PERCENT, REJECTED_PERCENT, ReviewRecord, ReviewStatus, SAMPLE_SIZE, Tally,
     apply_reviews, mark_stale, read_reviews, reviews_to_jsonl,
 };
 pub use split::assign_splits;
+pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean};
+pub use vectors::{EMBEDDER, Embedded, IndexedPassage, embed_corpus};
+
+/// Writes `bytes` to `path`, creating its folder.
+pub fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), EvalError> {
+    let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    folder
+        .and_then(|()| std::fs::write(path, bytes))
+        .map_err(|source| EvalError::Io {
+            path: path.display().to_string(),
+            source,
+        })
+}

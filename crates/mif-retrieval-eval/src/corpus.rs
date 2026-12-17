@@ -132,7 +132,9 @@ impl Corpus {
     /// have no effect.
     pub fn from_git(repo: &Path, commit: &str) -> Result<Self, EvalError> {
         let spec = format!("{commit}^{{commit}}");
-        let sha = git(repo, &["rev-parse", "--verify", "--end-of-options", &spec])?;
+        let Ok(sha) = git(repo, &["rev-parse", "--verify", "--end-of-options", &spec]) else {
+            return Err(not_pinned(repo, commit, &head(repo)?));
+        };
         let sha = sha.trim();
         let list = git(repo, &["ls-tree", "-r", "-z", "--name-only", sha])?;
         let mut files = Vec::new();
@@ -195,6 +197,28 @@ const GIT_LOCATION_VARS: [&str; 6] = [
     "GIT_OBJECT_DIRECTORY",
     "GIT_PREFIX",
 ];
+
+/// Checks that the clone at `repo` has `commit` checked out, and returns the
+/// full commit. Used for a clone whose files are run or built, not read through
+/// Git.
+pub fn require_checkout(repo: &Path, commit: &str) -> Result<String, EvalError> {
+    let at = head(repo)?;
+    if at == commit {
+        return Ok(at);
+    }
+    Err(not_pinned(repo, commit, &at))
+}
+
+fn head(repo: &Path) -> Result<String, EvalError> {
+    Ok(git(repo, &["rev-parse", "HEAD"])?.trim().to_string())
+}
+
+fn not_pinned(repo: &Path, pinned: &str, at: &str) -> EvalError {
+    EvalError::Gate(format!(
+        "{} is at {at} and the lock pins {pinned}: fetch or check out the pinned commit",
+        repo.display()
+    ))
+}
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, EvalError> {
     let fail = |reason: String| EvalError::Git {

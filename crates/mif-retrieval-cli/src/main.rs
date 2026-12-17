@@ -1,6 +1,7 @@
 //! The `mif-retrieval` binary.
 
 mod eval;
+mod run;
 
 use std::io::Write;
 use std::process::ExitCode;

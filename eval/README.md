@@ -6,6 +6,30 @@
 | `gold.lock` | The commit each gold set was generated from, and the instant (`now`) its questions are asked at |
 | `reviews/*.jsonl` | The owner's verdicts on sampled items; generating a set applies them |
 | `gold/*.jsonl` | The gold sets, one item per line (`GoldItem` in `mif-retrieval-eval`) |
+| `baselines/*.json` | Each item's score by arm, which later runs must not fall below, and the owner decision behind it |
+| `cache/all-MiniLM-L6-v2-1110a243fdf4.bin` | The fixture's passages and vectors, so that `just check` needs no model |
+| `plugin.lock` | The Obsidian plugin commit that graph parity is measured against |
+| `reports/` | Reports of runs; only those of phase gates and acceptance are committed |
+
+## Running
+
+`just eval-ci`, part of `just check`, scores arms 1 to 3 on the fixture from the
+cached vectors. `just eval-cache` rewrites the cache after the fixture or its
+gold set changes. `just eval-full` embeds and scores the proving vault and the
+pinned vault, measures latency, and writes `reports/`:
+
+```sh
+export MIF_RETRIEVAL_GOLD_CORPUS=/path/to/design-patterns-for-ai
+export MIF_RETRIEVAL_PLUGIN_REPO=/path/to/obsidian-plugin
+just eval-full
+```
+
+A run fails when any metric of an arm is clearly worse than its baseline on a
+question type: when the 95% interval of the paired difference is wholly on the
+worse side of zero. It also fails when the documents, questions, or model files
+are not those of the baseline; owner verdicts do not count as a change. A
+new baseline is recorded with `eval run --record-baseline "<owner decision>"`,
+and only for a decision the owner has made.
 
 ## Regenerating
 

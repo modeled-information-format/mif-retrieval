@@ -938,8 +938,11 @@ before every merge into the local `main`; the repository's `.githooks`
 `just eval-full` and the phase gates read the `design-patterns-for-ai` checkout
 from `MIF_RETRIEVAL_GOLD_CORPUS` and the plugin checkout from
 `MIF_RETRIEVAL_PLUGIN_REPO`. Both are existing local clones, so no token or
-GitHub App is involved. Each run fails, naming both commits, if a clone is not
-at the commit pinned in `eval/gold.lock` or `eval/plugin.lock`; the fast suite
+GitHub App is involved. The corpus is read from the pinned commit through Git, so
+the clone's working tree may be ahead or changed; the plugin, which is built,
+must have its commit checked out. A run fails, naming both commits, if the
+corpus clone lacks the commit in `eval/gold.lock` or the plugin clone is not at
+the one in `eval/plugin.lock`; the fast suite
 needs neither clone. Latency gates run on the owner's arm64 Mac with
 models on the CPU, as the median of five runs, and the report records the
 machine. CI, the `ci` App, and scheduled runs are scale task S0.2.

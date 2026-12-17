@@ -38,17 +38,43 @@ msrv:
 hooks:
     git config core.hooksPath .githooks
 
-# Fast evaluation on the fixture corpus. Nothing to evaluate until task 0.5.4.
+# Fast evaluation: the fixture corpus with cached vectors, so no model is needed
 eval-ci:
-    @echo "eval-ci: SKIPPED, no harness yet (concept task 0.5.4)"
+    cargo run -q -p mif-retrieval-cli -- eval run --name fixture --corpus fixtures/corpus \
+        --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
+    @echo "eval-ci: no arm fell below its baseline"
 
-# Write the fixture's cached vectors (concept task 1.5.5)
+# Write the fixture's cached vectors
 eval-cache:
-    @echo "eval-cache: not implemented yet (concept task 1.5.5)" >&2; exit 1
+    cargo run -q --release -p mif-retrieval-cli -- eval run --name fixture \
+        --corpus fixtures/corpus --no-baseline \
+        --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
-# Full evaluation on the pinned local clones (concept task 0.5.4)
-eval-full:
-    @echo "eval-full: not implemented yet (concept task 0.5.4)" >&2; exit 1
+# Score the outside question sets (reported, never gated). The first run downloads their
+# documents and embeds them, which takes about 15 minutes; later runs reuse both.
+eval-sanity:
+    python3 -I eval/sanity/fetch.py
+    cargo build -q --release -p mif-retrieval-cli
+    for name in multihop-rag frames; do \
+        target/release/mif-retrieval eval run --name "$name" --eval-dir eval/sanity \
+            --corpus "eval/sanity/corpus/$name" --no-baseline \
+            --reuse-vectors "eval/sanity/corpus/$name.bin" \
+            --report "eval/reports/sanity-$name.json"; \
+    done
+
+# Full evaluation: the proving vault and the pinned local clones, with latency. Needs
+# MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
+eval-full: eval-sanity
+    : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
+    : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
+    cargo build -q --release -p mif-retrieval-cli
+    target/release/mif-retrieval eval run --name proving --corpus fixtures/proving/corpus \
+        --time 20 --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
+        --report eval/reports/proving.json
+    target/release/mif-retrieval eval run --name design-patterns-for-ai \
+        --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 \
+        --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
+        --report eval/reports/design-patterns-for-ai.json
 
 # The concept acceptance run (concept task 4.4.1)
 acceptance:

@@ -5,7 +5,7 @@ mod git_corpus {
     use std::path::Path;
     use std::process::Command;
 
-    use mif_retrieval_eval::{Corpus, EvalError};
+    use mif_retrieval_eval::{Corpus, EvalError, require_checkout};
 
     fn git(repo: &Path, args: &[&str]) {
         let mut command = Command::new("git");
@@ -59,9 +59,22 @@ mod git_corpus {
         assert_eq!(corpus.docs().len(), 1);
         assert_eq!(corpus.docs()[0].path, "caf\u{e9} one.md");
         assert_eq!(corpus.docs()[0].title, "Committed");
-        assert!(matches!(
-            Corpus::from_git(&repo, "no-such-commit"),
-            Err(EvalError::Git { .. })
-        ));
+
+        // A clone that lacks the pinned commit, or has another checked out, is
+        // refused with both commits named.
+        let head = require_checkout(&repo, "HEAD").unwrap_err().to_string();
+        let at = head
+            .split_whitespace()
+            .find(|word| word.len() == 40)
+            .unwrap()
+            .to_string();
+        assert_eq!(require_checkout(&repo, &at).unwrap(), at);
+        let error = Corpus::from_git(&repo, "no-such-commit").unwrap_err();
+        assert!(matches!(error, EvalError::Gate(_)));
+        let text = error.to_string();
+        assert!(
+            text.contains("no-such-commit") && text.contains(&at),
+            "{text}"
+        );
     }
 }

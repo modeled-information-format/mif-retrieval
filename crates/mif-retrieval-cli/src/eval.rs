@@ -8,8 +8,10 @@ use clap::{Args, Subcommand};
 use mif_retrieval_eval::{
     AllowList, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
     ReviewRecord, ReviewStatus, Split, apply_reviews, generate, mark_stale, read_gold,
-    read_reviews, reviews_to_jsonl, to_jsonl,
+    read_reviews, reviews_to_jsonl, to_jsonl, write_file,
 };
+
+use crate::run::{ColdArgs, RunArgs};
 
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
@@ -17,6 +19,11 @@ pub enum EvalCommand {
     Generate(GenerateArgs),
     /// Record the owner's verdicts on gold items, and show whether the set is accepted.
     Review(ReviewArgs),
+    /// Run the retrieval arms over a gold set, report, and check the baseline.
+    Run(RunArgs),
+    /// Answer one question from a written index, for `run` to time.
+    #[command(hide = true)]
+    Cold(ColdArgs),
 }
 
 #[derive(Debug, Args)]
@@ -40,6 +47,8 @@ impl EvalCommand {
         match self {
             Self::Generate(args) => args.run(),
             Self::Review(args) => args.run(),
+            Self::Run(args) => args.run(),
+            Self::Cold(args) => args.run(),
         }
     }
 }
@@ -74,10 +83,10 @@ impl GenerateArgs {
         if !reviews.is_empty() {
             mark_stale(&mut reviews, &made.items);
             apply_reviews(&mut made.items, &reviews);
-            write(&file, &reviews_to_jsonl(&reviews)?)?;
+            write_file(&file, reviews_to_jsonl(&reviews)?.as_bytes())?;
         }
         let out = gold_file(&self.eval_dir, &name, locked);
-        write(&out, &to_jsonl(&made.items)?)?;
+        write_file(&out, to_jsonl(&made.items)?.as_bytes())?;
         Ok(summary(&corpus, &made, &out))
     }
 }
@@ -127,8 +136,8 @@ impl ReviewArgs {
             records.retain(|r| given.iter().all(|g| g.item.id != r.item.id));
             records.extend(given);
             apply_reviews(&mut items, &records);
-            write(&file, &reviews_to_jsonl(&records)?)?;
-            write(&gold, &to_jsonl(&items)?)?;
+            write_file(&file, reviews_to_jsonl(&records)?.as_bytes())?;
+            write_file(&gold, to_jsonl(&items)?.as_bytes())?;
         }
         Ok(review_summary(&ReviewStatus::new(&records)))
     }
@@ -184,7 +193,7 @@ impl ReviewArgs {
 }
 
 /// The gold file of the corpus `name`.
-fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
+pub fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
     let file = locked.commit.as_ref().map_or_else(
         || format!("{name}.jsonl"),
         |commit| format!("{name}-{}.jsonl", commit.get(..12).unwrap_or(commit)),
@@ -192,18 +201,8 @@ fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
     eval_dir.join("gold").join(file)
 }
 
-fn review_file(eval_dir: &Path, name: &str) -> PathBuf {
+pub fn review_file(eval_dir: &Path, name: &str) -> PathBuf {
     eval_dir.join("reviews").join(format!("{name}.jsonl"))
-}
-
-fn write(path: &Path, text: &str) -> Result<(), EvalError> {
-    let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
-    folder
-        .and_then(|()| std::fs::write(path, text))
-        .map_err(|source| EvalError::Io {
-            path: path.display().to_string(),
-            source,
-        })
 }
 
 fn review_summary(status: &ReviewStatus) -> String {
