@@ -543,13 +543,29 @@ public `clear_kv_cache` after each query-passage pair. This keeps both traits
 `Send + Sync` with `&self` methods. Batching is not used for Qwen3 models.
 
 Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
-as `mif-embed` does, at revisions pinned in `models.toml`; the loader checks
-each checkpoint's tensor names against what the candle model expects (for
-example the `model.` prefix) and fails with the names that differ. Each
+as `mif-embed` does, at revisions pinned in `models.toml` as full commits; the
+loader checks each checkpoint's tensor names against what the candle model
+asks for (for example, gte-modernbert-base leaves out the `model.` prefix) and
+fails with the names that differ. Downloads are anonymous: the loader never
+sends a Hugging Face login saved on the machine. A model reads at most 512
+tokens of a text, which every passage is below; the limit is for questions,
+whose cost grows with the square of their length. Each
 candle implementation has a reference test: vectors (or scores) computed once
 by the model's published Python reference for 20 fixed texts are committed,
 and the Rust output must reach cosine similarity of at least 0.999 with each
 (scores within 1e-3).
+
+**Speed on a processor.** Embedders and rerankers run one text on each
+processor core, not batches spread over all cores, so nothing is padded and no
+text waits for another. candle runs the parts of every computation in one pool
+of threads, whose size it reads from `RAYON_NUM_THREADS` once; with `1` the
+texts do not compete for it. The `mif-retrieval` binary therefore starts
+itself again with that variable set unless the caller has set it. On macOS
+candle uses Apple's Accelerate library. Measured on 200 passages of about 190
+tokens on an Apple M4 Max, from batches of 16 to this: gte-modernbert-base 8 to
+65 passages a second, all-MiniLM-L6-v2 25 to 393, and reranking 50 passages
+1.4 s to 0.18 s. The same machine's graphics chip reached 15 passages a second
+with gte-modernbert-base in batches of 64.
 
 **Cached vectors** (D24). `just eval-cache` writes the fixture corpus's
 passage and query vectors for the default embedder to

@@ -1,0 +1,109 @@
+//! The small models: the phase 0 embedder and the fallback reranker.
+
+use candle_nn::{Linear, Module, linear};
+use candle_transformers::models::bert::{BertModel, Config};
+
+use crate::checkpoint::{Checkpoint, Input, Tokens};
+use crate::workers::each;
+use crate::{Embedder, ModelError, ModelId, Reranker};
+
+/// The embedder of `mif-embed`, the baseline of phase 0.
+pub struct MiniLm {
+    id: ModelId,
+    embedder: mif_embed::Embedder,
+}
+
+impl MiniLm {
+    /// Loads the model, downloading it the first time.
+    pub fn load() -> Result<Self, ModelError> {
+        let embedder = mif_embed::Embedder::load()?;
+        let id = ModelId {
+            repository: embedder.model_id().to_string(),
+            revision: embedder.model_revision().unwrap_or("unknown").to_string(),
+        };
+        Ok(Self { id, embedder })
+    }
+}
+
+impl Embedder for MiniLm {
+    fn id(&self) -> &ModelId {
+        &self.id
+    }
+
+    fn dims(&self) -> usize {
+        384
+    }
+
+    fn count_tokens(&self, text: &str) -> usize {
+        self.embedder.token_count(text).unwrap_or(text.len())
+    }
+
+    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+        each(texts, |text| self.embed_query(text))
+    }
+
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+        Ok(self.embedder.embed(text)?)
+    }
+}
+
+/// A small BERT that reads the question and the passage together.
+pub struct MiniLmCrossEncoder {
+    id: ModelId,
+    model: BertModel,
+    pooler: Linear,
+    classifier: Linear,
+    tokens: Tokens,
+}
+
+impl MiniLmCrossEncoder {
+    /// Loads the model `id`, downloading it the first time.
+    pub fn load(id: &ModelId) -> Result<Self, ModelError> {
+        let files = Checkpoint::open(id)?;
+        let config: Config = files.json("config.json")?;
+        let size = config.hidden_size;
+        let (model, pooler, classifier) = files.weights(
+            |name| name,
+            &["bert.embeddings.position_ids"],
+            |vb| {
+                Ok((
+                    BertModel::load(vb.pp("bert"), &config)?,
+                    linear(size, size, vb.pp("bert.pooler.dense"))?,
+                    linear(size, 1, vb.pp("classifier"))?,
+                ))
+            },
+        )?;
+        Ok(Self {
+            id: id.clone(),
+            model,
+            pooler,
+            classifier,
+            tokens: files.tokenizer()?,
+        })
+    }
+
+    fn run(&self, input: &Input) -> candle_core::Result<f32> {
+        let output = self
+            .model
+            .forward(&input.ids, &input.types, Some(&input.mask))?;
+        let first = output.narrow(1, 0, 1)?.squeeze(1)?.contiguous()?;
+        let pooled = self.pooler.forward(&first)?.tanh()?;
+        self.classifier
+            .forward(&pooled)?
+            .flatten_all()?
+            .get(0)?
+            .to_scalar()
+    }
+}
+
+impl Reranker for MiniLmCrossEncoder {
+    fn id(&self) -> &ModelId {
+        &self.id
+    }
+
+    fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+        each(passages, |passage| {
+            Ok(self.run(&self.tokens.read((query, *passage))?)?)
+        })
+    }
+}

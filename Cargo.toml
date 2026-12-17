@@ -33,6 +33,14 @@ mif-problem = "0.15.0"
 mif-schema = "0.15.0"
 mif-store = "0.15.0"
 
+# The versions and features that mif-embed uses, so there is one copy of each.
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
+dirs = "7.0.0"
+hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
+tokenizers = { version = "0.23.1", default-features = false, features = ["progressbar", "fancy-regex"] }
+
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 globset = { version = "0.4.22", default-features = false }
@@ -53,6 +61,10 @@ version = "0.1.0"
 
 [workspace.dependencies.mif-retrieval-eval]
 path = "crates/mif-retrieval-eval"
+version = "0.1.0"
+
+[workspace.dependencies.mif-retrieval-models]
+path = "crates/mif-retrieval-models"
 version = "0.1.0"
 
 [workspace.dependencies.mif-retrieval-store]

@@ -6,10 +6,12 @@ use std::time::Instant;
 
 use clap::Args;
 use mif_retrieval_eval::{
-    AllowList, Arm, ArmScores, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, Embedder, EvalError,
-    GoldItem, GoldLock, Latency, PluginLock, RunReport, RunSource, SearchMode, StoreIndex, count,
+    AllowList, Arm, ArmScores, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError, GoldItem,
+    GoldLock, Latency, PluginLock, RerankArm, RunReport, RunSource, SearchMode, StoreIndex, count,
     embed_corpus, read_gold, read_reviews, require_checkout, run_arm, summarize, write_file,
 };
+
+use mif_retrieval_models::{Embedder, EmbedderEntry, ModelError, Models, Reranker};
 
 use crate::eval::{gold_file, review_file};
 
@@ -44,6 +46,12 @@ pub struct RunArgs {
     /// Time this many questions on each arm; needs the model.
     #[arg(long, default_value_t = 0, conflicts_with = "vectors")]
     time: usize,
+    /// The embedding model, by its name in `models.toml`.
+    #[arg(long, default_value = BASELINE_EMBEDDER)]
+    embedder: String,
+    /// Add an arm that reranks this many documents of the hybrid arm.
+    #[arg(long, value_name = "CANDIDATES", conflicts_with = "time")]
+    rerank: Option<usize>,
     /// Write the report here, as JSON and, beside it, as Markdown.
     #[arg(long)]
     report: Option<PathBuf>,
@@ -52,8 +60,29 @@ pub struct RunArgs {
     eval_dir: PathBuf,
 }
 
+/// The model the phase 0 baselines were made with.
+const BASELINE_EMBEDDER: &str = "all-MiniLM-L6-v2";
+
+/// The repository of that model, which `mif-embed` names.
+const MINILM_REPOSITORY: &str = "sentence-transformers/all-MiniLM-L6-v2";
+
 /// The arms and what each is compared with.
-const PAIRS: [(&str, &str); 2] = [("hybrid", "bm25"), ("hybrid", "dense")];
+const PAIRS: [(&str, &str); 3] = [
+    ("hybrid", "bm25"),
+    ("hybrid", "dense"),
+    ("reranked", "hybrid"),
+];
+
+/// The built-in models with `name` as the embedder.
+fn models(name: &str) -> Result<Models, ModelError> {
+    let mut models = Models::built_in()?;
+    models.embedder = name.to_string();
+    Ok(models)
+}
+
+/// The vectors, the model when it was loaded, and the milliseconds that
+/// embedding the corpus took.
+type Vectors = (Embedded, Option<Box<dyn Embedder>>, f64);
 
 impl RunArgs {
     pub fn run(self) -> Result<String, EvalError> {
@@ -80,11 +109,24 @@ impl RunArgs {
         let start = Instant::now();
         let index = StoreIndex::build(&scratch.0.join(STORE), &corpus, &embedded.passages)?;
         let indexing = millis(start);
-        let arms: [Box<dyn Arm + '_>; 3] = [
+        let reranker: Option<Box<dyn Reranker>> = match self.rerank {
+            Some(_) => Some(models(&self.embedder)?.load_reranker()?),
+            None => None,
+        };
+        let mut arms: Vec<Box<dyn Arm + '_>> = vec![
             Box::new(Bm25Arm::build(&scratch.0.join(BM25), &embedded)?),
             Box::new(index.arm(SearchMode::Semantic)),
             Box::new(index.arm(SearchMode::Hybrid)),
         ];
+        if let (Some(candidates), Some(reranker)) = (self.rerank, &reranker) {
+            let hybrid = index.arm(SearchMode::Hybrid);
+            arms.push(Box::new(RerankArm::new(
+                hybrid,
+                reranker.as_ref(),
+                candidates,
+                &embedded.passages,
+            )));
+        }
         let thousands = count(corpus.docs().len().max(1)) / 1_000.0;
         let build = model.as_ref().map(|_| BuildCost {
             documents: corpus.docs().len(),
@@ -122,7 +164,7 @@ impl RunArgs {
         let mut latency = Vec::new();
         if let Some(model) = model.as_ref().filter(|_| self.time > 0) {
             for arm in &arms {
-                latency.push(time(arm.as_ref(), model, &items, self.time, &scratch.0)?);
+                latency.push(self.time(arm.as_ref(), model.as_ref(), &items, &scratch.0)?);
             }
         }
         let report = RunReport {
@@ -137,10 +179,15 @@ impl RunArgs {
             passed,
             failed,
         };
+        self.finish(&report)
+    }
+
+    /// Writes the report, and fails when a gate did.
+    fn finish(&self, report: &RunReport) -> Result<String, EvalError> {
         let text = report.to_markdown();
         if let Some(path) = &self.report {
             let json =
-                serde_json::to_vec_pretty(&report).map_err(|e| EvalError::Config(e.to_string()))?;
+                serde_json::to_vec_pretty(report).map_err(|e| EvalError::Config(e.to_string()))?;
             write_file(path, &json)?;
             write_file(&path.with_extension("md"), text.as_bytes())?;
         }
@@ -149,28 +196,32 @@ impl RunArgs {
         }
         Err(EvalError::Gate(report.failed.join("; ")))
     }
-    /// The vectors, read from a cache or computed; the model, when it was
-    /// loaded; and the milliseconds that embedding the corpus took.
-    fn embed(
-        &self,
-        corpus: &Corpus,
-        items: &[GoldItem],
-    ) -> Result<(Embedded, Option<Embedder>, f64), EvalError> {
+
+    /// The vectors, read from a cache or computed.
+    fn embed(&self, corpus: &Corpus, items: &[GoldItem]) -> Result<Vectors, EvalError> {
+        let models = models(&self.embedder)?;
+        let repository = match models.embedders.get(&self.embedder) {
+            Some(EmbedderEntry::GteModernBert(id)) => id.repository.as_str(),
+            _ => MINILM_REPOSITORY,
+        };
         let cached = match (&self.vectors, &self.reuse_vectors) {
-            (Some(path), _) => Some(Embedded::read(path, corpus, items)?),
-            (None, Some(path)) => Embedded::read(path, corpus, items).ok(),
+            (Some(path), _) => Some(Embedded::read(path, corpus, items, repository)?),
+            (None, Some(path)) => Embedded::read(path, corpus, items, repository).ok(),
             (None, None) => None,
         };
-        let model = cached.is_none().then(Embedder::load).transpose()?;
+        let model = cached
+            .is_none()
+            .then(|| models.load_embedder())
+            .transpose()?;
         let start = Instant::now();
         let passages = match &model {
-            Some(model) => embed_corpus(corpus, model)?,
+            Some(model) => embed_corpus(corpus, model.as_ref())?,
             None => Vec::new(),
         };
         let embedding = millis(start);
         let embedded = match (cached, &model) {
             (Some(embedded), _) => embedded,
-            (None, Some(model)) => Embedded::compute(corpus, items, passages, model)?,
+            (None, Some(model)) => Embedded::compute(corpus, items, passages, model.as_ref())?,
             (None, None) => return Err(EvalError::Config("no vectors and no model".to_string())),
         };
         let write = self.write_vectors.as_ref().or(self.reuse_vectors.as_ref());
@@ -179,52 +230,57 @@ impl RunArgs {
         }
         Ok((embedded, model, embedding))
     }
-}
 
-/// Times `arm` on `questions` questions spread over the gold set. A question's
-/// time includes embedding it when the arm needs that, as a caller would wait
-/// for that too.
-fn time(
-    arm: &dyn Arm,
-    embedder: &Embedder,
-    items: &[GoldItem],
-    questions: usize,
-    indexes: &Path,
-) -> Result<Latency, EvalError> {
-    let step = (items.len() / questions).max(1);
-    let once = |question: &str| -> Result<f64, EvalError> {
-        let start = Instant::now();
-        let vector = if arm.uses_vector() {
-            embedder.embed(question)?
-        } else {
-            Vec::new()
+    /// Times `arm` on `self.time` questions spread over the gold set. A question's
+    /// time includes embedding it when the arm needs that, as a caller would wait
+    /// for that too.
+    fn time(
+        &self,
+        arm: &dyn Arm,
+        embedder: &dyn Embedder,
+        items: &[GoldItem],
+        indexes: &Path,
+    ) -> Result<Latency, EvalError> {
+        let step = (items.len() / self.time).max(1);
+        let once = |question: &str| -> Result<f64, EvalError> {
+            let start = Instant::now();
+            let vector = if arm.uses_vector() {
+                embedder.embed_query(question)?
+            } else {
+                Vec::new()
+            };
+            arm.rank(question, &vector)?;
+            Ok(millis(start))
         };
-        arm.rank(question, &vector)?;
-        Ok(millis(start))
-    };
-    let (mut warm, mut cold) = (Vec::new(), Vec::new());
-    for item in items.iter().step_by(step).take(questions) {
-        cold.push(cold_start(arm.name(), &item.question, indexes)?);
-        once(&item.question)?;
-        let mut runs = (0..5)
-            .map(|_| once(&item.question))
-            .collect::<Result<Vec<_>, _>>()?;
-        warm.push(percentile(&mut runs, 50));
+        let (mut warm, mut cold) = (Vec::new(), Vec::new());
+        for item in items.iter().step_by(step).take(self.time) {
+            cold.push(cold_start(
+                arm.name(),
+                &self.embedder,
+                &item.question,
+                indexes,
+            )?);
+            once(&item.question)?;
+            let mut runs = (0..5)
+                .map(|_| once(&item.question))
+                .collect::<Result<Vec<_>, _>>()?;
+            warm.push(percentile(&mut runs, 50));
+        }
+        Ok(Latency {
+            arm: arm.name().to_string(),
+            questions: warm.len(),
+            warm_p50: percentile(&mut warm, 50),
+            warm_p95: percentile(&mut warm, 95),
+            cold_p50: percentile(&mut cold, 50),
+            cold_p95: percentile(&mut cold, 95),
+        })
     }
-    Ok(Latency {
-        arm: arm.name().to_string(),
-        questions: warm.len(),
-        warm_p50: percentile(&mut warm, 50),
-        warm_p95: percentile(&mut warm, 95),
-        cold_p50: percentile(&mut cold, 50),
-        cold_p95: percentile(&mut cold, 95),
-    })
 }
 
 /// Times a new process that answers `question` with `arm` from the files in
 /// `indexes`. The system's file cache is warm, so this is the cost of starting
 /// the program, not of reading a cold disk.
-fn cold_start(arm: &str, question: &str, indexes: &Path) -> Result<f64, EvalError> {
+fn cold_start(arm: &str, embedder: &str, question: &str, indexes: &Path) -> Result<f64, EvalError> {
     let failed = |source| EvalError::Io {
         path: "the process that times a cold start".to_string(),
         source,
@@ -232,7 +288,8 @@ fn cold_start(arm: &str, question: &str, indexes: &Path) -> Result<f64, EvalErro
     let program = std::env::current_exe().map_err(failed)?;
     let start = Instant::now();
     let output = Command::new(program)
-        .args(["eval", "cold", "--arm", arm, "--question", question])
+        .args(["eval", "cold", "--arm", arm, "--embedder", embedder])
+        .args(["--question", question])
         .arg("--indexes")
         .arg(indexes)
         .output()
@@ -254,6 +311,9 @@ pub struct ColdArgs {
     /// The arm.
     #[arg(long)]
     arm: String,
+    /// The embedding model.
+    #[arg(long)]
+    embedder: String,
     /// The question.
     #[arg(long)]
     question: String,
@@ -273,7 +333,9 @@ impl ColdArgs {
             "hybrid" => SearchMode::Hybrid,
             other => return Err(EvalError::Config(format!("no arm '{other}'"))),
         };
-        let vector = Embedder::load()?.embed(&self.question)?;
+        let vector = models(&self.embedder)?
+            .load_embedder()?
+            .embed_query(&self.question)?;
         let index = StoreIndex::open(&self.indexes.join(STORE))?;
         index.arm(mode).rank(&self.question, &vector)?;
         Ok(String::new())

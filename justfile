@@ -34,6 +34,11 @@ deny:
 msrv:
     cargo +1.95 check --workspace --all-features
 
+# Compare each search model with its published Python code's results. The first run downloads
+# the models that models.toml selects
+test-models:
+    cargo test --release -p mif-retrieval-models -- --ignored
+
 # Run the gates from Git's commit and merge hooks
 hooks:
     git config core.hooksPath .githooks
@@ -64,7 +69,7 @@ eval-sanity:
 
 # Full evaluation: the proving vault and the pinned local clones, with latency. Needs
 # MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
-eval-full: eval-sanity
+eval-full: test-models eval-sanity
     : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
     : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
     cargo build -q --release -p mif-retrieval-cli

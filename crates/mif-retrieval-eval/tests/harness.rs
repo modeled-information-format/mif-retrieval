@@ -9,9 +9,11 @@ mod harness {
     use mif_retrieval_core::DocId;
     use mif_retrieval_eval::{
         AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER, Embedded,
-        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, Review,
-        ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm, score, summarize,
+        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, RerankArm,
+        Review, ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm, score,
+        summarize,
     };
+    use mif_retrieval_models::{ModelError, ModelId, Reranker};
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -32,6 +34,8 @@ mod harness {
         path
     }
 
+    const MODEL: &str = "sentence-transformers/all-MiniLM-L6-v2";
+
     /// One passage for each document, its vector pointing along its own axis.
     fn one_hot(corpus: &Corpus, items: &[GoldItem]) -> Embedded {
         let dim = corpus.docs().len();
@@ -51,7 +55,7 @@ mod harness {
                 vector: axis(i),
             });
         Embedded {
-            model: "sentence-transformers/all-MiniLM-L6-v2".to_string(),
+            model: MODEL.to_string(),
             revision: None,
             source: Embedded::source_digest(corpus, items),
             passages: passages.collect(),
@@ -234,10 +238,13 @@ mod harness {
         let embedded = one_hot(&corpus, &items);
         let path = folder("cache").join("vectors.bin");
         embedded.write(&path).unwrap();
-        assert_eq!(Embedded::read(&path, &corpus, &items).unwrap(), embedded);
+        assert_eq!(
+            Embedded::read(&path, &corpus, &items, MODEL).unwrap(),
+            embedded
+        );
 
         items[0].question.push('?');
-        let error = Embedded::read(&path, &corpus, &items)
+        let error = Embedded::read(&path, &corpus, &items, MODEL)
             .unwrap_err()
             .to_string();
         assert!(
@@ -252,7 +259,7 @@ mod harness {
         let old = head.replacen(EMBEDDER, "mif-embed 0.0.1", 1);
         assert_ne!(old, head);
         std::fs::write(&path, [old.as_bytes(), &current[line..]].concat()).unwrap();
-        let error = Embedded::read(&path, &corpus, &items)
+        let error = Embedded::read(&path, &corpus, &items, MODEL)
             .unwrap_err()
             .to_string();
         assert!(error.contains("made by mif-embed 0.0.1"), "{error}");
@@ -260,7 +267,49 @@ mod harness {
 
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
-        assert!(Embedded::read(&path, &corpus, &items).is_err());
+        assert!(Embedded::read(&path, &corpus, &items, MODEL).is_err());
+    }
+
+    /// Prefers long passages, to tell its order from any other.
+    struct LongestFirst(ModelId);
+
+    impl Reranker for LongestFirst {
+        fn id(&self) -> &ModelId {
+            &self.0
+        }
+
+        fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+            let length = |p: &&str| f32::from(u16::try_from(p.len()).unwrap());
+            Ok(passages.iter().map(length).collect())
+        }
+    }
+
+    #[test]
+    fn only_the_candidates_are_reranked_and_by_their_whole_text() {
+        let (corpus, items, _) = fixture();
+        let mut embedded = one_hot(&corpus, &items);
+        let path = folder("rerank").join("index.db");
+        let index = StoreIndex::build(&path, &corpus, &embedded.passages).unwrap();
+        let vector = &embedded.questions[&items[0].question].clone();
+        let plain = index.arm(SearchMode::Semantic).rank("", vector).unwrap();
+        // The last candidate gets the longest header, which its body does not show.
+        let last = plain.found[2].doc.clone();
+        let passage = embedded
+            .passages
+            .iter_mut()
+            .find(|p| p.doc == last)
+            .unwrap();
+        passage.text.insert_str(0, &"long ".repeat(5_000));
+        let reranker = LongestFirst(ModelId {
+            repository: String::new(),
+            revision: String::new(),
+        });
+        let arm = index.arm(SearchMode::Semantic);
+        let arm = RerankArm::new(arm, &reranker, 3, &embedded.passages);
+        let ranking = arm.rank("", vector).unwrap();
+        assert_eq!(ranking.found[0].doc, last);
+        assert_eq!(ranking.found.len(), plain.found.len());
+        assert_eq!(ranking.found[3..], plain.found[3..]);
     }
 
     #[test]
@@ -275,7 +324,7 @@ mod harness {
     fn the_committed_cache_belongs_to_the_fixture() {
         let (corpus, items, _) = fixture();
         let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin");
-        Embedded::read(&path, &corpus, &items).unwrap();
+        Embedded::read(&path, &corpus, &items, MODEL).unwrap();
     }
 
     #[test]

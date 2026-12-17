@@ -43,6 +43,17 @@ pub enum StoreError {
         /// The document that has the identifier.
         other: String,
     },
+    /// The index was built with another embedding model (Requirement 3.4).
+    #[error(
+        "the index was built with the embedding model {index} and this process runs {running}; \
+         run the index's model or build the index again"
+    )]
+    ModelMismatch {
+        /// The index's model, revision, and dimensions.
+        index: String,
+        /// Those of the model that is running.
+        running: String,
+    },
     /// The vectors do not fit the passages they are for.
     #[error("{0}")]
     Vectors(String),
@@ -61,6 +72,7 @@ impl ToProblem for StoreError {
             Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),
             Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice", 409),
+            Self::ModelMismatch { .. } => ("model-mismatch", "Embedding model differs", 409),
             Self::Vectors(_) => ("vectors", "Vectors do not fit the passages", 500),
             Self::Damaged(_) => ("index-damaged", "Index is damaged", 500),
             Self::Sqlite(_) => ("sqlite", "Index query failed", 500),

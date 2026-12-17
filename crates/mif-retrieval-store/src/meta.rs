@@ -69,6 +69,37 @@ impl Index {
             built_at: built_at.transpose()?,
         })
     }
+
+    /// Fails unless the vectors of the index are those of the embedding model
+    /// `repository` at `revision` with `dims` dimensions. Call it before any
+    /// search by vector: vectors of two models cannot be compared, and the
+    /// result would look like an answer.
+    pub fn check_embedder(
+        &self,
+        repository: &str,
+        revision: &str,
+        dims: usize,
+    ) -> Result<(), StoreError> {
+        let meta = self.index_meta()?;
+        let describe = |model: Option<&str>, revision: Option<&str>, dims: Option<usize>| {
+            format!(
+                "{} at {} with {} dimensions",
+                model.unwrap_or("(none recorded)"),
+                revision.unwrap_or("(none recorded)"),
+                dims.unwrap_or(0)
+            )
+        };
+        let index = describe(
+            meta.embedder.as_deref(),
+            meta.embedder_revision.as_deref(),
+            meta.dims,
+        );
+        let running = describe(Some(repository), Some(revision), Some(dims));
+        if index == running {
+            return Ok(());
+        }
+        Err(StoreError::ModelMismatch { index, running })
+    }
 }
 
 impl Writer<'_> {

@@ -1,0 +1,158 @@
+//! `models.toml`: which search models there are, and which are used.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Deserialize;
+
+use crate::{Embedder, GteModernBert, MiniLm, MiniLmCrossEncoder, ModelError, Reranker};
+
+/// A model as it is at one commit of its repository.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ModelId {
+    /// The repository on Hugging Face.
+    pub repository: String,
+    /// The full commit.
+    pub revision: String,
+}
+
+impl fmt::Display for ModelId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}@{}", self.repository, self.revision)
+    }
+}
+
+/// How an embedder is loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "implementation", rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum EmbedderEntry {
+    /// [`GteModernBert`].
+    #[serde(rename = "gte-modernbert")]
+    GteModernBert(ModelId),
+    /// [`MiniLm`], whose revision `mif-embed` decides.
+    MifEmbed,
+}
+
+/// How a reranker is loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "implementation", rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum RerankerEntry {
+    /// [`MiniLmCrossEncoder`].
+    #[serde(rename = "minilm-cross-encoder")]
+    MiniLmCrossEncoder(ModelId),
+}
+
+/// The contents of a `models.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Models {
+    /// The name of the embedder to use.
+    pub embedder: String,
+    /// The name of the reranker to use.
+    pub reranker: String,
+    /// The embedders by name.
+    pub embedders: BTreeMap<String, EmbedderEntry>,
+    /// The rerankers by name.
+    pub rerankers: BTreeMap<String, RerankerEntry>,
+}
+
+impl Models {
+    /// The models this release is built and measured with.
+    pub fn built_in() -> Result<Self, ModelError> {
+        Self::parse(include_str!("../models.toml"))
+    }
+
+    /// Reads a `models.toml`. The models it selects must be among those it
+    /// lists, and every revision must be a full commit: a branch such as
+    /// `main` would let the files change under an index.
+    pub fn parse(text: &str) -> Result<Self, ModelError> {
+        let models: Self = toml::from_str(text).map_err(|e| ModelError::Config(e.to_string()))?;
+        let ids = models
+            .embedders
+            .values()
+            .filter_map(|entry| match entry {
+                EmbedderEntry::GteModernBert(id) => Some(id),
+                EmbedderEntry::MifEmbed => None,
+            })
+            .chain(models.rerankers.values().map(|entry| match entry {
+                RerankerEntry::MiniLmCrossEncoder(id) => id,
+            }));
+        for id in ids {
+            let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+            if id.revision.len() != 40 || !id.revision.bytes().all(hex) {
+                return Err(ModelError::Config(format!(
+                    "the revision '{}' of {} is not a full commit",
+                    id.revision, id.repository
+                )));
+            }
+        }
+        models.selected_embedder()?;
+        models.selected_reranker()?;
+        Ok(models)
+    }
+
+    fn selected_embedder(&self) -> Result<&EmbedderEntry, ModelError> {
+        self.embedders
+            .get(&self.embedder)
+            .ok_or_else(|| ModelError::Config(format!("no embedder '{}'", self.embedder)))
+    }
+
+    fn selected_reranker(&self) -> Result<&RerankerEntry, ModelError> {
+        self.rerankers
+            .get(&self.reranker)
+            .ok_or_else(|| ModelError::Config(format!("no reranker '{}'", self.reranker)))
+    }
+
+    /// Loads the selected embedder, downloading it the first time.
+    pub fn load_embedder(&self) -> Result<Box<dyn Embedder>, ModelError> {
+        Ok(match self.selected_embedder()? {
+            EmbedderEntry::GteModernBert(id) => Box::new(GteModernBert::load(id)?),
+            EmbedderEntry::MifEmbed => Box::new(MiniLm::load()?),
+        })
+    }
+
+    /// Loads the selected reranker, downloading it the first time.
+    pub fn load_reranker(&self) -> Result<Box<dyn Reranker>, ModelError> {
+        Ok(match self.selected_reranker()? {
+            RerankerEntry::MiniLmCrossEncoder(id) => Box::new(MiniLmCrossEncoder::load(id)?),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_file_selects_the_default_models() {
+        let models = Models::built_in().unwrap();
+        assert!(matches!(
+            models.selected_embedder().unwrap(),
+            EmbedderEntry::GteModernBert(id) if id.repository == "Alibaba-NLP/gte-modernbert-base"
+        ));
+        assert!(models.embedders.contains_key("all-MiniLM-L6-v2"));
+    }
+
+    #[test]
+    fn what_cannot_be_used_is_refused() {
+        let good = include_str!("../models.toml");
+        for (from, to, why) in [
+            (
+                "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+                "main",
+                "not a full commit",
+            ),
+            ("embedder = \"gte", "embedder = \"other", "no embedder"),
+            ("reranker = \"ms", "reranker = \"other", "no reranker"),
+            ("\"mif-embed\"", "\"magic\"", "magic"),
+            ("reranker =", "rerankr =", "rerankr"),
+        ] {
+            let error = Models::parse(&good.replace(from, to))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(why), "{error}");
+        }
+    }
+}

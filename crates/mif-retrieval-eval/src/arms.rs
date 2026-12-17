@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mif_retrieval_core::DocId;
+use mif_retrieval_models::Reranker;
 use mif_store::{
     DocumentVectors, PassageSpan, PassageVector, SearchFilter, SearchMode, SearchQuery, VectorStore,
 };
@@ -248,6 +249,63 @@ impl Arm for StoreArm<'_> {
             found,
             ..Ranking::default()
         })
+    }
+}
+
+/// An arm whose first documents are put in the order a reranker gives them.
+pub struct RerankArm<'a> {
+    arm: StoreArm<'a>,
+    reranker: &'a dyn Reranker,
+    candidates: usize,
+    /// The whole text, header included, of each passage by document and body.
+    texts: BTreeMap<(&'a DocId, &'a str), &'a str>,
+}
+
+impl<'a> RerankArm<'a> {
+    /// Reranks the first `candidates` documents of `arm`.
+    pub fn new(
+        arm: StoreArm<'a>,
+        reranker: &'a dyn Reranker,
+        candidates: usize,
+        passages: &'a [IndexedPassage],
+    ) -> Self {
+        let texts = passages.iter();
+        Self {
+            arm,
+            reranker,
+            candidates,
+            texts: texts
+                .map(|p| ((&p.doc, p.body.as_str()), p.text.as_str()))
+                .collect(),
+        }
+    }
+}
+
+impl Arm for RerankArm<'_> {
+    fn name(&self) -> &'static str {
+        "reranked"
+    }
+
+    fn rank(&self, question: &str, vector: &[f32]) -> Result<Ranking, EvalError> {
+        let mut ranking = self.arm.rank(question, vector)?;
+        let rest = ranking
+            .found
+            .split_off(self.candidates.min(ranking.found.len()));
+        let whole = |found: &Found| {
+            let text = self.texts.get(&(&found.doc, found.text.as_str()));
+            text.map_or_else(|| found.text.clone(), |text| (*text).to_string())
+        };
+        let texts: Vec<String> = ranking.found.iter().map(whole).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let scores = self.reranker.score(question, &texts)?;
+        let mut ranked: Vec<(f32, Found)> = scores.into_iter().zip(ranking.found).collect();
+        ranked.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        ranking.found = ranked
+            .into_iter()
+            .map(|(_, found)| found)
+            .chain(rest)
+            .collect();
+        Ok(ranking)
     }
 }
 

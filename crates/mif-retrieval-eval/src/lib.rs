@@ -24,7 +24,8 @@ mod templates;
 mod vectors;
 
 pub use arms::{
-    Arm, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
+    Arm, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, RerankArm, StoreArm,
+    StoreIndex,
 };
 pub use bm25::{Bm25, Hit, estimate_tokens};
 pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};
@@ -36,7 +37,6 @@ pub use gold::{
 };
 pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
-pub use mif_embed::Embedder;
 pub use mif_store::SearchMode;
 pub use report::{
     ArmScores, Baseline, BuildCost, Comparison, Group, Latency, RunReport, RunSource, run_arm,
