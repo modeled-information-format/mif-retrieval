@@ -70,6 +70,7 @@ impl GateSet {
                 gates.extend(GRAPH.map(|arm| run.paths(arm)));
             },
             Self::Full => gates.extend([
+                run.paths("graph"),
                 run.evidence(DEFAULT),
                 run.abstention(),
                 run.warm(DEFAULT),
@@ -352,6 +353,11 @@ mod tests {
 
     #[test]
     fn the_default_is_held_to_abstention_and_to_the_time_of_arm_4() {
+        let gold = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gold = crate::read_gold(&gold.join("../../eval/gold/fixture.jsonl")).unwrap();
+        let mut item = gold[0].clone();
+        item.id = "q".to_string();
+        item.question_type = QuestionType::MultiHop;
         let arm = |name: &str, scores: &[(&str, f64)]| {
             let scores = scores
                 .iter()
@@ -362,7 +368,10 @@ mod tests {
         let failed = |right: f64, wrong: f64, times: f64, pivot: f64| {
             let scores: ArmScores = [
                 arm("pipeline", &[("leakage@50", 0.0)]),
-                arm("graph", &[("pivot-depth", pivot)]),
+                arm(
+                    "graph",
+                    &[("pivot-depth", pivot), ("path-correctness", 1.0)],
+                ),
                 arm(
                     "auto",
                     &[
@@ -378,7 +387,7 @@ mod tests {
                 ..latency(warm_p95)
             };
             let run = Measured {
-                items: &[],
+                items: std::slice::from_ref(&item),
                 scores: &scores,
                 comparisons: &[],
                 latency: &[of("pipeline", 100.0), of("auto", 100.0 * times)],

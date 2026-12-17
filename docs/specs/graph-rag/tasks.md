@@ -346,7 +346,7 @@ Its acceptance, task 4.5, is the entry condition of the
         those values
   - _Requirements: 19.1, 19.2, 20.3; Design: Upstream changes U2, Decision log D32_
 
-- [ ] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
+- [x] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
       access-control and canary tests at zero on the fixture
   - _Requirements: 7.5, 14.2; Design: Gates_
 
@@ -386,6 +386,8 @@ Its acceptance, task 4.5, is the entry condition of the
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
+      (open: every threshold is met, and the regression gate fails on one metric of the proving
+      vault, which needs an owner decision; `eval/reports/phase-3.md`)
   - _Requirements: 8.5, 13.5, 14.3, 15.2; Design: Gates, Statistics_
 
 ## Phase 4: Releases and the whole use case on one machine
