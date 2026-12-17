@@ -53,7 +53,7 @@ pub fn walk<'g>(
     let mut rows = Vec::new();
     let mut seen = HashSet::from([start]);
     let mut listed = HashSet::new();
-    let mut hidden = 0;
+    let mut hidden = HashSet::new();
     // Takes in a relationship, and returns the document that it is the
     // first to reach.
     let mut take = |hop, from, link: Link<'g>| {
@@ -61,8 +61,7 @@ pub fn walk<'g>(
             return None;
         }
         if hides(&link) {
-            hidden += 1;
-            listed.insert(key(from, &link));
+            hidden.insert(key(from, &link));
             return None;
         }
         listed.insert(key(from, &link));
@@ -77,7 +76,8 @@ pub fn walk<'g>(
         }
         frontier = next;
     }
-    (rows, hidden)
+    // One that ended and was declared again is listed, and not hidden.
+    (rows, hidden.difference(&listed).count())
 }
 
 impl Graph {

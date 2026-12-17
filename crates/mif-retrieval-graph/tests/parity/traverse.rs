@@ -1,11 +1,12 @@
 //! The plugin's `tests/traverse.test.ts`, at the commit in
 //! `eval/plugin.lock`: the same graphs and the same expectations.
 
+use mif_retrieval_core::Edge;
 use mif_retrieval_graph::{
     Direction, Follow, Neighborhood, PathStep, Paths, RelationshipQuery, Relationships,
 };
 
-use crate::support::{Named, follow};
+use crate::support::{Named, at, doc, edge, follow, id};
 
 fn all() -> Follow {
     Follow::default()
@@ -84,6 +85,24 @@ fn what_is_hidden_is_counted_and_not_walked_through() {
         shown(&g, &found),
         ["1:a→cites:?gone", "1:a→uses:c", "2:c→cites:d", "3:d→uses:e"]
     );
+}
+
+/// Not of the plugin, whose relationships do not end by themselves.
+#[test]
+fn a_relationship_that_ended_does_not_hide_the_same_one_declared_again() {
+    let ended = |ord| Edge {
+        valid_until: Some(at("2026-01-01")),
+        ..edge(&id(1), "uses", Some(&id(2)), "b", ord)
+    };
+    let again = |ord| edge(&id(1), "uses", Some(&id(2)), "b", ord);
+    for edges in [vec![ended(0), again(1)], vec![again(0), ended(1)]] {
+        let g = Named::new(vec![doc(1, "a"), doc(2, "b")], edges, "2026-06-15");
+        let found = walk(&g, 2);
+        assert_eq!(shown(&g, &found), ["1:a→uses:b"]);
+        assert_eq!(found.excluded_expired, 0);
+    }
+    let g = Named::new(vec![doc(1, "a"), doc(2, "b")], vec![ended(0)], "2026-06-15");
+    assert_eq!(walk(&g, 2).excluded_expired, 1);
 }
 
 const HUB: [&str; 9] = [
