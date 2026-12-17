@@ -9,12 +9,14 @@ mod error;
 mod gte;
 mod minilm;
 mod models;
+mod qwen3;
 mod workers;
 
 pub use error::ModelError;
 pub use gte::GteModernBert;
 pub use minilm::{MiniLm, MiniLmCrossEncoder};
 pub use models::{EmbedderEntry, ModelId, Models, RerankerEntry};
+pub use qwen3::Qwen3Reranker;
 pub use workers::THREADS_VARIABLE;
 
 /// Turns text into vectors whose closeness is closeness of meaning.

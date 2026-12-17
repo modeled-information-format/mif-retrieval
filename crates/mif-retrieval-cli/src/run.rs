@@ -50,6 +50,9 @@ pub struct RunArgs {
     /// The embedding model, by its name in `models.toml`.
     #[arg(long, default_value = BASELINE_EMBEDDER)]
     embedder: String,
+    /// The reranking model, by its name in `models.toml`.
+    #[arg(long, requires = "rerank", default_value = "ms-marco-MiniLM-L-6-v2")]
+    reranker: String,
     /// Add an arm that reranks this many documents of the hybrid arm.
     #[arg(long, value_name = "CANDIDATES", conflicts_with = "time")]
     rerank: Option<usize>,
@@ -105,10 +108,7 @@ impl RunArgs {
         let start = Instant::now();
         let index = StoreIndex::build(&scratch.0.join(STORE), &corpus, &embedded.passages)?;
         let indexing = millis(start);
-        let reranker: Option<Box<dyn Reranker>> = match self.rerank {
-            Some(_) => Some(models(&self.embedder)?.load_reranker()?),
-            None => None,
-        };
+        let reranker = self.load_reranker()?;
         let mut arms: Vec<Box<dyn Arm + '_>> = vec![
             Box::new(Bm25Arm::build(&scratch.0.join(BM25), &embedded)?),
             Box::new(index.arm(SearchMode::Semantic)),
@@ -198,6 +198,15 @@ impl RunArgs {
             return Ok(text);
         }
         Err(EvalError::Gate(report.failed.join("; ")))
+    }
+
+    /// The reranker, when an arm uses one.
+    fn load_reranker(&self) -> Result<Option<Box<dyn Reranker>>, ModelError> {
+        if self.rerank.is_none() {
+            return Ok(None);
+        }
+        let models = Models::built_in()?.with_reranker(&self.reranker)?;
+        models.load_reranker().map(Some)
     }
 
     /// The vectors, read from a cache or computed.

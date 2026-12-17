@@ -13,7 +13,12 @@ import tomllib
 
 import torch
 import torch.nn.functional as F
-from transformers import AutoModel, AutoModelForSequenceClassification, AutoTokenizer
+from transformers import (
+    AutoModel,
+    AutoModelForCausalLM,
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+)
 
 HERE = pathlib.Path(__file__).parent
 MODELS = tomllib.loads((HERE / "../../models.toml").read_text())
@@ -44,6 +49,33 @@ TEXTS = [
 ]
 
 
+# From the Qwen3-Reranker model card.
+BEFORE = (
+    "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and "
+    'the Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>\n'
+    "<|im_start|>user\n"
+)
+AFTER = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+TASK = "Given a web search query, retrieve relevant passages that answer the query"
+
+
+def qwen3_scores(tokenizer, model):
+    def ids(text):
+        return tokenizer.encode(text, add_special_tokens=False)
+
+    yes, no = (tokenizer.convert_tokens_to_ids(word) for word in ("yes", "no"))
+    question = ids(f"<Instruct>: {TASK}\n<Query>: {QUESTION}\n<Document>:")
+    scores = []
+    for text in TEXTS:
+        # The card cuts question and passage together, at 8192 tokens.
+        pair = ids(f"<Instruct>: {TASK}\n<Query>: {QUESTION}\n<Document>: {text}")
+        pair = pair[: len(question) + MAX_TOKENS]
+        logits = model(torch.tensor([ids(BEFORE) + pair + ids(AFTER)])).logits[0, -1]
+        both = torch.stack([logits[no], logits[yes]])
+        scores.append(F.log_softmax(both, dim=0)[1].exp().item())
+    return scores
+
+
 def load(kind, name, auto):
     entry = MODELS[kind][name]
     where = {"revision": entry["revision"]}
@@ -66,11 +98,16 @@ def main():
     scores = [
         model(**tokenizer([QUESTION], [text], **options)).logits[0, 0].item() for text in TEXTS
     ]
+    qwen3, tokenizer, model = load("rerankers", "Qwen3-Reranker-0.6B", AutoModelForCausalLM)
+    qwen3_values = qwen3_scores(tokenizer, model)
     result = {
         "question": QUESTION,
         "texts": TEXTS,
         "vectors": {"model": gte, "values": [[round(x, 6) for x in v] for v in vectors]},
-        "scores": {"model": name, "values": [round(x, 5) for x in scores]},
+        "scores": {
+            "ms-marco-MiniLM-L-6-v2": {"model": name, "values": [round(x, 5) for x in scores]},
+            "Qwen3-Reranker-0.6B": {"model": qwen3, "values": [round(x, 6) for x in qwen3_values]},
+        },
     }
     text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     (HERE / "reference.json").write_text(text + "\n")
