@@ -13,6 +13,7 @@ words cannot.
 | --- | --- |
 | Where is this written down? | `mif_retrieval_search` |
 | What does this document say? | `mif_retrieval_get_concept` |
+| What do all of these say, in full? | `mif_retrieval_read_concepts` |
 | What is it related to? What cites it? | `mif_retrieval_list_relationships`, for what cites it with `direction: "incoming"` |
 | What surrounds it, and how are those related among themselves? | `mif_retrieval_expand_neighborhood` |
 | How are these two connected? | `mif_retrieval_find_path` |
@@ -27,8 +28,11 @@ words cannot.
 2. A question that joins two facts ("who approved the policy that replaced X?")
    needs a relationship. Find X, then follow it. Do not search for the
    whole sentence again and again.
-3. Read what you rest on. A result shows a section, or a part of it when it
-   says `cut`; the document may say more. `conflicts_with` names the documents
+3. Read what you rest on. A result shows one section; the document may say
+   more. `mif_retrieval_read_concepts` reads several documents whole, and with
+   `about` says how each is related to the one you ask about. No text is cut:
+   while an answer has `next_offset`, there is more, and the next call is the
+   same one with that `offset` and the `revision`. `conflicts_with` names the documents
    that say otherwise: read them too, and tell the user of the conflict.
 4. Before you give figures, dates, or names, call `mif_retrieval_check_claims` with your
    draft and the ids you cite. Correct or leave out what is not supported.

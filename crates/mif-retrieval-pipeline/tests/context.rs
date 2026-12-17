@@ -6,7 +6,7 @@ mod context {
 
     use mif_retrieval_core::{DocId, Instant, Principal};
     use mif_retrieval_graph::Graph;
-    use mif_retrieval_pipeline::{MAX_LINES, Piece, assemble};
+    use mif_retrieval_pipeline::{MAX_LINES, Piece, Place, assemble};
     use mif_retrieval_store::{Index, PassageKey};
     use rusqlite::{Connection, params};
 
@@ -83,10 +83,15 @@ mod context {
 
     #[test]
     fn a_section_is_whole_unless_it_takes_more_than_its_share() {
-        let index = index("share", &[20, 21, 1], &[]);
+        let index = index("share", &[25, 26, 1], &[]);
         let pieces = context(&index, &[1, 2, 3]);
-        let shape: Vec<_> = pieces.iter().map(|p| (p.tokens, p.cut)).collect();
-        assert_eq!(shape, [(20, false), (5, true), (1, false)]);
+        let shape: Vec<_> = pieces.iter().map(|p| (p.tokens, p.longer)).collect();
+        // The first section is "not this", and a line end comes between them.
+        let place = Place {
+            offset: 9,
+            chars: 129,
+        };
+        assert_eq!(shape, [(25, None), (5, Some(place)), (1, None)]);
         assert_eq!(pieces[1].text, "a b c d e");
         assert_eq!(pieces[0].heading.as_deref(), Some("Two"));
         assert_eq!(pieces[0].citations[0].role.as_deref(), Some("source"));
@@ -96,7 +101,7 @@ mod context {
     fn the_context_ends_where_the_next_does_not_fit() {
         let index = index("budget", &[20, 20, 20, 20, 18, 20, 3], &[]);
         let pieces = context(&index, &[1, 2, 3, 4, 5, 6, 7]);
-        // 98 tokens, and neither the sixth nor its passage fits any more.
+        // 98 tokens, and the sixth does not fit any more.
         assert_eq!(pieces.len(), 5);
         assert_eq!(pieces.iter().map(|p| p.tokens).sum::<usize>(), 98);
     }
@@ -114,6 +119,7 @@ mod context {
         let pieces = context(&index, &[1, 8]);
         let first = &pieces[0];
         assert_eq!(first.relationships.len(), MAX_LINES);
+        assert_eq!(first.relationships_total, 10);
         assert_eq!(first.relationships[0].to, Some(id(8)));
         // Each is counted: its type and its title.
         assert_eq!(first.tokens, 5 + 2 * MAX_LINES);

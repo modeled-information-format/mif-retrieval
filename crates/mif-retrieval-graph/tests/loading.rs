@@ -116,7 +116,7 @@ mod loading {
 
     fn around(graph: &Graph, n: usize) -> (Vec<DocId>, usize) {
         let found = graph
-            .neighborhood(&id(n), 2, 25, &Follow::default())
+            .neighborhood(&id(n), 2, PAGE, &Follow::default())
             .unwrap();
         let nodes = found.nodes.into_iter().map(|node| node.id).collect();
         (nodes, found.omitted.unresolved)
@@ -154,7 +154,7 @@ mod loading {
         assert_eq!(local.standing(&id(2)), None);
         assert!(
             local
-                .neighborhood(&id(2), 1, 25, &Follow::default())
+                .neighborhood(&id(2), 1, PAGE, &Follow::default())
                 .is_err()
         );
         assert!(
@@ -254,7 +254,7 @@ mod loading {
                 include_expired: true,
                 ..Follow::default()
             };
-            let found = graph.neighborhood(&id(1), 1, 25, &expired).unwrap();
+            let found = graph.neighborhood(&id(1), 1, PAGE, &expired).unwrap();
             assert_eq!(found.edges.len(), 2, "{when}");
         }
     }

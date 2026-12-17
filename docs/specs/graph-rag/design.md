@@ -158,6 +158,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
 | D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
 | D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
+| D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -794,7 +795,7 @@ at the query instant. Primitive semantics port the plugin's
 
 | Primitive | Defaults and caps | Normative order |
 | --- | --- | --- |
-| `expand_neighborhood` | depth 1 (max 2), nodes 25 (max 60), edges 240, direction either | Start, then breadth-first discovery; each node's edges by type, outgoing before incoming, then far-end source path, all in UTF-16 code-unit order; edges between frontier nodes at the last hop added after the walk |
+| `expand_neighborhood` | depth 1 (max 2), nodes 25 (max 60), edges 240, direction either | Start, then breadth-first discovery; each node's edges by type, outgoing before incoming, then far-end source path, all in UTF-16 code-unit order; edges between frontier nodes at the last hop added after the walk; in pages of nodes, each with the edges from its nodes to one another and to those of earlier pages; a page ends early where its edges would pass 240, after at least one node |
 | `find_path` | max hops 4 (1 to 6), limit 3 (max 5) | Shortest paths only; next nodes by lowercased title, then source path |
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
@@ -808,7 +809,7 @@ shrunk by a character limit inside the engine; the MCP layer pages instead.
 ```rust
 impl Graph {
     pub fn load(index: &Index, who: &Principal, at: Instant) -> Result<Self, GraphError>;
-    pub fn neighborhood(&self, start: &DocId, depth: usize, nodes: usize, follow: &Follow)
+    pub fn neighborhood(&self, start: &DocId, depth: usize, page: Page, follow: &Follow)
         -> Result<Neighborhood, GraphError>;
     pub fn paths(&self, from: &DocId, to: &DocId, max_hops: usize, limit: usize, follow: &Follow)
         -> Result<Paths, GraphError>;
@@ -1088,19 +1089,22 @@ this order:
 
 **Context assembly**: each result carries its best section, up to six
 relationship lines, its authored citations with roles, its freshness and
-standing, and its `conflicts-with` neighbors as titles. Superseded hits fold
+standing, and its `conflicts-with` neighbors as titles. `relationships_total`
+says how many relationships it has; `list_relationships` pages through them. Superseded hits fold
 under the current version as the plugin's `foldHits` does, with at most three
-superseded notes. The assembled context is cut at 2,000 tokens: the sections and
-the relationship lines (a type and a title each) count, by the embedder's
-tokenizer.
+superseded notes. A page of results ends at 8,000 tokens (D56; it was 2,000 while
+long sections were cut): the sections and the relationship lines (a type and a
+title each) count, by the embedder's tokenizer. The count is of the whole text:
+the tokenizer of all-MiniLM-L6-v2 stops at what the model reads, so a long text
+is counted in parts.
 
-- A section is whole (through the `sections` table) unless it alone has more
-  than a fifth of the tokens, 400. Then the result has the passage that was
-  found, and `cut: true`; `get_concept` has the section. With every section
-  whole, evidence recall on the tuning questions of `design-patterns-for-ai`
-  was 0.767, below its gate; with this it is 0.827.
-- The first result that does not fit ends the context, and `next_offset` says
-  where the next page goes on. The very first is cut to fit instead.
+- A section is whole (through the `sections` table), and so is each text: none
+  is cut. A section of more than a quarter of the page, 2,000 tokens, would
+  leave no room for the other results. The passage that was found stands for
+  it, whole, and then `section` says where in the document the section starts
+  (`offset`) and how long it is (`chars`), for `get_concept` to read it.
+- The first result that does not fit ends the page, and `next_offset` says
+  where the next goes on. The very first is always there, whatever its length.
 - Relationship lines to other results come first, then the order of
   `list_relationships`. Only relationships that hold at the instant are shown.
 
@@ -1108,7 +1112,9 @@ tokenizer.
 pub fn assemble(index: &Index, graph: &Graph, who: &Principal,
     documents: &[(DocId, Option<PassageKey>)], most: usize,
     count: &dyn Fn(&str) -> usize) -> Result<Vec<Piece>, PipelineError>;
-pub struct Piece { doc, heading, text, cut, relationships, conflicts_with, citations, freshness, tokens }
+pub struct Piece { doc, heading, text, longer: Option<Place>, relationships, relationships_total,
+    conflicts_with, citations, freshness, tokens }
+pub struct Place { offset, chars }
 ```
 
 **Untrusted envelope** (Requirement 10.5). Every document-derived string is
@@ -1166,9 +1172,10 @@ index.
 | Tool | Main inputs | Notes |
 | --- | --- | --- |
 | `mif_retrieval_search` | `query` or `similar_to`, `min_cosine`, filters (`namespace`, `entity_type`, `concept_type`), `mode` (hybrid, semantic, graph, auto), `include_expired`, `limit`, `offset`, `as_of` | `auto` uses the router |
-| `mif_retrieval_get_concept` | `concept`, `section`, `include`, `max_chars`, `as_of` | |
+| `mif_retrieval_get_concept` | `concept`, `section`, `include`, `max_chars`, `offset`, `revision`, `as_of` | The whole text, in pages |
+| `mif_retrieval_read_concepts` | `concepts` (1 to 20), `about`, `max_chars`, `offset`, `revision`, `as_of` | The whole texts of several, in the order given, in pages; with `about`, how each is related to that document |
 | `mif_retrieval_list_relationships` | the plugin's inputs: `concept`, `combine`, `depth`, `direction`, `types`, `path`, `path_to`, `neighbor_counts`, `counts_only`, `include_expired`, `limit`, `offset`, `as_of` | |
-| `mif_retrieval_expand_neighborhood` | `id`, `depth`, `types`, `direction`, `include_expired`, `include_text`, `limit`, `as_of` | Inputs as the plugin's |
+| `mif_retrieval_expand_neighborhood` | `id`, `depth`, `types`, `direction`, `include_expired`, `include_text`, `limit`, `offset`, `as_of` | Inputs as the plugin's, and `offset` |
 | `mif_retrieval_find_path` | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `limit`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
@@ -1182,6 +1189,24 @@ score is a cosine. The `mode` of an answer is what took part: `graph`, `hybrid`,
 or `semantic`. A depth or a length beyond its bound is refused; a `limit` is read as
 the nearest it can be. A relationship type that no document uses is refused with
 those that are used, since a mistyped one would look like an answer.
+
+**Pages of text** (D56). `get_concept` and `read_concepts` give a text of any
+length in pages of at most `max_chars` characters (200 to 50,000, 20,000 when
+the call does not say). Offsets count characters (Unicode scalar values) of the
+text, or of the texts one after the other.
+
+- A page ends after the last line end that fits, else after the last space,
+  else at the most that fits. The pages joined are the text, character for
+  character.
+- `total_chars` is the length of all of it, and `next_offset` where the next
+  page starts, absent on the last page. An offset beyond the end is refused.
+- `revision` stands for the content that was read. A call that gives the one of
+  an earlier page is refused when a document has changed since, so that no one
+  joins the pages of two versions.
+- Each text of `read_concepts` says which characters of its document it has
+  (`from`, `chars`, `total_chars`). A document longer than a page goes on in the
+  next. With `about`, each has `relation`: the shortest chain of relationships
+  from that document to it, of at most four hops, empty when there is none.
 
 A response is one object. What the server says itself (the instant, totals,
 the offset of the next page) is at its top, and everything that comes from
@@ -1575,7 +1600,7 @@ crate's FTS5 table. The phase 0 crate `mif-retrieval-core` already holds a
 minimal edge reader and the `resolveTarget` port, so the generator can walk
 typed paths.
 
-Every arm returns at most 2,000 tokens of context, counted with the fixed
+Every arm returns at most 8,000 tokens of context, one page of results (D56), counted with the fixed
 `all-MiniLM-L6-v2` tokenizer whatever the embedder, so budgets compare
 equally.
 
@@ -1591,7 +1616,7 @@ equally.
 - Entity-linking accuracy against each item's accepted gold entity links.
 - The gold documents of a question about a day are those that held on it (D42).
 - Evidence recall and precision: the documents in the assembled context (at
-  most 2,000 tokens) against the gold hop documents (D26).
+  most 8,000 tokens) against the gold hop documents (D26).
 - Abstention accuracy on negative items, leakage@k per principal, and
   injection canaries.
 - Pivot depth (the most hops from a permitted seed at which a forbidden

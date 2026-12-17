@@ -8,14 +8,13 @@ use mif_retrieval_store::{Index, PassageKey, StoreError};
 
 use crate::PipelineError;
 
-/// The most tokens of context.
-pub const CONTEXT_TOKENS: usize = 2_000;
+/// The most tokens of a page of context.
+pub const CONTEXT_TOKENS: usize = 8_000;
+/// The part of the context that one section may take, so that the others have
+/// room: the passage that was found stands for a longer one.
+const SHARE: usize = 4;
 /// The most relationships of a document in it.
 pub const MAX_LINES: usize = 6;
-/// The part of the context that one section may take: one that is longer is
-/// given as the passage that was found, or the best documents would leave no
-/// room for the others.
-const SHARE: usize = 5;
 /// The type of a relationship to a document that says otherwise.
 const CONFLICT: &str = "conflicts-with";
 
@@ -26,12 +25,15 @@ pub struct Piece {
     pub doc: DocId,
     /// The heading of the section that the text is from.
     pub heading: Option<String>,
-    /// The section that answers best, whole unless it is [`Self::cut`].
+    /// The section that answers best, whole; or the passage that was found,
+    /// whole, where the section has more than a quarter of the context.
     pub text: String,
-    /// Whether the text is only a part of the section.
-    pub cut: bool,
+    /// Where that longer section is.
+    pub longer: Option<Place>,
     /// Some of its relationships: those to other documents in the list first.
     pub relationships: Vec<Related>,
+    /// How many it has.
+    pub relationships_total: usize,
     /// The documents that it says otherwise than, or that do so of it.
     pub conflicts_with: Vec<DocId>,
     /// What it cites.
@@ -42,13 +44,22 @@ pub struct Piece {
     pub tokens: usize,
 }
 
+/// Where a section is in the text of its document, in characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// How many come before it.
+    pub offset: usize,
+    /// How many it has.
+    pub chars: usize,
+}
+
 /// Puts together what an agent reads of `documents`, best first, each with the
 /// passage that was found, or none to take its beginning.
 ///
-/// Each gives its whole section, unless that has more than a fifth of the
-/// `most` tokens of the context, which `count` counts, or no longer fits; then
-/// it gives the passage that was found. The first that does not fit ends the
-/// context, but for the very first, which is cut.
+/// Each gives its whole section, unless that has more than a quarter of the
+/// `most` tokens of the context, which `count` counts; then it gives the whole passage
+/// that was found, and where the section is. No text is cut. The first that does
+/// not fit ends the context, but for the very first, which is always there.
 ///
 /// # Errors
 ///
@@ -71,7 +82,7 @@ pub fn assemble(
         })?;
         // The index has lost it since the search.
         let Some(read) = read else { continue };
-        let (relationships, conflicts_with) = related(graph, doc, &listed);
+        let (relationships, relationships_total, conflicts_with) = related(graph, doc, &listed);
         let name = |id: &DocId| {
             graph
                 .doc(id)
@@ -82,25 +93,23 @@ pub fn assemble(
             count(&format!("{} {}", r.edge_type, to.unwrap_or_default()))
         });
         let lines: usize = lines.sum();
-        let room = left.saturating_sub(lines);
-        let fits = |text: &str| count(text) <= room;
-        let (text, cut) = if count(&read.section) <= room.min(most / SHARE) {
-            (read.section, false)
-        } else if fits(&read.passage) {
-            (read.passage, true)
-        } else if pieces.is_empty() {
-            (first_lines(&read.passage, &fits), true)
+        let (text, longer) = if count(&read.section) <= most / SHARE {
+            (read.section, None)
         } else {
-            break;
+            (read.passage, Some(read.place))
         };
         let tokens = count(&text) + lines;
+        if tokens > left && !pieces.is_empty() {
+            break;
+        }
         left = left.saturating_sub(tokens);
         pieces.push(Piece {
             doc: doc.clone(),
             heading: read.heading,
             text,
-            cut,
+            longer,
             relationships,
+            relationships_total,
             conflicts_with,
             citations: read.citations,
             freshness: read.meta.freshness(graph.at()),
@@ -115,6 +124,8 @@ struct Read {
     meta: DocMeta,
     heading: Option<String>,
     section: String,
+    /// Where the section is.
+    place: Place,
     passage: String,
     citations: Vec<Citation>,
 }
@@ -133,7 +144,15 @@ fn read(
     let found = found.flatten().or_else(|| rows.passages.first().cloned());
     let Some(found) = found else { return Ok(None) };
     let section = found.section.and_then(|place| rows.sections.get(place));
+    let before = rows.sections.iter().take(found.section.unwrap_or_default());
+    // The sections of a text have a line end between them.
+    let before = before.map(|section| section.text.chars().count() + 1);
+    let place = Place {
+        offset: before.sum(),
+        chars: section.map_or(0, |section| section.text.chars().count()),
+    };
     Ok(Some(Read {
+        place,
         section: section.map_or_else(|| found.body.clone(), |section| section.text.clone()),
         heading: found.heading,
         passage: found.body,
@@ -143,8 +162,12 @@ fn read(
 }
 
 /// Some of the relationships of `doc` that hold, those to the documents of
-/// `listed` first, and the documents that it conflicts with.
-fn related(graph: &Graph, doc: &DocId, listed: &BTreeSet<&DocId>) -> (Vec<Related>, Vec<DocId>) {
+/// `listed` first, how many it has, and the documents that it conflicts with.
+fn related(
+    graph: &Graph,
+    doc: &DocId,
+    listed: &BTreeSet<&DocId>,
+) -> (Vec<Related>, usize, Vec<DocId>) {
     let query = RelationshipQuery {
         page: Page {
             limit: MAX_RELATIONSHIPS,
@@ -153,8 +176,11 @@ fn related(graph: &Graph, doc: &DocId, listed: &BTreeSet<&DocId>) -> (Vec<Relate
         ..RelationshipQuery::of(vec![doc.clone()])
     };
     // Only a document that the graph does not have has none.
-    let found = graph.relationships(&query).map(|found| found.relationships);
-    let mut found = found.unwrap_or_default();
+    let found = graph.relationships(&query);
+    let (mut found, total) = found.map_or_else(
+        |_| (Vec::new(), 0),
+        |found| (found.relationships, found.total),
+    );
     let conflicts = found.iter().filter(|r| r.edge_type == CONFLICT);
     let mut against: Vec<DocId> = Vec::new();
     for other in conflicts.filter_map(|r| r.to.as_ref()) {
@@ -164,17 +190,5 @@ fn related(graph: &Graph, doc: &DocId, listed: &BTreeSet<&DocId>) -> (Vec<Relate
     }
     found.sort_by_key(|r| !r.to.as_ref().is_some_and(|to| listed.contains(to)));
     found.truncate(MAX_LINES);
-    (found, against)
-}
-
-/// The first lines of `text` that fit, or the words of the first line that do.
-fn first_lines(text: &str, fits: &dyn Fn(&str) -> bool) -> String {
-    let start = |ends: &mut dyn DoubleEndedIterator<Item = usize>| {
-        ends.rev()
-            .filter_map(|end| text.get(..end))
-            .find(|part| fits(part))
-    };
-    let lines = start(&mut text.match_indices('\n').map(|(end, _)| end));
-    let part = lines.or_else(|| start(&mut text.match_indices(' ').map(|(end, _)| end)));
-    part.unwrap_or_default().to_string()
+    (found, total, against)
 }

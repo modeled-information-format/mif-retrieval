@@ -5,10 +5,11 @@
 use std::fmt::Write as _;
 
 use mif_retrieval_graph::{
-    Direction, Follow, MAX_NEIGHBORHOOD_NODES, MAX_PATHS, Neighborhood, Paths, Standing,
+    Direction, Follow, MAX_NEIGHBORHOOD_EDGES, MAX_NEIGHBORHOOD_NODES, MAX_PATHS, Neighborhood,
+    Page, Paths, Standing,
 };
 
-use crate::support::{Named, follow, id, notes};
+use crate::support::{Named, first, follow, id, notes};
 
 type Note = (
     &'static str,
@@ -138,7 +139,9 @@ fn vault(when: &str) -> Named {
 const NOW: &str = "2026-12-17";
 
 fn around(g: &Named, depth: usize, follow: &Follow) -> Neighborhood {
-    g.graph.neighborhood(&id(1), depth, 25, follow).unwrap()
+    g.graph
+        .neighborhood(&id(1), depth, first(25), follow)
+        .unwrap()
 }
 
 fn title<'g>(g: &'g Named, id: &mif_retrieval_core::DocId) -> &'g str {
@@ -262,12 +265,14 @@ fn a_neighborhood_narrows_by_type_direction_and_instant() {
 #[test]
 fn an_unknown_document_is_a_problem() {
     let g = vault(NOW);
-    let found = g.graph.neighborhood(&id(999), 1, 25, &Follow::default());
+    let found = g
+        .graph
+        .neighborhood(&id(999), 1, first(25), &Follow::default());
     assert!(found.unwrap_err().to_string().contains(id(999).as_str()));
 }
 
 #[test]
-fn a_wide_neighborhood_is_cut_and_the_rest_is_counted() {
+fn a_wide_neighborhood_is_read_page_by_page() {
     let mut list = vec![("hub.md".to_string(), note(1, "Hub", "", &[]))];
     for n in 100..250 {
         let mut relationships = vec![("part-of", "/hub.md".to_string())];
@@ -286,7 +291,7 @@ fn a_wide_neighborhood_is_cut_and_the_rest_is_counted() {
 
     let most = g
         .graph
-        .neighborhood(&id(1), 1, 500, &Follow::default())
+        .neighborhood(&id(1), 1, first(500), &Follow::default())
         .unwrap();
     assert_eq!(most.nodes.len(), MAX_NEIGHBORHOOD_NODES + 1);
     let has = |id: &mif_retrieval_core::DocId| most.nodes.iter().any(|n| n.id == *id);
@@ -295,6 +300,58 @@ fn a_wide_neighborhood_is_cut_and_the_rest_is_counted() {
         titles(&g, &most)[1..4],
         ["Spoke 100", "Spoke 101", "Spoke 102"]
     );
+
+    // The pages put together have every document and every relationship once.
+    let (mut nodes, mut edges, mut offset) = (Vec::new(), Vec::new(), Some(0));
+    while let Some(at) = offset {
+        let page = Page {
+            limit: 40,
+            offset: at,
+        };
+        let follow = Follow::default();
+        let found = g.graph.neighborhood(&id(1), 1, page, &follow).unwrap();
+        nodes.extend(found.nodes);
+        for edge in &found.edges {
+            let known = |id: &mif_retrieval_core::DocId| nodes.iter().any(|node| node.id == *id);
+            assert!(known(&edge.from) && known(&edge.to));
+        }
+        edges.extend(found.edges);
+        offset = found.next_offset;
+    }
+    assert_eq!((nodes.len(), edges.len()), (151, 299));
+    edges.sort();
+    edges.dedup();
+    assert_eq!(edges.len(), 299);
+}
+
+#[test]
+fn a_page_ends_where_its_relationships_would_be_too_many() {
+    let mut list = vec![("hub.md".to_string(), note(1, "Hub", "", &[]))];
+    for n in 100..130 {
+        let mut relationships = vec![("part-of", "/hub.md".to_string())];
+        let before = (100..n).map(|m| ("relates-to", format!("/spokes/s{m}.md")));
+        relationships.extend(before);
+        let text = note(n, &format!("Spoke {n}"), "", &relationships);
+        list.push((format!("spokes/s{n}.md"), text));
+    }
+    let g = notes(&list, NOW);
+    let (mut sizes, mut offset) = (Vec::new(), Some(0));
+    while let Some(at) = offset {
+        let page = Page {
+            limit: 60,
+            offset: at,
+        };
+        let follow = Follow::default();
+        let found = g.graph.neighborhood(&id(1), 1, page, &follow).unwrap();
+        assert!(found.edges.len() <= MAX_NEIGHBORHOOD_EDGES);
+        sizes.push((found.nodes.len(), found.edges.len()));
+        offset = found.next_offset;
+    }
+    assert!(sizes.len() > 1, "{sizes:?}");
+    let all = sizes
+        .iter()
+        .fold((0, 0), |all, n| (all.0 + n.0, all.1 + n.1));
+    assert_eq!(all, (31, 30 + 30 * 29 / 2));
 }
 
 fn paths(g: &Named, from: usize, to: usize, hops: usize, limit: usize, follow: &Follow) -> Paths {

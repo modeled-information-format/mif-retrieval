@@ -52,21 +52,33 @@ struct Hit {
     superseded_more: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     heading: Option<Name>,
-    /// The section that answers best.
+    /// The whole section that answers best, or the whole passage of it when
+    /// `section` is there.
     text: Text,
-    /// Whether the text is only a part of that section; `get_concept` has it
-    /// whole.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    cut: bool,
+    /// Where the section is, when it is too long for a list of results:
+    /// `get_concept` reads it from that offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    section: Option<Longer>,
     /// Some of its relationships, those to other results first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     relationships: Vec<Line>,
+    /// How many it has; `list_relationships` has them all.
+    relationships_total: usize,
     /// The documents that it contradicts, or that contradict it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     conflicts_with: Vec<DocRef>,
     /// What it cites.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     citations: Vec<Source>,
+}
+
+/// Where a section is in its document, in characters.
+#[derive(Serialize, JsonSchema)]
+struct Longer {
+    /// How many come before it.
+    offset: usize,
+    /// How many it has.
+    chars: usize,
 }
 
 /// A relationship of a result.
@@ -271,8 +283,12 @@ fn hit(graph: &Graph, row: FoldRow<Candidate>, piece: Piece) -> Option<Hit> {
             doc: row.id,
             text: piece.text,
         },
-        cut: piece.cut,
+        section: piece.longer.map(|place| Longer {
+            offset: place.offset,
+            chars: place.chars,
+        }),
         relationships: lines.collect(),
+        relationships_total: piece.relationships_total,
         conflicts_with: DocRef::all(graph, &piece.conflicts_with),
         citations: piece.citations.into_iter().map(Source::from).collect(),
     })

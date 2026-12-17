@@ -41,6 +41,9 @@ pub enum ToolError {
         /// The headings it has.
         headings: Vec<String>,
     },
+    /// A document is no longer what an earlier page was of.
+    #[error("a document has changed since that page; read it again from the start")]
+    Changed,
     /// The graph or a query of it failed.
     #[error(transparent)]
     Graph(#[from] GraphError),
@@ -83,6 +86,7 @@ impl ToProblem for ToolError {
             | Self::UnknownType { .. }
             | Self::NoSection { .. } => ("invalid-argument", "Invalid argument", 400),
             Self::NoConcept(_) | Self::NoResource(_) => ("no-document", "No such document", 404),
+            Self::Changed => ("changed", "The document has changed", 409),
             Self::TooMany => ("too-many-requests", "Too many requests", 429),
             Self::Cancelled => ("cancelled", "Cancelled by the client", 499),
             Self::Json(_) | Self::Internal => ("internal-error", "Defect in the server", 500),

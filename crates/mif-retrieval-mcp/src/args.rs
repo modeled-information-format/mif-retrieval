@@ -167,10 +167,38 @@ pub struct GetConcept {
     /// What else to return.
     #[serde(default)]
     pub include: Vec<Part>,
-    /// Cut the text at this many characters, from 200 to 20,000 [default:
-    /// 6,000].
+    /// The most characters of a page, from 200 to 50,000 [default: 20,000].
     pub max_chars: Option<usize>,
+    /// Where the page starts: the `next_offset` of the page before it.
+    #[serde(default)]
+    pub offset: usize,
+    /// The revision of the page before it, so that a document that changed in
+    /// between is not read as one.
+    pub revision: Option<String>,
     /// Judge how fresh it is at this ISO 8601 date or time [default: now].
+    #[schemars(with = "Option<String>")]
+    pub as_of: Option<Instant>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadConcepts {
+    /// The documents, up to 20, by identifier, path, or title, in the order to
+    /// read them.
+    pub concepts: Vec<String>,
+    /// A document, by identifier, path, or title: say how each is related to
+    /// it.
+    pub about: Option<String>,
+    /// The most characters of a page, from 200 to 50,000 [default: 20,000].
+    pub max_chars: Option<usize>,
+    /// Where the page starts: the `next_offset` of the page before it.
+    #[serde(default)]
+    pub offset: usize,
+    /// The revision of the page before it, so that documents that changed in
+    /// between are not read as one.
+    pub revision: Option<String>,
+    /// Judge how fresh they are, and how they are related, at this ISO 8601
+    /// date or time [default: now].
     #[schemars(with = "Option<String>")]
     pub as_of: Option<Instant>,
 }
@@ -284,11 +312,14 @@ pub struct ExpandNeighborhood {
     /// Include documents that do not hold at that time.
     #[serde(default)]
     pub include_expired: bool,
-    /// Add the beginning of each document's text.
+    /// Add each document's summary, or else its first passage.
     #[serde(default)]
     pub include_text: bool,
     /// The most documents besides the first, up to 60 [default: 25].
     pub limit: Option<usize>,
+    /// How many documents to skip, for the next page.
+    #[serde(default)]
+    pub offset: usize,
     /// Answer for this ISO 8601 date or time [default: now].
     #[schemars(with = "Option<String>")]
     pub as_of: Option<Instant>,

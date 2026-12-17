@@ -142,7 +142,7 @@
     const left = result.structuredContent.omitted?.nodes ?? 0;
     const summary = nodes.length === 0 ? "No path leads from the one to the other"
       : `${count(nodes.length, "document")}, ${count(edges.length, "relationship")}`;
-    say(summary + (left ? `, ${left} more not shown` : ""));
+    say(summary + (left ? `, ${left} more on other pages` : ""));
     drawTypes();
     drawColumns(graph.columns);
     at("graph").hidden = nodes.length === 0;

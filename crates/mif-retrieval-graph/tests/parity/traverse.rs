@@ -6,7 +6,7 @@ use mif_retrieval_graph::{
     Direction, Follow, Neighborhood, PathStep, Paths, RelationshipQuery, Relationships,
 };
 
-use crate::support::{Named, at, doc, edge, follow, id};
+use crate::support::{Named, at, doc, edge, first, follow, id};
 
 fn all() -> Follow {
     Follow::default()
@@ -119,7 +119,9 @@ const HUB: [&str; 9] = [
 
 fn around(g: &Named, depth: usize, nodes: usize, follow: &Follow) -> Neighborhood {
     let start = g.id("hub");
-    g.graph.neighborhood(start, depth, nodes, follow).unwrap()
+    g.graph
+        .neighborhood(start, depth, first(nodes), follow)
+        .unwrap()
 }
 
 fn nodes(g: &Named, found: &Neighborhood) -> Vec<String> {

@@ -19,7 +19,7 @@ mod rerank;
 mod route;
 mod support;
 
-pub use context::{CONTEXT_TOKENS, MAX_LINES, Piece, assemble};
+pub use context::{CONTEXT_TOKENS, MAX_LINES, Piece, Place, assemble};
 pub use dates::date_expression;
 pub use error::PipelineError;
 pub use hybrid::{Candidate, DEPTH, Factors, Found, Mode, Query, Searcher, Trace};

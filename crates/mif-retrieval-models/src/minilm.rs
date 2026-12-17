@@ -36,6 +36,32 @@ impl MiniLm {
     }
 }
 
+/// How many bytes of a text are counted at once. The model's tokenizer stops at
+/// the longest text that the model reads, and a token has at least one byte.
+const MOST_COUNTED: usize = 120;
+
+/// `text` in parts of at most `most` bytes, between words unless one is longer.
+/// The tokens of the parts are those of the text, since no token has a space.
+fn parts(text: &str, most: usize) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let within = rest.floor_char_boundary(most);
+        let end = if within == rest.len() {
+            within
+        } else {
+            let space = rest.get(..within)?.rfind(char::is_whitespace);
+            space.filter(|space| *space > 0).unwrap_or(within)
+        };
+        let end = if end == 0 { rest.len() } else { end };
+        let (part, left) = rest.split_at_checked(end)?;
+        rest = left;
+        Some(part)
+    })
+}
+
 impl Embedder for MiniLm {
     fn id(&self) -> &ModelId {
         &self.id
@@ -46,7 +72,9 @@ impl Embedder for MiniLm {
     }
 
     fn count_tokens(&self, text: &str) -> usize {
-        self.embedder.token_count(text).unwrap_or(text.len())
+        let parts = parts(text, MOST_COUNTED);
+        let counts = parts.map(|part| self.embedder.token_count(part).unwrap_or(part.len()));
+        counts.sum()
     }
 
     fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
@@ -118,5 +146,23 @@ impl Reranker for MiniLmCrossEncoder {
             let logit = self.run(&self.tokens.read((query, *passage))?)?;
             Ok(1.0 / (1.0 + (-logit).exp()))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_parts_of_a_text_are_short_and_have_all_of_it() {
+        let long = "x".repeat(50);
+        let text = format!("één twee  drie\n{long} vier 🌱🌱🌱🌱🌱🌱 vijf ");
+        for most in 1..130 {
+            let parts: Vec<&str> = parts(&text, most).collect();
+            assert_eq!(parts.concat(), text, "{most}");
+            assert!(most < 4 || parts.iter().all(|part| part.len() <= most));
+        }
+        let words: Vec<&str> = parts("one two three", 8).collect();
+        assert_eq!(words, ["one two", " three"]);
     }
 }

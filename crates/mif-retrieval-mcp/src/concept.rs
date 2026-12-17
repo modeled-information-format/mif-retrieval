@@ -10,18 +10,21 @@ use crate::answer::{Answer, Body, DocRef};
 use crate::args::Part;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
+use crate::pages::{self, Wanted};
 use crate::relations::NamedCounts;
 use crate::{ToolError, args};
-
-/// How much text is returned when the call does not say.
-const USUAL_CHARS: usize = 6_000;
 
 #[derive(Serialize, JsonSchema)]
 pub struct Says {
     #[schemars(with = "String")]
     as_of: Instant,
-    /// Whether the text was cut.
-    truncated: bool,
+    /// How many characters the text has, on this page and the others.
+    total_chars: usize,
+    /// The offset of the next page, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_offset: Option<usize>,
+    /// What stands for the content, to ask for the next page with.
+    revision: String,
 }
 
 /// A document, to read.
@@ -124,8 +127,7 @@ impl Engine {
         work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::GetConcept = args::read(arguments)?;
-        let most = asked.max_chars.unwrap_or(USUAL_CHARS);
-        let most = args::within("max_chars", most, 200, 20_000)?;
+        let wanted = Wanted::of(asked.max_chars, asked.offset)?;
         let at = asked.as_of.unwrap_or(now);
         let graph = self.graph(work, at)?;
         let id = resolve(&graph, &asked.concept)?;
@@ -133,14 +135,15 @@ impl Engine {
         let (doc, rows) = DocRef::of(&graph, &id)
             .zip(self.rows(work, &id)?)
             .ok_or_else(gone)?;
+        let revision = pages::revision([(&id, rows.meta.content_hash.as_str())]);
+        pages::same(asked.revision.as_deref(), &revision)?;
         let whole = match &asked.section {
             None => rows.sections.as_slice(),
             Some(heading) => under(&rows.sections, heading)?,
         };
-        let whole: Vec<&str> = whole.iter().map(|section| section.text.as_str()).collect();
-        let whole = whole.join("\n");
-        let text: String = whole.chars().take(most).collect();
-        let truncated = text.len() < whole.len();
+        let whole = text_of(whole);
+        let page = wanted.page(&[&whole])?;
+        let text = page.parts.first().map_or("", |part| part.shown).to_string();
         let has = |part| asked.include.contains(&part);
         let meta = rows.meta;
         let of_doc = |text| Text {
@@ -169,15 +172,23 @@ impl Engine {
         };
         let says = Says {
             as_of: at,
-            truncated,
+            total_chars: page.total,
+            next_offset: page.next,
+            revision,
         };
         let untrusted = One { concept };
         Answer::of(1, &Output { says, untrusted })
     }
 }
 
+/// The text of `sections`.
+pub fn text_of(sections: &[Section]) -> String {
+    let texts: Vec<&str> = sections.iter().map(|s| s.text.as_str()).collect();
+    texts.join("\n")
+}
+
 /// The current version of `id`, when it is history.
-fn doc_replacing(graph: &Graph, id: &DocId) -> Option<DocRef> {
+pub fn doc_replacing(graph: &Graph, id: &DocId) -> Option<DocRef> {
     let current = graph.current_version(id)?;
     (current != id).then(|| DocRef::of(graph, current))?
 }

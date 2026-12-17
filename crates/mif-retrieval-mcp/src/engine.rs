@@ -268,6 +268,7 @@ impl Engine {
         match tool {
             Tool::Search => self.search(arguments, now, work),
             Tool::GetConcept => self.concept(arguments, now, work),
+            Tool::ReadConcepts => self.concepts(arguments, now, work),
             Tool::ListRelationships => self.relationships(arguments, now, work),
             Tool::ExpandNeighborhood => self.neighborhood(arguments, now, work),
             Tool::FindPath => self.paths(arguments, now, work),

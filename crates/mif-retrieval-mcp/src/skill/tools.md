@@ -20,6 +20,17 @@ What is like a document you have: `{"similar_to": "rules/watering.md"}`.
 {"concept": "rules/watering.md", "include": ["citations"]}
 ```
 
+The next page of a long one, with what the answer before it gave:
+`{"concept": "rules/watering.md", "offset": 19874, "revision": "5f0c6a1be2d94c77"}`.
+
+## mif_retrieval_read_concepts
+
+The documents behind an answer, whole, and how each is related to the rule:
+
+```json
+{"concepts": ["log/june.md", "plots/north.md"], "about": "rules/watering.md"}
+```
+
 ## mif_retrieval_list_relationships
 
 What cites the rule, up to two steps away:
