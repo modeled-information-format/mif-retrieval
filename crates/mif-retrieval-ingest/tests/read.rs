@@ -185,4 +185,55 @@ mod read {
                 .is_some()
         );
     }
+    #[test]
+    fn personal_data_is_found_in_what_is_indexed() {
+        // Removing a comment, or decoding a string, puts these together.
+        let text = document(
+            "title: \"Ask ana\\u0040example.com\"\n",
+            "One\n212-555<!-- x -->-0143 or 212-555-0144",
+        );
+        let (_, report) = read(&text);
+        let findings: Vec<_> = report.personal_data[0]
+            .findings
+            .iter()
+            .map(|f| (f.line, f.kind))
+            .collect();
+        assert_eq!(
+            findings,
+            [
+                (1, FindingKind::Email),
+                (9, FindingKind::Telephone),
+                (9, FindingKind::Telephone)
+            ]
+        );
+        let reader = Reader {
+            block_personal_data: true,
+        };
+        let mut blocked = BuildReport::default();
+        assert!(reader.read(PATH, &text, &mut blocked).is_none());
+    }
+
+    #[test]
+    fn a_problem_does_not_repeat_personal_data() {
+        let text = document("", "Text.").replace("semantic", "\"call 212-555-\\u200b0143\"");
+        let (document, report) = read(&text);
+        assert!(document.is_none());
+        let json = serde_json::to_string(&report.skipped).unwrap();
+        assert!(
+            !json.contains("0143") && json.contains("[telephone]"),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn metadata_names_are_cleaned_too() {
+        let (document, report) = read(&document(
+            "relationships:\n  - type: relates-to\n    target: /a.md\n    metadata:\n      \
+             \"<!-- hidden -->\": 1\n      \"no\\U000E0041te\": 2\n      note: 3\n",
+            "Text.",
+        ));
+        let metadata = &document.unwrap().edges[0].metadata;
+        assert_eq!(*metadata, serde_json::json!({"note": 3, "": 1}));
+        assert_eq!(report.cleaned[0].removed_bytes, "<!-- hidden -->".len() + 4);
+    }
 }

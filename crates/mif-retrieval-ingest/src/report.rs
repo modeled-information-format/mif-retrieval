@@ -5,7 +5,8 @@ use serde::Serialize;
 
 use crate::Finding;
 
-/// The report of one build. It never holds a document's text.
+/// The report of one build. It never holds the personal data
+/// found, though a problem may quote another value that is not valid.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BuildReport {
     /// Documents that were not indexed, and why.

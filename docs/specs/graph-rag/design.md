@@ -388,7 +388,9 @@ Social Security numbers (`\b\d{3}-\d{2}-\d{4}\b` excluding 000, 666, and 9xx
 areas), and 13 to 19 digit card numbers that pass the Luhn check. Findings go
 to the build report with document, line, and kind, never the matched text. The
 scan covers the whole file, frontmatter and comments included, after
-zero-width characters are removed. Ten digits with no separator are not taken
+zero-width characters are removed, and then the sanitized document, in which a
+removed comment or a decoded string can join what the file keeps apart. A
+problem that quotes a refused value has personal data in it masked. Ten digits with no separator are not taken
 for a telephone number, because identifiers and timestamps look the same.
 
 **Extraction**:

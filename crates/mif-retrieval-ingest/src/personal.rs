@@ -20,10 +20,23 @@ pub enum FindingKind {
     PaymentCard,
 }
 
+impl FindingKind {
+    /// What stands in for the text in a message.
+    const fn mask(self) -> &'static str {
+        match self {
+            Self::Email => "[email]",
+            Self::Telephone => "[telephone]",
+            Self::SocialSecurityNumber => "[social-security-number]",
+            Self::PaymentCard => "[payment-card]",
+        }
+    }
+}
+
 /// Personal data found in a document. It does not hold the text itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Finding {
-    /// The line of the file, from 1.
+    /// The line of the file, from 1. Data that only the decoded value of a
+    /// frontmatter string holds is given line 1, where the frontmatter starts.
     pub line: usize,
     /// What was found.
     pub kind: FindingKind,
@@ -40,7 +53,7 @@ static DETECTORS: [Detector; 5] = [
         LazyLock::new(|| {
             // Unbroken, or in the groups that cards are printed with.
             Regex::new(
-                r"\d{13,19}|\d{4}(?: \d{4}){3}(?: \d{1,3})?|\d{4}(?:-\d{4}){3}(?:-\d{1,3})?|\d{4} \d{6} \d{4,5}|\d{4}-\d{6}-\d{4,5}",
+                r"[0-9]{13,19}|[0-9]{4}(?: [0-9]{4}){3}(?: [0-9]{1,3})?|[0-9]{4}(?:-[0-9]{4}){3}(?:-[0-9]{1,3})?|[0-9]{4} [0-9]{6} [0-9]{4,5}|[0-9]{4}-[0-9]{6}-[0-9]{4,5}",
             )
             .ok()
         }),
@@ -48,18 +61,21 @@ static DETECTORS: [Detector; 5] = [
     ),
     (
         FindingKind::SocialSecurityNumber,
-        LazyLock::new(|| Regex::new(r"\d{3}-\d{2}-\d{4}").ok()),
+        LazyLock::new(|| Regex::new(r"[0-9]{3}-[0-9]{2}-[0-9]{4}").ok()),
         is_social_security_number,
     ),
     (
         FindingKind::Telephone,
-        LazyLock::new(|| Regex::new(r"\+[1-9]\d{0,14}(?:[ .-]?\(?\d{1,4}\)?){0,7}").ok()),
+        LazyLock::new(|| Regex::new(r"\+[1-9][0-9]{0,14}(?:[ .-]?\(?[0-9]{1,4}\)?){0,7}").ok()),
         |text| (8..=15).contains(&digits(text).count()),
     ),
     (
         FindingKind::Telephone,
         LazyLock::new(|| {
-            Regex::new(r"(?:1[ .-])?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}[ .-])\d{3}[ .-]\d{4}").ok()
+            Regex::new(
+                r"(?:1[ .-])?(?:\([2-9][0-9]{2}\) ?|[2-9][0-9]{2}[ .-])[0-9]{3}[ .-][0-9]{4}",
+            )
+            .ok()
         }),
         |_| true,
     ),
@@ -80,23 +96,8 @@ static DETECTORS: [Detector; 5] = [
 /// Ten digits with no separator are not taken for a telephone number, because
 /// identifiers and timestamps look the same.
 pub fn scan_personal_data(text: &str) -> Vec<Finding> {
-    let mut taken: Vec<(Range<usize>, FindingKind)> = Vec::new();
-    for (kind, pattern, accepts) in &DETECTORS {
-        let Some(pattern) = LazyLock::force(pattern) else {
-            continue;
-        };
-        for range in matches(text, pattern, *accepts) {
-            if taken
-                .iter()
-                .all(|(t, _)| range.end <= t.start || t.end <= range.start)
-            {
-                taken.push((range, *kind));
-            }
-        }
-    }
-    taken.sort_by_key(|(range, _)| range.start);
     let (mut line, mut seen) = (1, 0);
-    taken
+    locate(text)
         .into_iter()
         .map(|(range, kind)| {
             line += text[seen..range.start].matches('\n').count();
@@ -106,32 +107,93 @@ pub fn scan_personal_data(text: &str) -> Vec<Finding> {
         .collect()
 }
 
+/// `text` with any personal data in it replaced by its kind.
+pub fn mask_personal_data(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut kept = 0;
+    for (range, kind) in locate(text) {
+        out.push_str(&text[kept..range.start]);
+        out.push_str(kind.mask());
+        kept = range.end;
+    }
+    out + &text[kept..]
+}
+
+/// Where the personal data in `text` is, in order.
+fn locate(text: &str) -> Vec<(Range<usize>, FindingKind)> {
+    let mut taken: Vec<(Range<usize>, FindingKind)> = Vec::new();
+    for (kind, pattern, accepts) in &DETECTORS {
+        let Some(pattern) = LazyLock::force(pattern) else {
+            continue;
+        };
+        for range in matches(text, pattern, *accepts) {
+            let free = |(t, _): &(Range<usize>, _)| range.end <= t.start || t.end <= range.start;
+            if taken.iter().all(free) {
+                taken.push((range, *kind));
+            }
+        }
+    }
+    taken.sort_by_key(|(range, _)| range.start);
+    taken
+}
+
 /// The matches of `pattern` that stand alone and that `accepts` takes.
 fn matches(text: &str, pattern: &Regex, accepts: fn(&str) -> bool) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(m) = pattern.find_at(text, at) {
-        if stands_alone(text, &m.range()) && accepts(m.as_str()) {
-            found.push(m.range());
-            at = m.end();
-        } else {
-            // Every match starts with an ASCII character.
-            at = m.start() + 1;
+        // Every match starts with an ASCII character.
+        at = m.start() + 1;
+        if let Some(range) = longest(text, pattern, m.range(), accepts) {
+            at = range.end;
+            found.push(range);
         }
     }
     found
 }
 
+/// How much of the match to take: all of it, or, when that is no finding,
+/// the longest beginning of it that is one. A card number may be followed by
+/// its expiry date, which reads as more of the number.
+fn longest(
+    text: &str,
+    pattern: &Regex,
+    mut range: Range<usize>,
+    accepts: fn(&str) -> bool,
+) -> Option<Range<usize>> {
+    let start = range.start;
+    loop {
+        if stands_alone(text, &range) && accepts(&text[range.clone()]) {
+            return Some(range);
+        }
+        // Nothing shorter begins elsewhere, so a bad beginning ends it.
+        let shorter = pattern.find_at(&text[..range.end - 1], start)?;
+        if shorter.start() != start || !begins_alone(text, start) {
+            return None;
+        }
+        range = shorter.range();
+    }
+}
+
 /// Whether the match is not part of a longer word, number, or identifier.
+/// Underscores around it are emphasis unless a word is beyond them.
 fn stands_alone(text: &str, range: &Range<usize>) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let before = text[..range.start].chars().next_back();
-    let mut after = text[range.end..].chars();
+    let mut after = text[range.end..].trim_start_matches('_').chars();
     let (next, second) = (after.next(), after.next());
-    let joined = next.is_some_and(|c| matches!(c, '-' | '.')) && second.is_some_and(word);
-    !before.is_some_and(|c| word(c) || matches!(c, '-' | '.' | '+'))
-        && !next.is_some_and(word)
-        && !joined
+    let joined = next.is_some_and(is_joint) && second.is_some_and(char::is_alphanumeric);
+    begins_alone(text, range.start) && !next.is_some_and(char::is_alphanumeric) && !joined
+}
+
+/// Whether what begins at `start` does not continue a word or number.
+fn begins_alone(text: &str, start: usize) -> bool {
+    let mut before = text[..start].trim_end_matches('_').chars().rev();
+    let (next, second) = (before.next(), before.next());
+    let joined = next.is_some_and(is_joint) && second.is_some_and(char::is_alphanumeric);
+    !next.is_some_and(char::is_alphanumeric) && !joined
+}
+
+const fn is_joint(c: char) -> bool {
+    matches!(c, '-' | '.' | '+')
 }
 
 fn digits(text: &str) -> impl DoubleEndedIterator<Item = u32> {
@@ -199,6 +261,13 @@ mod tests {
             ("SSN 123-45-6789", FindingKind::SocialSecurityNumber),
             ("card 4111111111111111", FindingKind::PaymentCard),
             ("card 4111 1111 1111 1111", FindingKind::PaymentCard),
+            ("card 4111 1111 1111 1111 12/27", FindingKind::PaymentCard),
+            ("card 4111 1111 1111 1111 123", FindingKind::PaymentCard),
+            ("call +44 20 7946 0958 24h", FindingKind::Telephone),
+            ("_ana@example.com_", FindingKind::Email),
+            ("_call 212-555-0143_", FindingKind::Telephone),
+            ("__123-45-6789__", FindingKind::SocialSecurityNumber),
+            ("phone -212-555-0143", FindingKind::Telephone),
             ("card 4111-1111-1111-1111", FindingKind::PaymentCard),
             ("card 3782 822463 10005", FindingKind::PaymentCard),
         ] {
@@ -219,9 +288,21 @@ mod tests {
             "git@github.com:org/repo.git and logo@2x.png",
             "version 3.212.555.0143",
             "a-123-45-6789-b",
+            "id_123-45-6789 and 123-45-6789_id",
         ] {
             assert_eq!(kinds(text), [], "{text}");
         }
+    }
+
+    #[test]
+    fn other_scripts_do_not_break_the_scan() {
+        let digits = "٤١١١١١١١١١١١١١١١ +٤٤ ٢٠ ٧٩٤٦ ٠٩٥٨ 212-555-٠١٤٣é";
+        assert_eq!(kinds(digits), []);
+        assert_eq!(
+            kinds("é212-555-0143é é 212-555-0143 é"),
+            [FindingKind::Telephone]
+        );
+        assert_eq!(mask_personal_data("é 212-555-0143 é"), "é [telephone] é");
     }
 
     #[test]

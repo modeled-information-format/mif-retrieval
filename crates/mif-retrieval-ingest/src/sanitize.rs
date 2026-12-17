@@ -25,19 +25,29 @@ const fn is_invisible(c: char) -> bool {
 /// document, so the rest is removed. A removed comment leaves its line breaks,
 /// so the lines of the result are the lines of `text`.
 pub fn sanitize(text: &str) -> String {
-    let text = strip_invisible(text);
-    if !text.contains("<!--") && !text.contains("%%") {
-        return text;
+    let mut text = strip_invisible(text);
+    // A removed comment can change what the text after it is, such as when it
+    // held the start of a code block, so look again until none is left.
+    while text.contains("<!--") || text.contains("%%") {
+        let found = comments(&text);
+        if found.is_empty() {
+            break;
+        }
+        text = without(&text, &found);
     }
+    text
+}
+
+/// `text` without `comments`, whose line breaks stay.
+fn without(text: &str, comments: &[Range<usize>]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut kept = 0;
-    for comment in comments(&text) {
+    for comment in comments {
         out.push_str(&text[kept..comment.start]);
         out.extend(text[comment.clone()].chars().filter(|c| *c == '\n'));
         kept = comment.end;
     }
-    out.push_str(&text[kept..]);
-    out
+    out + &text[kept..]
 }
 
 /// The comments of `text`, in order.
@@ -71,6 +81,8 @@ struct Layout {
     code: Vec<Range<usize>>,
     mermaid: Vec<Range<usize>>,
     html: Vec<Range<usize>>,
+    /// Where an HTML comment opens.
+    openers: Vec<usize>,
 }
 
 impl Layout {
@@ -79,6 +91,7 @@ impl Layout {
             code: Vec::new(),
             mermaid: Vec::new(),
             html: Vec::new(),
+            openers: Vec::new(),
         };
         for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
             match event {
@@ -88,7 +101,10 @@ impl Layout {
                     layout.mermaid.extend(diagram);
                     layout.code.push(range);
                 },
-                Event::InlineHtml(_) | Event::Start(Tag::HtmlBlock) => layout.html.push(range),
+                Event::InlineHtml(_) | Event::Start(Tag::HtmlBlock) => {
+                    layout.openers.extend(html_openers(text, &range));
+                    layout.html.push(range);
+                },
                 _ => {},
             }
         }
@@ -98,9 +114,7 @@ impl Layout {
     /// The end of the HTML comment that opens at `start`; `None` when the
     /// characters there are shown as text.
     fn html_comment_end(&self, text: &str, start: usize) -> Option<usize> {
-        if !within(&self.html, start) {
-            return None;
-        }
+        self.openers.binary_search(&start).ok()?;
         let inside = start + "<!--".len();
         for empty in [">", "->"] {
             if text[inside..].starts_with(empty) {
@@ -133,6 +147,46 @@ impl Layout {
                 .map_or(text.len(), |length| start + length)
         })
     }
+}
+
+/// Where comments open in the raw HTML at `range`. A `<!--` in an attribute is
+/// part of its value.
+fn html_openers(text: &str, range: &Range<usize>) -> Vec<usize> {
+    let mut openers = Vec::new();
+    let mut at = range.start;
+    while let Some(i) = text[at..range.end].find('<') {
+        let rest = &text[at + i..range.end];
+        if rest.starts_with("<!--") {
+            openers.push(at + i);
+            at += i + rest.find("-->").map_or(rest.len(), |end| end + "-->".len());
+        } else {
+            at += i + tag_length(rest);
+        }
+    }
+    openers
+}
+
+/// The length of the tag that `html` starts with, or 1 when it is not a tag.
+fn tag_length(html: &str) -> usize {
+    let named = |c: char| c.is_ascii_alphabetic() || c == '/';
+    if !html[1..].starts_with(named) {
+        return 1;
+    }
+    let mut quote = None;
+    let mut last = ' ';
+    for (i, c) in html.char_indices() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            None if c == '>' => return i + 1,
+            // Only after an equals sign does a quote mark open a value.
+            None if last == '=' && matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {},
+        }
+        if !c.is_whitespace() {
+            last = c;
+        }
+    }
+    html.len()
 }
 
 fn is_mermaid(kind: &CodeBlockKind<'_>) -> bool {
@@ -170,6 +224,9 @@ mod tests {
             // Invisible characters cannot split a marker.
             ("<!\u{200b}-- x --> a", " a"),
             ("%\u{e0020}% x %% a", " a"),
+            // A removed comment changes what the rest of the text is.
+            ("%%\n```\n%%\n\n<!-- x -->\nb", "\n\n\n\n\nb"),
+            ("<p '><!-- x -->\n</p>", "<p '>\n</p>"),
             // A comment may hold a fence.
             ("%%\n```\nx\n```\n%%\nb", "\n\n\n\n\nb"),
         ] {
@@ -185,6 +242,8 @@ mod tests {
             "~~~\n%% shown %%\n~~~\n",
             "    <!-- shown, as indented code -->\n",
             "1 %% of 2",
+            "<a title=\"<!--\">link</a> and more",
+            "<div title = '<!--'>\nmore\n</div>\n\nand more",
             "a <!-- never closed, so text",
             "```python\n%%time\nx\n```\nshown\n```python\n%%time\n```\n",
         ] {

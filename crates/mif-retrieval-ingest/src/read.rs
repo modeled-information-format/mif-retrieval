@@ -1,11 +1,12 @@
 //! Reading one document: parse, validate, scan, and sanitize.
 
 use mif_problem::ToProblem;
-use mif_retrieval_core::{ReadDocument, read_document, read_edges};
-use serde_json::Value;
+use mif_retrieval_core::{CoreError, ReadDocument, read_document, read_edges};
+use serde_json::{Map, Value};
 
+use crate::personal::mask_personal_data;
 use crate::{
-    BuildReport, Cleaned, Flagged, IngestError, Skipped, sanitize, scan_personal_data,
+    BuildReport, Cleaned, Finding, Flagged, IngestError, Skipped, sanitize, scan_personal_data,
     strip_invisible,
 };
 
@@ -31,8 +32,14 @@ impl Reader {
         report: &mut BuildReport,
     ) -> Option<ReadDocument> {
         let visible = strip_invisible(markdown);
-        // Hidden comments are scanned too: they are in the source all the same.
-        let findings = scan_personal_data(&visible);
+        // The file as it is, hidden comments included, then what would be
+        // indexed, in which a removed comment or a decoded string can bring
+        // together what the file keeps apart.
+        let mut findings = scan_personal_data(&visible);
+        let mut result = read_valid(path, &visible);
+        if let Ok((document, _)) = &result {
+            add_missing(&mut findings, scan_document(&visible, document));
+        }
         let count = findings.len();
         if count > 0 {
             report.personal_data.push(Flagged {
@@ -40,14 +47,12 @@ impl Reader {
                 findings,
             });
         }
-        let result = if self.block_personal_data && count > 0 {
-            Err(IngestError::PersonalData {
+        if self.block_personal_data && count > 0 && result.is_ok() {
+            result = Err(IngestError::PersonalData {
                 path: path.to_string(),
                 count,
-            })
-        } else {
-            read_valid(path, &visible)
-        };
+            });
+        }
         match result {
             Ok((document, in_comments)) => {
                 let removed_bytes = markdown.len() - visible.len() + in_comments;
@@ -70,14 +75,82 @@ impl Reader {
     }
 }
 
+/// The personal data in a sanitized document, by the lines of its file.
+fn scan_document(file: &str, document: &ReadDocument) -> Vec<Finding> {
+    let lines = |text: &str| text.matches('\n').count();
+    // The body is the end of the file, and sanitizing keeps its lines.
+    let before_body = lines(file).saturating_sub(lines(&document.body));
+    let body = scan_personal_data(&document.body)
+        .into_iter()
+        .map(|finding| Finding {
+            line: finding.line + before_body,
+            ..finding
+        });
+    let mut found = Vec::new();
+    if let Value::Object(fields) = &document.projection {
+        for (key, value) in fields {
+            // These repeat the body and the summary.
+            if key != "content" && (key != "description" || !is_mirrored(fields)) {
+                scan_strings(value, &mut found);
+            }
+        }
+    }
+    found.extend(body);
+    found
+}
+
+/// Adds the findings of every name and string inside `value`, at line 1.
+fn scan_strings(value: &Value, found: &mut Vec<Finding>) {
+    let mut scan = |text: &str| {
+        let findings = scan_personal_data(text).into_iter();
+        found.extend(findings.map(|finding| Finding { line: 1, ..finding }));
+    };
+    match value {
+        Value::String(text) => scan(text),
+        Value::Array(items) => items.iter().for_each(|item| scan_strings(item, found)),
+        Value::Object(fields) => {
+            fields.keys().for_each(|key| scan(key));
+            fields.values().for_each(|item| scan_strings(item, found));
+        },
+        Value::Null | Value::Bool(_) | Value::Number(_) => {},
+    }
+}
+
+/// Adds to `known` what `more` has beyond it. A finding of the frontmatter's
+/// strings (line 1) is known when the file shows as many of its kind.
+fn add_missing(known: &mut Vec<Finding>, more: Vec<Finding>) {
+    let mut unmatched = known.clone();
+    for finding in more {
+        let same =
+            |k: &Finding| k.kind == finding.kind && (finding.line == 1 || k.line == finding.line);
+        if let Some(i) = unmatched.iter().position(same) {
+            unmatched.remove(i);
+        } else {
+            known.push(finding);
+        }
+    }
+    known.sort_unstable();
+}
+
+/// Whether the projection's `description` only repeats the `summary`.
+fn is_mirrored(fields: &Map<String, Value>) -> bool {
+    fields.get("description") == fields.get("summary")
+}
+
 /// The document at `path`, valid and without comments, and how many bytes of
 /// comments were removed.
 fn read_valid(path: &str, markdown: &str) -> Result<(ReadDocument, usize), IngestError> {
     let invalid = |reason: String| IngestError::Invalid {
         path: path.to_string(),
-        reason,
+        reason: mask(&reason),
     };
-    let mut document = read_document(path, markdown)?;
+    let mut document = read_document(path, markdown).map_err(|error| match error {
+        CoreError::InvalidDocument { path, reason } => CoreError::InvalidDocument {
+            path,
+            reason: mask(&reason),
+        },
+        other => other,
+    })?;
     // A MIF document does not say which level it means to meet, so it is held
     // to Level 1, which every document must meet.
     mif_schema::validate_document(&document.projection).map_err(|e| invalid(e.to_string()))?;
@@ -91,7 +164,8 @@ fn read_valid(path: &str, markdown: &str) -> Result<(ReadDocument, usize), Inges
     if let Value::Object(fields) = &mut document.projection {
         // The projection repeats the body as `content` and the summary as
         // `description`.
-        let mirrored = fields.get("description") == fields.get("summary");
+        removed += sanitize_names(fields);
+        let mirrored = is_mirrored(fields);
         for (key, value) in fields.iter_mut() {
             if key == "content" {
                 *value = Value::from(document.body.trim());
@@ -122,7 +196,34 @@ fn sanitize_strings(value: &mut Value) -> usize {
             removed
         },
         Value::Array(items) => items.iter_mut().map(sanitize_strings).sum(),
-        Value::Object(fields) => fields.values_mut().map(sanitize_strings).sum(),
+        Value::Object(fields) => {
+            sanitize_names(fields) + fields.values_mut().map(sanitize_strings).sum::<usize>()
+        },
         Value::Null | Value::Bool(_) | Value::Number(_) => 0,
     }
+}
+
+/// Sanitizes the names of `fields`, and returns how many bytes went. A field
+/// whose cleaned name another field has is dropped, since only a hidden part
+/// told them apart.
+fn sanitize_names(fields: &mut Map<String, Value>) -> usize {
+    let mut removed = 0;
+    let dirty: Vec<(String, String)> = fields
+        .keys()
+        .map(|name| (name.clone(), sanitize(name)))
+        .filter(|(name, clean)| name != clean)
+        .collect();
+    for (name, clean) in dirty {
+        removed += name.len() - clean.len();
+        if let Some(value) = fields.shift_remove(&name) {
+            fields.entry(clean).or_insert(value);
+        }
+    }
+    removed
+}
+
+/// A message without hidden text or personal data: the validator and the
+/// parser quote the values they refuse.
+fn mask(message: &str) -> String {
+    mask_personal_data(&sanitize(message))
 }
