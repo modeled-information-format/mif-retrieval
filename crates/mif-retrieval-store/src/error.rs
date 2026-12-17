@@ -43,6 +43,9 @@ pub enum StoreError {
         /// The document that has the identifier.
         other: String,
     },
+    /// The vectors do not fit the passages they are for.
+    #[error("{0}")]
+    Vectors(String),
     /// The full-text tables do not match the rows they index.
     #[error("the index is damaged, build it again: {0}")]
     Damaged(String),
@@ -58,6 +61,7 @@ impl ToProblem for StoreError {
             Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),
             Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice", 409),
+            Self::Vectors(_) => ("vectors", "Vectors do not fit the passages", 500),
             Self::Damaged(_) => ("index-damaged", "Index is damaged", 500),
             Self::Sqlite(_) => ("sqlite", "Index query failed", 500),
         };

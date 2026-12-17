@@ -12,7 +12,7 @@ use crate::{Index, StoreError};
 /// otherwise (Requirement 2.5).
 #[derive(Debug)]
 pub struct Writer<'a> {
-    tx: Transaction<'a>,
+    pub(crate) tx: Transaction<'a>,
 }
 
 impl Index {
@@ -141,7 +141,7 @@ impl Writer<'_> {
                 ":source_type": doc.source_type,
                 ":release": doc.release,
                 ":content_hash": doc.content_hash,
-                ":pii_findings": i64::try_from(doc.pii_findings).unwrap_or(i64::MAX),
+                ":pii_findings": doc.pii_findings,
                 ":indexed_at": stored(doc.indexed_at),
             })?;
         self.tx
@@ -222,7 +222,7 @@ impl Writer<'_> {
 }
 
 /// The principal's scopes as a JSON array, for `json_each`.
-fn scopes(who: &Principal) -> String {
+pub fn scopes(who: &Principal) -> String {
     let scopes: Vec<String> = who.scopes.iter().map(Scope::to_string).collect();
     serde_json::json!(scopes).to_string()
 }
@@ -270,7 +270,7 @@ fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
         source_type: row.get("source_type")?,
         release: row.get("release")?,
         content_hash: row.get("content_hash")?,
-        pii_findings: usize::try_from(row.get::<_, i64>("pii_findings")?).unwrap_or(0),
+        pii_findings: row.get("pii_findings")?,
         indexed_at: parsed(row, "indexed_at")?,
     })
 }

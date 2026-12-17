@@ -126,7 +126,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D1 | Code and plan live in a new repository, `mif-retrieval`, instantiated from `mif-repo-template` with Copier, following `mif-release`'s workspace conventions | Owner |
 | D2 | `mif-retrieval` owns its whole index schema (its own file, default `.mif/retrieval.db`) with its own `user_version` migrations. `mif-store` and `mif-mcp` stay unchanged | Owner |
 | D3 | SQLite is the only backend on every tier. No PostgreSQL or Aurora | Owner |
-| D8 | Runtime models are local candle models. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
+| D8 | The search models, an embedder (text to vectors) and a reranker (relevance scores), run locally in candle. Neither generates text. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
 | D9 | Default embedding model `Alibaba-NLP/gte-modernbert-base` (768 dimensions); `Qwen/Qwen3-Embedding-0.6B` truncated to 512 dimensions selectable; `sentence-transformers/all-MiniLM-L6-v2` kept as the phase 0 baseline | Owner |
 | D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
@@ -434,6 +434,15 @@ whose `origin_doc` is the changed document, derived inverses included, and
 writes the new ones in the same transaction; the full-text triggers keep
 `passage_fts` and `alias_fts` in step in that transaction (Requirement 2).
 
+Two things about an unchanged document can still go stale, and both decide
+what a reader sees. Its scope comes from `scopes.toml`, so every run assigns
+it again (Requirement 2.8). Its passage headers name the documents it relates
+to, so when one of those changes its title or scope, goes, or comes back, the
+documents with a relationship to it get new headers and vectors in the same
+transaction (Requirement 2.7). The indexer finds them through `edges`
+(`dst_id`, or `dst_raw` for one that is dangling), and leaves alone those
+whose headers come out the same.
+
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
 `PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
@@ -462,7 +471,11 @@ Related: {type} {target title}; {type} {target title}; …   (up to 6, frontmatt
 ```
 
 The header is capped at 64 tokens of the active embedder's tokenizer, dropping
-relationship lines first and then the namespace. Passages come from
+relationship lines first (from the last) and then the namespace, then words
+from the end of the title or the heading, whichever is longer. A relationship
+is named only when its target has the document's own scope, because whoever
+reads the document reads its headers, and so would read the title of a
+document they may not see. Passages come from
 `mif_embed::passages::passages`, which takes a token-counting function, so it
 is called with the active embedder's `count_tokens` (level 1 to 3 headings,
 about 200-token packing, 32-token overlap, 256-token maximum, Relationships

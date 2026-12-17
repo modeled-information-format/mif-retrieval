@@ -131,18 +131,26 @@ rebuild, so that the index stays current at low cost.
 
 1. WHEN a document's content hash changes, the indexer SHALL replace only that
    document's `doc_meta` row, passages, sections, outgoing edges, derived
-   inverse edges, and entity mentions.
+   inverse edges, and entity mentions, and the passage headers that criterion
+   7 names.
 2. WHEN a document is removed from the corpus, the indexer SHALL delete every
    row derived from it and SHALL mark edges that targeted it as dangling.
 3. WHEN a removed document is later restored, the indexer SHALL resolve the
    dangling edges that target it.
 4. WHILE a document's content hash is unchanged, the indexer SHALL NOT
-   re-embed it.
+   re-embed it, except as criterion 7 requires.
 5. IF an incremental update fails partway, THEN the indexer SHALL roll back the
    whole document's update in one transaction.
 6. WHEN the indexer replaces or removes a document's rows, the indexer SHALL
    remove that document's text from the full-text indexes in the same
    transaction.
+7. WHEN a document's title or access scope changes, or the document is removed
+   or restored, the indexer SHALL, in the same transaction, rebuild and
+   re-embed the passages of every document whose headers would change, so that
+   no header names a document that is gone or that its reader may not see.
+8. WHEN the indexer runs, it SHALL assign every document's access scope again
+   from the current scope rules, whether or not the document's content
+   changed.
 
 ### 3. Evolve the store schema without breaking readers
 

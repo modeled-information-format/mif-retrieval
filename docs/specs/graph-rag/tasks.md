@@ -181,14 +181,14 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 1.1, 1.7, 1.9, 1.10; Design: Extraction, Scope assignment, Store schema, version
     1, Decision log D20_
 
-- [ ] 1.4 Build passages with contextual headers
-  - [ ] 1.4.1 Call `mif_embed::passages::passages` with the active embedder's `count_tokens`; build
+- [x] 1.4 Build passages with contextual headers
+  - [x] 1.4.1 Call `mif_embed::passages::passages` with the active embedder's `count_tokens`; build
         each passage's text from the header and `Passage.body`, never editing `Passage.text`; keep
         `Passage.text` unchanged for the MiniLM baseline
-  - [ ] 1.4.2 Header builder (title, entity type, namespace, heading, up to six relationship lines)
+  - [x] 1.4.2 Header builder (title, entity type, namespace, heading, up to six relationship lines)
         capped at 64 tokens with the drop order from the design, with tests for documents with no
         title, no heading, and a summary passage
-  - [ ] 1.4.3 Write `sections` and `passages` (the triggers fill `passage_fts`)
+  - [x] 1.4.3 Write `sections` and `passages` (the triggers fill `passage_fts`)
   - _Requirements: 4.3; Design: Contextual headers_
 
 - [ ] 1.5 Implement the models
@@ -213,7 +213,11 @@ Its acceptance, task 4.5, is the entry condition of the
         `origin_doc`, derived inverses included; entities and aliases by `source_doc`), removal
         with dangling marking, restore re-resolution
   - [ ] 1.6.2 `mif-retrieval index <root> [--changed-only] [--ignore GLOB]` and the build report
-  - _Requirements: 2.1 to 2.6; Design: Ingest, Error handling_
+  - [ ] 1.6.3 Scopes assigned again on every run, and headers rebuilt where a related document's
+        title or scope changed or it was removed or restored; tests that after each of these,
+        and after a change to `scopes.toml` alone, no stored header or full-text row holds a
+        title its reader may not see
+  - _Requirements: 2.1 to 2.8; Design: Ingest, Error handling_
 
 - [ ] 1.7 Implement hybrid retrieval with filters
   - [ ] 1.7.1 Scope, namespace, entity-type, concept-type, and validity filters inside the SQL
