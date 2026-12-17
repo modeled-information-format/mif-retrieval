@@ -12,6 +12,7 @@
 //! Parsing and projection of MIF documents come from `mif-frontmatter`; this
 //! crate reimplements none of it (Requirement 20.2).
 
+mod entity;
 mod error;
 mod event;
 mod ids;
@@ -23,6 +24,9 @@ mod target;
 mod utf16;
 mod validity;
 
+pub use entity::{
+    Alias, AliasKind, Citation, Entity, Evidence, Mention, Merge, MergeStatus, Names, TypeText,
+};
 pub use error::CoreError;
 pub use event::{
     Event, EventId, Level, Lifecycle, Outcome, ProblemType, Stage, StageResult, StageTimes,
@@ -31,7 +35,7 @@ pub use event::{
 pub use ids::{DocId, Principal, Scope};
 pub use instant::Instant;
 pub use kebab::kebab;
-pub use meta::{DocMeta, IndexMeta, Passage, Section};
+pub use meta::{DocMeta, Freshness, IndexMeta, Passage, Section, trust_factor};
 pub use reader::{
     AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
     without_repeats,

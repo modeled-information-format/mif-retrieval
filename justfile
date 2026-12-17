@@ -80,7 +80,10 @@ eval-full: test-models eval-sanity
         --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 --gates full \
         --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/design-patterns-for-ai.json
+    node eval/parity/compare.mjs target/release/mif-retrieval \
+        "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS"
 
-# The concept acceptance run (concept task 4.4.1)
+# The whole use case: a release, its index, a served index asked over MCP, and every gate.
+# Needs clones of mif-release, design-patterns-for-ai and the plugin: see the script.
 acceptance:
-    @echo "acceptance: not implemented yet (concept task 4.4.1)" >&2; exit 1
+    eval/acceptance/run.sh

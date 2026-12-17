@@ -43,10 +43,17 @@ tokenizers = { version = "0.23.1", default-features = false, features = ["progre
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
+fancy-regex = { version = "0.19.2", default-features = false, features = ["std", "unicode", "perf"] }
 globset = { version = "0.4.22", default-features = false }
+percent-encoding = "2.3.2"
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 regex = "1.13.2"
+jsonschema = { version = "0.65.0", default-features = false }
+rmcp = { version = "3.15.0", default-features = false, features = ["server", "transport-io", "elicitation", "skill-digest"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "fallible_uint"] }
+schemars = "1.2.3"
 thiserror = "2.0.18"
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "time"] }
 serde = { version = "1.0.228", features = ["derive"] }
 # Scores read back from a baseline must equal the scores written to it.
 serde_json = { version = "1.0.150", features = ["float_roundtrip", "preserve_order"] }
@@ -64,8 +71,16 @@ version = "0.1.0"
 path = "crates/mif-retrieval-eval"
 version = "0.1.0"
 
+[workspace.dependencies.mif-retrieval-graph]
+path = "crates/mif-retrieval-graph"
+version = "0.1.0"
+
 [workspace.dependencies.mif-retrieval-ingest]
 path = "crates/mif-retrieval-ingest"
+version = "0.1.0"
+
+[workspace.dependencies.mif-retrieval-mcp]
+path = "crates/mif-retrieval-mcp"
 version = "0.1.0"
 
 [workspace.dependencies.mif-retrieval-models]
@@ -88,7 +103,6 @@ opt-level = 0
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-panic = "abort"
 strip = true
 
 # Lints match mif-rs and mif-release.

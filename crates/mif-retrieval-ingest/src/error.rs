@@ -43,6 +43,12 @@ pub enum IngestError {
         /// What is wrong with it.
         reason: String,
     },
+    /// The bundle's `.mif/config.yaml` cannot be used.
+    #[error("cannot use the relationship types in '.mif/config.yaml': {reason}")]
+    BundleConfig {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// Another document has the same identifier.
     #[error("'{path}' has the identifier {id} of '{other}'; give one of them a new identifier")]
     DuplicateId {
@@ -74,6 +80,31 @@ pub enum IngestError {
         /// The folder.
         root: String,
     },
+    /// A document that was handed over is at the path of another that the index
+    /// keeps.
+    #[error("'{path}' is the path of {other} in the index, and {id} cannot have it too")]
+    PathTaken {
+        /// The path.
+        path: String,
+        /// The document that is handed over.
+        id: String,
+        /// The document that has the path.
+        other: String,
+    },
+    /// Documents that were handed over cannot be indexed, so none was.
+    #[error("{count} documents cannot be indexed, so nothing was; the first: {reason}")]
+    NotLoaded {
+        /// How many.
+        count: usize,
+        /// Why the first cannot.
+        reason: String,
+    },
+    /// No merge has this identifier.
+    #[error("there is no merge '{id}'; `mif-retrieval entities merges` lists them")]
+    NoMerge {
+        /// The identifier.
+        id: String,
+    },
     /// The index cannot be read or written.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -92,10 +123,14 @@ impl ToProblem for IngestError {
             Self::Ontology(error) => return error.to_problem(),
             Self::Store(error) => return error.to_problem(),
             Self::Model(error) => return error.to_problem(),
+            Self::BundleConfig { .. } => ("invalid-bundle-config", "Invalid bundle configuration"),
             Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice"),
             Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
+            Self::NoMerge { .. } => ("no-merge", "No such merge"),
             Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),
             Self::NoDocuments { .. } => ("no-documents", "Nothing to index"),
+            Self::NotLoaded { .. } => ("not-loaded", "Documents cannot be indexed"),
+            Self::PathTaken { .. } => ("path-taken", "Path of another document"),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),
             Self::Scopes { .. } => ("invalid-scopes", "Invalid scope rules"),
             Self::Invalid { .. } => ("invalid-mif", "Invalid MIF document"),

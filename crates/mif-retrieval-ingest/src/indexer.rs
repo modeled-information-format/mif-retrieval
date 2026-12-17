@@ -10,18 +10,22 @@ use std::fs::FileType;
 use std::path::Path;
 
 use globset::GlobSet;
+use mif_ontology::{CalibrationConfig, OntologyDefinition};
 use mif_retrieval_core::{
-    DocId, DocMeta, IndexMeta, Instant, Scope, Target, resolve_edges, resolve_target,
-    without_repeats,
+    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Merge, MergeStatus, Passage, Scope,
+    Target, TypeText, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{DocRows, Index, Writer};
 use serde::Serialize;
 
+use crate::merges::{Similar, called, compare, proposals};
+use crate::names::{names, types};
+use crate::ontologies::definitions;
 use crate::passages::with_headers;
 use crate::{
-    BuildReport, Context, Extractor, IngestError, PersonalDataCheck, Reader, Reading, content_hash,
-    related, sections, source_commit, split,
+    BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
+    content_hash, related, sections, source_commit, split,
 };
 
 /// How many passages are embedded at once, over as many documents as it takes.
@@ -37,11 +41,68 @@ pub struct Indexer<'a> {
     pub embedder: &'a dyn Embedder,
     /// Bundle paths to leave out.
     pub ignore: GlobSet,
+    /// How alike two entities must be to propose that they are one.
+    pub calibration: CalibrationConfig,
+}
+
+/// A document that is not in a folder, such as one of a release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Document {
+    /// Its path in the bundle it came from, which the targets of relationships
+    /// name.
+    pub path: String,
+    /// Its text, with its frontmatter.
+    pub markdown: String,
+    /// When it was retired, which is when it stops holding at the latest.
+    pub retired: Option<Instant>,
+}
+
+/// The documents of a release, or of another source that is not a folder.
+#[derive(Debug, Clone, Copy)]
+pub struct Batch<'a> {
+    /// Its documents.
+    pub documents: &'a [Document],
+    /// The folder of a bundle whose configuration and ontologies say how
+    /// relationship types are used, when there is one. None of its documents
+    /// are read.
+    ///
+    /// The index is made by what this says, not by what it was made by before:
+    /// without it, an index that was built with definitions loses the inverses,
+    /// the weights, and the entity types that they gave it.
+    pub definitions: Option<&'a Path>,
+    /// The commit the documents were made from, when it is known.
+    pub source_commit: Option<&'a str>,
+}
+
+/// What happened to a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It was not in the index.
+    Added,
+    /// Something of it was written.
+    Updated,
+    /// Nothing of it was.
+    Unchanged,
+}
+
+/// Where the documents of a run come from.
+enum Origin<'a> {
+    /// The files under a folder, which are all that the index is to hold.
+    Folder(&'a Path, Vec<String>),
+    /// Documents that were handed over. The index keeps all others.
+    Handed(Batch<'a>),
 }
 
 /// What a run did.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Build {
+    /// What happened to each document.
+    #[serde(skip)]
+    pub changes: BTreeMap<DocId, Change>,
+    /// Whether what the index says of itself has changed, apart from when it
+    /// was built.
+    #[serde(skip)]
+    pub index_changed: bool,
     /// Documents in the index now.
     pub documents: usize,
     /// Documents that were not in it before.
@@ -58,6 +119,12 @@ pub struct Build {
     pub embedded: usize,
     /// Edges that lead to no document.
     pub dangling: Vec<Dangling>,
+    /// Entities that may be one, for a maintainer to decide.
+    pub merges: Vec<Merge>,
+    /// Entities that are alike, but not enough to propose it.
+    pub similar: Vec<Similar>,
+    /// The names of those entities, by URN.
+    pub names: BTreeMap<String, String>,
     /// What there is to know about the documents that were read.
     #[serde(flatten)]
     pub report: BuildReport,
@@ -130,18 +197,78 @@ impl Indexer<'_> {
             });
         }
         let writer = index.writer()?;
+        let origin = Origin::Folder(root, paths);
+        self.update(&origin, &writer, &mut build, false)?;
+        writer.commit()?;
+        Ok(build)
+    }
+
+    /// Brings `index` up to date with `batch`, and removes nothing: what it
+    /// holds beyond the batch stays.
+    ///
+    /// The index is as it was when this fails, and it fails when a document
+    /// cannot be indexed.
+    pub fn load(&self, batch: Batch<'_>, index: &mut Index) -> Result<Build, IngestError> {
+        self.load_or_try(batch, index, false)
+    }
+
+    /// What [`Indexer::load`] would do. The index stays as it is, and no text
+    /// goes through the embedding model.
+    pub fn try_load(&self, batch: Batch<'_>, index: &mut Index) -> Result<Build, IngestError> {
+        self.load_or_try(batch, index, true)
+    }
+
+    fn load_or_try(
+        &self,
+        batch: Batch<'_>,
+        index: &mut Index,
+        trial: bool,
+    ) -> Result<Build, IngestError> {
+        let mut build = Build::default();
+        let writer = index.writer()?;
+        self.update(&Origin::Handed(batch), &writer, &mut build, trial)?;
+        if let Some(skipped) = build.report.skipped.first() {
+            return Err(IngestError::NotLoaded {
+                reason: skipped.problem.detail.clone(),
+                count: build.report.skipped.len(),
+            });
+        }
+        if !trial {
+            writer.commit()?;
+        }
+        Ok(build)
+    }
+
+    /// Writes what differs between the index and what it is to hold.
+    fn update(
+        &self,
+        origin: &Origin<'_>,
+        writer: &Writer<'_>,
+        build: &mut Build,
+        trial: bool,
+    ) -> Result<(), IngestError> {
         let before = writer.index_meta()?;
         let recorded = writer.documents()?;
-        let drafts = self.drafts(root, &paths, &writer, &recorded, &mut build.report)?;
+        let drafts = self.drafts(origin, writer, &recorded, &mut build.report)?;
         let known = Known::of(&drafts);
+        let (bundle, commit) = match origin {
+            Origin::Folder(root, _) => (Some(*root), source_commit(root)),
+            Origin::Handed(batch) => (batch.definitions, batch.source_commit.map(str::to_string)),
+        };
+        let ontologies = bundle.map(definitions).transpose()?.unwrap_or_default();
+        let types = match bundle {
+            Some(bundle) => EdgeTypes::of_bundle(bundle, &ontologies)?,
+            None => EdgeTypes::default(),
+        };
 
         let mut update = Update {
-            writer: &writer,
+            writer,
             embedder: self.embedder,
             comparable: self.made_with_this_model(&before),
             moved: BTreeMap::new(),
             pending: Vec::new(),
             missing: 0,
+            trial,
         };
         // First, since it unties edges that the documents after it tie again.
         for (path, id) in &recorded {
@@ -157,22 +284,56 @@ impl Indexer<'_> {
             writer.remove_doc(id)?;
         }
         for draft in drafts {
-            let rows = self.finish(draft, &known);
-            let dangling = rows.edges.iter().filter(|edge| edge.dst.is_none());
+            let rows = self.finish(draft, &known, &types);
+            let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
+            let edges = rows.edges.iter().filter(to_document);
+            let dangling = edges.filter(|edge| edge.dst.is_none());
             build.dangling.extend(dangling.map(|edge| Dangling {
                 path: rows.meta.source.clone(),
                 edge_type: edge.edge_type.clone(),
                 target: edge.dst_raw.clone(),
             }));
-            update.put(rows, &mut build)?;
+            update.put(rows, build)?;
         }
-        update.flush(&mut build)?;
         build.documents = known.ids.len();
-        let meta = self.index_meta(root, before, &known);
+        let meta = self.index_meta(commit, before.clone(), &known, &types);
+        let unchanged = IndexMeta {
+            built_at: before.built_at,
+            ..meta.clone()
+        };
+        build.index_changed = unchanged != before;
+        if trial {
+            return Ok(());
+        }
         build.built_at = meta.built_at;
-        writer.put_index_meta(&meta)?;
-        writer.commit()?;
-        Ok(build)
+        update.flush()?;
+        update.entity_types(&ontologies)?;
+        self.merges(writer, build)?;
+        Ok(writer.put_index_meta(&meta)?)
+    }
+
+    /// Compares the entities, and proposes which two may be one.
+    fn merges(&self, writer: &Writer<'_>, build: &mut Build) -> Result<(), IngestError> {
+        let entities = writer.entities()?;
+        let found = compare(
+            &entities,
+            &writer.aliases()?,
+            &writer.references()?,
+            &self.calibration,
+        );
+        let recorded = writer.merges()?;
+        let merges = proposals(&found.proposals, recorded, self.extractor.indexed_at);
+        writer.put_merges(&merges)?;
+        build.similar = found.similar;
+        build.merges = merges;
+        let proposed = |merge: &Merge| merge.status == MergeStatus::Proposed;
+        build.merges.retain(proposed);
+        build.names = called(&entities);
+        let merges = build.merges.iter().flat_map(|m| [&m.kept, &m.merged]);
+        let similar = build.similar.iter().flat_map(|s| &s.entities);
+        let listed: BTreeSet<&String> = merges.chain(similar).collect();
+        build.names.retain(|urn, _| listed.contains(urn));
+        Ok(())
     }
 
     fn made_with_this_model(&self, before: &IndexMeta) -> bool {
@@ -182,7 +343,13 @@ impl Indexer<'_> {
             && before.dims == Some(self.embedder.dims())
     }
 
-    fn index_meta(&self, root: &Path, before: IndexMeta, known: &Known) -> IndexMeta {
+    fn index_meta(
+        &self,
+        source_commit: Option<String>,
+        before: IndexMeta,
+        known: &Known,
+        types: &EdgeTypes,
+    ) -> IndexMeta {
         let scopes: BTreeSet<&Scope> = known.ids.values().map(|(scope, _)| scope).collect();
         let only = (scopes.len() == 1).then(|| scopes.first().copied().cloned());
         let id = self.embedder.id();
@@ -191,7 +358,8 @@ impl Indexer<'_> {
             embedder_revision: Some(id.revision.clone()),
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
-            source_commit: source_commit(root),
+            type_weights: types.weights().clone(),
+            source_commit,
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),
             pii_check: Some(self.reader.personal_data.as_str().to_string()),
@@ -233,8 +401,7 @@ impl Indexer<'_> {
     /// The documents that are to be in the index, each identifier once.
     fn drafts(
         &self,
-        root: &Path,
-        paths: &[String],
+        origin: &Origin<'_>,
         writer: &Writer<'_>,
         recorded: &[(String, DocId)],
         report: &mut BuildReport,
@@ -247,16 +414,50 @@ impl Indexer<'_> {
         let trusted =
             self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str());
         let mut drafts = Vec::new();
-        for path in paths {
-            match self.read(root, path, report) {
+        let paths: Vec<&str> = match origin {
+            Origin::Folder(_, paths) => paths.iter().map(String::as_str).collect(),
+            Origin::Handed(batch) => batch.documents.iter().map(|d| d.path.as_str()).collect(),
+        };
+        for (place, path) in paths.into_iter().enumerate() {
+            let read = match origin {
+                Origin::Folder(root, _) => self.read(root, path, report),
+                Origin::Handed(batch) => self.take(&batch.documents[place], writer, report),
+            };
+            match read {
                 Ok(draft) => drafts.extend(draft),
                 Err(error) => {
                     report.skip(path, &error);
                     let keep = trusted && !matches!(error, IngestError::PersonalData { .. });
-                    let id = by_path.get(path.as_str()).filter(|_| keep);
+                    let id = by_path.get(path).filter(|_| keep);
                     let rows = id.map(|id| writer.rows(id)).transpose()?.flatten();
                     drafts.extend(rows.and_then(|rows| self.keep(rows, report)));
                 },
+            }
+        }
+        if matches!(origin, Origin::Handed(_)) {
+            let handed: BTreeMap<&DocId, &str> = drafts
+                .iter()
+                .map(|d| (&d.meta.id, d.meta.source.as_str()))
+                .collect();
+            let taken = handed.iter().find_map(|(id, path)| {
+                let other = by_path
+                    .get(path)
+                    .filter(|other| !handed.contains_key(*other))?;
+                Some(IngestError::PathTaken {
+                    path: (*path).to_string(),
+                    id: id.to_string(),
+                    other: other.to_string(),
+                })
+            });
+            if let Some(error) = taken {
+                return Err(error);
+            }
+            let in_batch: BTreeSet<DocId> = handed.into_keys().cloned().collect();
+            for (_, id) in recorded {
+                let rows = writer
+                    .rows(id)?
+                    .filter(|rows| !in_batch.contains(&rows.meta.id));
+                drafts.extend(rows.and_then(|rows| self.keep(rows, report)));
             }
         }
         // Earlier rows are kept only until a valid file has the identifier.
@@ -303,10 +504,35 @@ impl Indexer<'_> {
             path: path.to_string(),
             source,
         })?;
-        let reading = self.reader.try_read(path, &text, report)?;
-        let meta = self
-            .extractor
-            .extract(&reading, content_hash(&text), report);
+        self.draft(path, &text, report)
+    }
+
+    /// The document `handed`, which holds at the latest until it was retired:
+    /// at first, if it was more than once.
+    fn take(
+        &self,
+        handed: &Document,
+        writer: &Writer<'_>,
+        report: &mut BuildReport,
+    ) -> Result<Option<Draft>, IngestError> {
+        let mut draft = self.draft(&handed.path, &handed.markdown, report)?;
+        if let Some((draft, retired)) = draft.as_mut().zip(handed.retired) {
+            let held = writer.rows(&draft.meta.id)?;
+            let ended = held.and_then(|rows| rows.meta.valid_until);
+            let ends = [draft.meta.valid_until, ended, Some(retired)];
+            draft.meta.valid_until = ends.into_iter().flatten().min();
+        }
+        Ok(draft)
+    }
+
+    fn draft(
+        &self,
+        path: &str,
+        text: &str,
+        report: &mut BuildReport,
+    ) -> Result<Option<Draft>, IngestError> {
+        let reading = self.reader.try_read(path, text, report)?;
+        let meta = self.extractor.extract(&reading, content_hash(text), report);
         Ok(meta.map(|meta| Draft {
             meta,
             from: From::File(Box::new(reading)),
@@ -331,7 +557,7 @@ impl Indexer<'_> {
     }
 
     /// The rows of a document, without vectors.
-    fn finish(&self, draft: Draft, known: &Known) -> DocRows {
+    fn finish(&self, draft: Draft, known: &Known, types: &EdgeTypes) -> DocRows {
         let Draft { meta, from } = draft;
         let edges = match &from {
             From::File(reading) => {
@@ -340,6 +566,7 @@ impl Indexer<'_> {
             },
             From::Index(rows) => {
                 let mut edges = rows.edges.clone();
+                edges.retain(|edge| !edge.derived);
                 for edge in &mut edges {
                     edge.dst = known.find(&resolve_target(&edge.dst_raw, &meta.source));
                 }
@@ -356,16 +583,31 @@ impl Indexer<'_> {
             }),
         };
         let count = |text: &str| self.embedder.count_tokens(text);
-        let (sections, passages) = match from {
-            From::File(reading) => (sections(&reading), split(&reading, &context, &count)),
-            From::Index(rows) => (rows.sections, with_headers(rows.passages, &context, &count)),
+        let (sections, passages, names) = match from {
+            From::File(reading) => (
+                sections(&reading),
+                split(&reading, &context, &count),
+                names(&meta, &reading.document.projection),
+            ),
+            From::Index(rows) => {
+                let passages = with_headers(rows.passages, &context, &count);
+                let mut known = rows.names;
+                // An index of version 1 had no names. What the document
+                // defines and mentions is known once its text is read again.
+                if known.aliases.is_empty() {
+                    known.aliases = names(&meta, &serde_json::Value::Null).aliases;
+                }
+                (rows.sections, passages, known)
+            },
         };
         DocRows {
             meta,
-            edges,
+            edges: types.with_inverses(edges),
             sections,
             passages,
             vectors: Vec::new(),
+            names,
+            entity_vectors: Vec::new(),
         }
     }
 }
@@ -397,70 +639,114 @@ struct Update<'a> {
     comparable: bool,
     /// What the index held of documents that are now at another path.
     moved: BTreeMap<DocId, DocRows>,
-    /// Rows to write, each passage with its vector if it is known.
+    /// Rows to write, with the vectors that are known of their passages and
+    /// then of their entities.
     pending: Vec<(DocRows, Vec<Option<Vec<f32>>>)>,
     /// How many of those are not.
     missing: usize,
+    /// Whether nothing is to be embedded or written of a document.
+    trial: bool,
 }
 
 impl Update<'_> {
     /// Writes `rows` unless the index holds the same.
-    fn put(&mut self, rows: DocRows, build: &mut Build) -> Result<(), IngestError> {
+    fn put(&mut self, mut rows: DocRows, build: &mut Build) -> Result<(), IngestError> {
         let moved = self.moved.remove(&rows.meta.id);
         let in_place = moved.is_none();
         let old = match moved {
             Some(old) => Some(old),
             None => self.writer.rows(&rows.meta.id)?,
         };
+        // A document that a new release did not change stays as the release
+        // that last did left it.
+        let release = rows.meta.release.clone();
+        let earlier = old.as_ref().and_then(|old| old.meta.release.clone());
+        if release.is_some() && earlier.is_some() {
+            rows.meta.release = earlier;
+        }
+        let id = rows.meta.id.clone();
         if let Some(old) = &old {
             if in_place && self.comparable && old.same(&rows) {
                 build.unchanged += 1;
+                build.changes.insert(id, Change::Unchanged);
                 return Ok(());
             }
             build.updated += 1;
+            build.changes.insert(id, Change::Updated);
         } else {
             build.added += 1;
+            build.changes.insert(id, Change::Added);
         }
-        // A passage whose text is the same has the same vector.
+        rows.meta.release = release;
+        // A text that is the same has the same vector.
         let mut vectors: HashMap<String, Vec<f32>> = HashMap::new();
         if let Some(old) = old.filter(|_| self.comparable) {
-            let texts = old.passages.iter().map(mif_retrieval_core::Passage::text);
+            let texts = old.passages.iter().map(Passage::text);
             vectors.extend(texts.zip(old.vectors));
+            let texts = old.names.entities.into_iter().map(|entity| entity.text);
+            vectors.extend(texts.zip(old.entity_vectors));
         }
-        let known: Vec<_> = rows
-            .passages
-            .iter()
-            .map(|passage| vectors.get(&passage.text()).cloned())
+        let known: Vec<_> = texts(&rows)
+            .map(|text| vectors.get(&text).cloned())
             .collect();
-        self.missing += known.iter().filter(|vector| vector.is_none()).count();
+        let missing = |known: &[Option<Vec<f32>>]| known.iter().filter(|v| v.is_none()).count();
+        self.missing += missing(&known);
+        build.embedded += missing(&known[..rows.passages.len()]);
         self.pending.push((rows, known));
-        if self.missing >= EMBED_AT_ONCE {
-            self.flush(build)?;
+        if self.missing >= EMBED_AT_ONCE && !self.trial {
+            self.flush()?;
         }
         Ok(())
     }
 
     /// Embeds what is missing and writes everything pending.
-    fn flush(&mut self, build: &mut Build) -> Result<(), IngestError> {
+    fn flush(&mut self) -> Result<(), IngestError> {
         let texts: Vec<String> = self
             .pending
             .iter()
-            .flat_map(|(rows, known)| rows.passages.iter().zip(known))
+            .flat_map(|(rows, known)| texts(rows).zip(known))
             .filter(|(_, vector)| vector.is_none())
-            .map(|(passage, _)| passage.text())
+            .map(|(text, _)| text)
             .collect();
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        build.embedded += texts.len();
         let mut new = self.embedder.embed_passages(&texts)?.into_iter();
         for (mut rows, known) in self.pending.drain(..) {
             // One too few is refused when the rows are written.
-            rows.vectors = known
+            let mut vectors = known
                 .into_iter()
-                .filter_map(|vector| vector.or_else(|| new.next()))
-                .collect();
+                .filter_map(|vector| vector.or_else(|| new.next()));
+            rows.vectors = vectors.by_ref().take(rows.passages.len()).collect();
+            rows.entity_vectors = vectors.collect();
             self.writer.put_rows(&rows)?;
         }
         self.missing = 0;
         Ok(())
     }
+
+    /// Writes the entity types of `ontologies`, if they are not the same.
+    fn entity_types(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<(), IngestError> {
+        let (types, aliases) = types(ontologies);
+        let mut old = self.writer.entity_types()?;
+        old.retain(|_| self.comparable);
+        let missing: Vec<&TypeText> = types
+            .iter()
+            .filter(|t| old.iter().all(|(old, _)| old != *t))
+            .collect();
+        let texts: Vec<&str> = missing.iter().map(|t| t.text.as_str()).collect();
+        let vectors = self.embedder.embed_passages(&texts)?;
+        let mut all: Vec<_> = missing.into_iter().cloned().zip(vectors).collect();
+        old.retain(|(old, _)| types.contains(old));
+        all.extend(old);
+        all.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(self.writer.put_entity_types(&all, &aliases)?)
+    }
+}
+
+/// The texts of a document that have a vector: passages, and then entities.
+fn texts(rows: &DocRows) -> impl Iterator<Item = String> {
+    let passages = rows.passages.iter().map(Passage::text);
+    passages.chain(rows.names.entities.iter().map(|entity| entity.text.clone()))
 }

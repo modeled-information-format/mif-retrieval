@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use mif_retrieval_eval::{
-    AllowList, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
-    ReviewRecord, ReviewStatus, Split, apply_reviews, generate, mark_stale, read_gold,
-    read_reviews, reviews_to_jsonl, to_jsonl, write_file,
+    AllowList, Baseline, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
+    ReviewRecord, ReviewStatus, Scored, Split, adoptions, adoptions_to_markdown, apply_reviews,
+    generate, mark_stale, read_gold, read_reviews, reviews_to_jsonl, to_jsonl, write_file,
 };
 
+use crate::acceptance::AcceptanceArgs;
+use crate::calibrate::CalibrateArgs;
 use crate::run::{ColdArgs, RunArgs};
 
 #[derive(Debug, Subcommand)]
@@ -21,6 +23,12 @@ pub enum EvalCommand {
     Review(ReviewArgs),
     /// Run the retrieval arms over a gold set, report, and check the baseline.
     Run(RunArgs),
+    /// Set how sure entity linking must be, from the links the owner accepted.
+    Calibrate(CalibrateArgs),
+    /// Test for which questions the graph arms are better, over several runs.
+    Adopt(AdoptArgs),
+    /// Ask served indexes the held-out questions over MCP, and report for the owner.
+    Acceptance(AcceptanceArgs),
     /// Answer one question from a written index, for `run` to time.
     #[command(hide = true)]
     Cold(ColdArgs),
@@ -48,6 +56,9 @@ impl EvalCommand {
             Self::Generate(args) => args.run(),
             Self::Review(args) => args.run(),
             Self::Run(args) => args.run(),
+            Self::Calibrate(args) => args.run(),
+            Self::Adopt(args) => args.run(),
+            Self::Acceptance(args) => args.run(),
             Self::Cold(args) => args.run(),
         }
     }
@@ -88,6 +99,49 @@ impl GenerateArgs {
         let out = gold_file(&self.eval_dir, &name, locked);
         write_file(&out, to_jsonl(&made.items)?.as_bytes())?;
         Ok(summary(&corpus, &made, &out))
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct AdoptArgs {
+    /// What `eval run --scores` wrote, for each corpus.
+    #[arg(required = true, value_name = "FILE")]
+    scores: Vec<PathBuf>,
+    /// The corpus on which a graph arm must not be worse.
+    #[arg(long, default_value = "design-patterns-for-ai")]
+    pinned: String,
+    /// The folder holding `gold.lock` and `gold/`.
+    #[arg(long, default_value = "eval")]
+    eval_dir: PathBuf,
+}
+
+impl AdoptArgs {
+    fn run(self) -> Result<String, EvalError> {
+        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let mut corpora = Vec::new();
+        for file in &self.scores {
+            let scores = Baseline::read(file)?;
+            let name = &scores.source.corpus;
+            let items = read_gold(&gold_file(&self.eval_dir, name, lock.corpus(name)?))?;
+            if items.iter().map(|item| &item.id).ne(&scores.items) {
+                return Err(EvalError::Config(format!(
+                    "'{}' is of other questions than the gold set has now",
+                    file.display()
+                )));
+            }
+            corpora.push(Scored { items, scores });
+        }
+        // Without it, the rule that nothing gets worse there would not be held to.
+        if corpora
+            .iter()
+            .all(|c| c.scores.source.corpus != self.pinned)
+        {
+            return Err(EvalError::Config(format!(
+                "none of the scores is of the pinned corpus '{}'",
+                self.pinned
+            )));
+        }
+        Ok(adoptions_to_markdown(&adoptions(&corpora, &self.pinned)))
     }
 }
 

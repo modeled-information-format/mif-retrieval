@@ -5,11 +5,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use mif_ontology::CalibrationConfig;
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
 use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
+use mif_retrieval_mcp::{ServeError, ToolError};
 use mif_retrieval_models::{ModelError, Models};
-use mif_retrieval_pipeline::PipelineError;
+use mif_retrieval_pipeline::{PipelineError, Routing};
 use mif_retrieval_store::StoreError;
 use serde::Deserialize;
 
@@ -17,6 +19,9 @@ use crate::log::LogSettings;
 
 /// The folder of this program in each base folder.
 const FOLDER: &str = "mif-retrieval";
+
+/// The calibration of entity linking, beside the file of search models.
+const CALIBRATION: &str = "calibration.json";
 
 /// Why a command failed.
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +38,12 @@ pub enum CommandError {
     /// Searching failed.
     #[error(transparent)]
     Pipeline(#[from] PipelineError),
+    /// The server failed.
+    #[error(transparent)]
+    Tool(#[from] ToolError),
+    /// The server stopped.
+    #[error(transparent)]
+    Serve(#[from] ServeError),
     /// The embedding model failed.
     #[error(transparent)]
     Model(#[from] ModelError),
@@ -45,6 +56,8 @@ impl ToProblem for CommandError {
             Self::Store(error) => error.to_problem(),
             Self::Pipeline(error) => error.to_problem(),
             Self::Model(error) => error.to_problem(),
+            Self::Tool(error) => error.to_problem(),
+            Self::Serve(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
                 slug: "invalid-config",
                 version: "v1",
@@ -109,6 +122,8 @@ pub struct Config {
     pub scopes: Option<PathBuf>,
     /// The search models.
     pub models: Option<PathBuf>,
+    /// What each kind of question is searched for with.
+    pub routing: Option<PathBuf>,
     /// Globs of bundle paths to leave out.
     #[serde(default)]
     pub ignore: Vec<String>,
@@ -205,6 +220,7 @@ impl Config {
             &mut config.index_dir,
             &mut config.scopes,
             &mut config.models,
+            &mut config.routing,
             &mut config.log.file,
         ] {
             let home = std::env::home_dir();
@@ -216,6 +232,23 @@ impl Config {
                 });
         }
         Ok(config)
+    }
+
+    /// The index file: the one `named`, or else that of the bundle at `root`.
+    /// An index that was loaded from a release has no bundle.
+    pub fn named_or_of(
+        &self,
+        named: Option<PathBuf>,
+        folders: &Folders,
+        root: Option<&Path>,
+    ) -> Result<PathBuf, CommandError> {
+        match (named, root) {
+            (Some(file), _) => Ok(file),
+            (None, Some(root)) => Ok(self.index_file(None, folders, &bundle(root)?)),
+            (None, None) => Err(CommandError::Settings(
+                "name the folder of a bundle, or an index with --index".to_string(),
+            )),
+        }
     }
 
     /// The index of the bundle at `root`: the file `named`, or else one in the
@@ -237,6 +270,42 @@ impl Config {
             .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
         Ok(Models::parse(&text)?)
     }
+
+    /// What each kind of question is searched for with: what the file `named`
+    /// says, or else the one that the configuration file names, or else the
+    /// built-in one.
+    pub fn routing(&self, named: Option<&PathBuf>) -> Result<Routing, CommandError> {
+        let Some(file) = named.or(self.routing.as_ref()) else {
+            return Ok(Routing::built_in()?);
+        };
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
+        Ok(Routing::parse(&text)?)
+    }
+
+    /// How sure entity linking must be: what `calibration.json` beside the file
+    /// of search models says, or else the built-in one, when it is for the
+    /// embedding model `embedder`.
+    pub fn calibration(
+        &self,
+        models: Option<&PathBuf>,
+        folders: &Folders,
+        embedder: &str,
+    ) -> Result<CalibrationConfig, CommandError> {
+        let refuse = |reason: String| CommandError::Settings(reason);
+        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
+        let file = models.unwrap_or(&folders.config).join(CALIBRATION);
+        let calibration: CalibrationConfig = if file.exists() {
+            CalibrationConfig::load_or_default(&file).map_err(|e| refuse(e.to_string()))?
+        } else {
+            serde_json::from_str(Models::BUILT_IN_CALIBRATION).map_err(|e| refuse(e.to_string()))?
+        };
+        Ok(if calibration.governs(embedder) {
+            calibration
+        } else {
+            CalibrationConfig::default()
+        })
+    }
 }
 
 /// The whole path of the bundle at `root`.
@@ -251,6 +320,17 @@ fn file_name(root: &Path) -> String {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     let digest = content_hash(&root.to_string_lossy());
     format!("{name}-{}.db", &digest[..12])
+}
+
+/// Fails unless there is an index `file`.
+pub fn must_be_indexed(file: &Path) -> Result<(), CommandError> {
+    if file.is_file() {
+        return Ok(());
+    }
+    Err(CommandError::Settings(format!(
+        "there is no index '{}'; make it with `mif-retrieval index`",
+        file.display()
+    )))
 }
 
 /// Fails unless the file `path`, which the user named, is there: one that is

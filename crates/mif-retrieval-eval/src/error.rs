@@ -41,6 +41,9 @@ pub enum EvalError {
     /// A gate failed.
     #[error("gate failed: {0}")]
     Gate(String),
+    /// The served index did not answer as the protocol says it must.
+    #[error("the server did not answer: {0}")]
+    Served(String),
     /// A Git command on the corpus checkout failed.
     #[error("git failed in '{repo}': {reason}")]
     Git {
@@ -64,6 +67,7 @@ impl ToProblem for EvalError {
             Self::Model(_) => ("model", "Search model failed", 500),
             Self::Store(_) => ("store", "Vector store failed", 500),
             Self::Gate(_) => ("gate", "Evaluation gate failed", 422),
+            Self::Served(_) => ("served", "Server did not answer", 500),
             Self::Git { .. } => ("git", "Git command failed", 500),
         };
         ProblemMeta {

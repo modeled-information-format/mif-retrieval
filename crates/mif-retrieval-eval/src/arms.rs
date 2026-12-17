@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mif_retrieval_core::{DocId, Principal, StageTimes};
+use mif_retrieval_pipeline::CONTEXT_TOKENS;
 use mif_store::{
     DocumentVectors, PassageSpan, PassageVector, SearchFilter, SearchMode, SearchQuery, VectorStore,
 };
@@ -16,8 +17,6 @@ use crate::{Corpus, EvalError};
 
 /// The most documents an arm returns, the largest k a metric uses.
 pub const DEPTH: usize = 50;
-/// The most tokens of context an arm's answer may hold.
-pub const CONTEXT_TOKENS: usize = 2_000;
 
 /// One document an arm found, with its best passage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +36,9 @@ pub struct Found {
 pub struct Ranking {
     /// The documents, best first, each once.
     pub found: Vec<Found>,
+    /// The documents of the context and the tokens of each, for an arm that
+    /// puts its context together itself.
+    pub assembled: Option<Vec<(DocId, usize)>>,
     /// Whether the arm says that nothing answers the question.
     pub abstained: bool,
     /// What a graph arm did; `None` for an arm that uses no graph.
@@ -70,15 +72,19 @@ pub struct GraphTrace {
 }
 
 impl Ranking {
-    /// The passages of the assembled context: the best first, up to the first
-    /// that would pass [`CONTEXT_TOKENS`].
-    pub fn context(&self) -> &[Found] {
+    /// The documents of the context, and the tokens of each. Of an arm that
+    /// does not put it together, these are the passages, the best first, up to
+    /// the first that would pass [`CONTEXT_TOKENS`].
+    pub fn context(&self) -> Vec<(&DocId, usize)> {
+        if let Some(assembled) = &self.assembled {
+            return assembled.iter().map(|(doc, n)| (doc, *n)).collect();
+        }
         let mut used = 0;
         let fits = self.found.iter().take_while(|found| {
             used += found.tokens;
             used <= CONTEXT_TOKENS
         });
-        self.found.get(..fits.count()).unwrap_or_default()
+        fits.map(|found| (&found.doc, found.tokens)).collect()
     }
 }
 

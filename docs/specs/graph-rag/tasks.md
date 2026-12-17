@@ -260,109 +260,125 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 2: The graph and deterministic traversal
 
-- [ ] 2.1 Extract edges
-  - [ ] 2.1.1 Edges from `relationships[]`, `entities[]`, citations to indexed documents, lineage,
+- [x] 2.1 Extract edges
+  - [x] 2.1.1 Edges from `relationships[]`, `entities[]`, citations to indexed documents, lineage,
         and body links, with `origin_doc`, origin, role, `ord`, and `indexed_at`; relationship
         `metadata` kept, and its `validFrom` and `validUntil` read into the edge
-  - [ ] 2.1.2 Use task 0.2.5's `resolveTarget` port and resolve through `sources`; store dangling
+  - [x] 2.1.2 Use task 0.2.5's `resolveTarget` port and resolve through `sources`; store dangling
         edges and list them
-  - [ ] 2.1.3 Edge-type registry from bundle configuration, ontology `symmetric`, and the core
+  - [x] 2.1.3 Edge-type registry from bundle configuration, ontology `symmetric`, and the core
         table, with kebab-case normalization and the `source-of` lineage inverse; store derived
         inverses
   - _Requirements: 1.2 to 1.6; Design: Edge-type registry, Extraction, Validity, freshness, and
     trust_
 
-- [ ] 2.2 Index entities, aliases, and merge proposals
-  - [ ] 2.2.1 `entities`, `aliases`, `entity_mentions` from entity blocks, entity files, and
+- [x] 2.2 Index entities, aliases, and merge proposals
+  - [x] 2.2.1 `entities`, `aliases`, `entity_mentions` from entity blocks, entity files, and
         ontology aliases and exemplars, with `source_doc`; `DocRows` compares and replaces these
         rows, and citations, as it does the others (the triggers fill `alias_fts`); entity
         embedding text from name, aliases, and definition
-  - [ ] 2.2.2 Port the `stamped-quantile-v1` grid sweep into `mif-retrieval-eval calibrate`; label
+  - [x] 2.2.2 Port the `stamped-quantile-v1` grid sweep into `mif-retrieval eval calibrate`; label
         it with the owner-accepted gold entity links; target precision 0.95 and tier-2 rate 0.5;
         store the `CalibrationConfig` beside `models.toml`
-  - [ ] 2.2.3 Tier-1 merge proposals in `entity_merges`; `entities accept` and `entities unmerge`;
+  - [x] 2.2.3 Tier-1 merge proposals in `entity_merges`; `entities accept` and `entities unmerge`;
         lower tiers listed for review
   - _Requirements: 6.1, 6.2, 18.1 to 18.4; Design: Entity linking and merge proposals, Calibration,
     Decision log D25_
 
-- [ ] 2.3 Implement the graph primitives
-  - [ ] 2.3.1 Graph loading per query, masked at the instant (edge validity as the intersection of
+- [x] 2.3 Implement the graph primitives
+  - [x] 2.3.1 Graph loading per query, masked at the instant (edge validity as the intersection of
         its endpoints' validity and its own `metadata` window) and scoped to the principal, on
         `petgraph`
-  - [ ] 2.3.2 `expand_neighborhood`, `find_path`, `list_relationships` (including `path_to`,
+  - [x] 2.3.2 `expand_neighborhood`, `find_path`, `list_relationships` (including `path_to`,
         `neighbor_counts`, and `counts_only`), `list_dependents`, `list_changes`, with the caps and
         normative orders in the design
-  - [ ] 2.3.3 Validity, standing, `currentVersion`, and supersession folding
+  - [x] 2.3.3 Validity, standing, `currentVersion`, and supersession folding
   - _Requirements: 7.1 to 7.4, 9.1 to 9.3, 11.2; Design: Graph primitives, Validity, freshness,
     and trust, Decision log D12_
 
-- [ ] 2.4 Prove parity with the plugin
-  - [ ] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
+- [x] 2.4 Prove parity with the plugin
+  - [x] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
         `tests/mcp-graph.test.ts`, and `tests/validity.test.ts` with their fixture notes into Rust
         tests
-  - [ ] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
+  - [x] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
         that commit and compare the answers of its Node harness
         `evals/mcp-client/memory-vault.ts` with `mif_retrieval_*` answers on the pinned
         `design-patterns-for-ai` commit with zoned instants
-  - [ ] 2.4.3 Record every intended difference (D18, lowercase mapping, paging instead of
+  - [x] 2.4.3 Record every intended difference (D18, lowercase mapping, paging instead of
         size-fitting, the left-out `detail` and `response_format` inputs) in
         `docs/reference/plugin-parity.md`
   - _Requirements: 7.5; Design: Parity, Testing strategy_
 
-- [ ] 2.5 Serve the tools over standard input and output
-  - [ ] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
+- [x] 2.5 Serve the tools over standard input and output
+  - [x] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
         tool order, strict schemas, and the eight tools with the inputs in the design's table
-  - [ ] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
+  - [x] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
-  - [ ] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
-  - [ ] 2.5.4 One `request` event per tool call and a `stage` warning per fallback or failure; the
+  - [x] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
+  - [x] 2.5.4 One `request` event per tool call and a `stage` warning per fallback or failure; the
         canary tests over the running server at the most verbose level, with standard output
         holding only protocol messages
   - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,
     Read-only serving, Logging_
 
-- [ ] 2.6 Draft the specification proposals
-  - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
+- [x] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
+  - [x] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
+        held to its schema
+  - [x] 2.8.2 Progress and cancellation between stages
+  - [x] 2.8.3 Resources: documents by identifier and path, the index, templates, pages by cursor,
+        caching hints
+  - [x] 2.8.4 The five prompts, and completion
+  - [x] 2.8.5 Elicitation for a name that fits several documents, for clients of 2025 and 2026
+  - [x] 2.8.6 Subscriptions, for clients of 2025 and 2026
+  - [x] 2.8.7 The skill
+  - [x] 2.8.8 Schema version 2 with `doc_changes`, and the event `document.changed` by poll and push
+  - [x] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
+        dark and from the keyboard
+  - [x] 2.8.10 Leak and canary tests over every feature, for every scope
+  - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
+
+- [x] 2.6 Draft the specification proposals
+  - [x] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
         ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,
         each an additive optional change with Markdown and JSON-LD examples
-  - [ ] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
+  - [x] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
         `metadata`, so that releasing the proposals (scale task S0.2) changes only the source of
         those values
   - _Requirements: 19.1, 19.2, 20.3; Design: Upstream changes U2, Decision log D32_
 
-- [ ] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
+- [x] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
       access-control and canary tests at zero on the fixture
   - _Requirements: 7.5, 14.2; Design: Gates_
 
 ## Phase 3: Graph expansion, routing, and claim checks
 
-- [ ] 3.1 Implement PPR
-  - [ ] 3.1.1 Node and edge construction with `strength × type weight`, the trust factor only where
+- [x] 3.1 Implement PPR
+  - [x] 3.1.1 Node and edge construction with `strength × type weight`, the trust factor only where
         adopted, document-passage links, normalization
-  - [ ] 3.1.2 3-hop subgraph capped at 20,000 nodes, personalization from the hybrid top 50
+  - [x] 3.1.2 3-hop subgraph capped at 20,000 nodes, personalization from the hybrid top 50
         documents' best passages and linked entities, power iteration with the stop rule
-  - [ ] 3.1.3 Tests against hand-computed rankings on small graphs
+  - [x] 3.1.3 Tests against hand-computed rankings on small graphs
   - _Requirements: 8.1, 8.2; Design: Personalized PageRank_
 
-- [ ] 3.2 Fuse and route
-  - [ ] 3.2.1 Three-list RRF before reranking
-  - [ ] 3.2.2 The deterministic router (aggregate questions on the hybrid path) and `routing.toml`
-  - [ ] 3.2.3 One-hop typed expansion for arm 5
+- [x] 3.2 Fuse and route
+  - [x] 3.2.1 Three-list RRF before reranking
+  - [x] 3.2.2 The deterministic router (aggregate questions on the hybrid path) and `routing.toml`
+  - [x] 3.2.3 One-hop typed expansion for arm 5
   - _Requirements: 8.3, 8.4, 8.5; Design: Pipeline and routing_
 
-- [ ] 3.3 Wire context assembly, claim checks, and abstention
-  - [ ] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
+- [x] 3.3 Wire context assembly, claim checks, and abstention
+  - [x] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
         2,000-token cut
-  - [ ] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
+  - [x] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
         `check_claims` with `answer` and `cited`, returning `checks`, each sentence's `checked`
         flag and supporting citations, and unresolved identifiers
-  - [ ] 3.3.3 Abstention rule and `abstain_threshold` tuning
+  - [x] 3.3.3 Abstention rule and `abstain_threshold` tuning
   - _Requirements: 10.1 to 10.4; Design: Context assembly, Claim check, Abstention_
 
-- [ ] 3.4 Tune on the tuning split only
-  - [ ] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
+- [x] 3.4 Tune on the tuning split only
+  - [x] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
         switches per question type
-  - [ ] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
+  - [x] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
@@ -370,42 +386,44 @@ Its acceptance, task 4.5, is the entry condition of the
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
+      (open: every threshold is met, and the regression gate fails on one metric of the proving
+      vault, which needs an owner decision; `eval/reports/phase-3.md`)
   - _Requirements: 8.5, 13.5, 14.3, 15.2; Design: Gates, Statistics_
 
 ## Phase 4: Releases and the whole use case on one machine
 
-- [ ] 4.1 Add the source path to the release graph output
-  - [ ] 4.1.1 In a `mif-release` worktree, add each record's source path to `graph/records.jsonld`
+- [x] 4.1 Add the source path to the release graph output
+  - [x] 4.1.1 In a `mif-release` worktree, add each record's source path to `graph/records.jsonld`
         as an additive field (output version 0.1.0 to 0.2.0), with the output reference page and
         conformance fixtures updated, on a local branch that the loader branch of task 4.2 is
         based on (U3); its pull request is scale task S0.2
   - _Requirements: 17.1, 1.4, 20.3; Design: Target resolution, Upstream changes U3, Decision log
     D32_
 
-- [ ] 4.2 Write the retrieval-index loader on a mif-release branch
-  - [ ] 4.2.1 Add `mif-release-loader-retrieval-index` (loader `retrieval-index`) under
+- [x] 4.2 Write the retrieval-index loader on a mif-release branch
+  - [x] 4.2.1 Add `mif-release-loader-retrieval-index` (loader `retrieval-index`) under
         `mif-release`'s loader guide: crate, workspace entries, CLI registration, reference page
         `docs/reference/loaders/retrieval-index.md`, with path dependencies on the local
         `mif-retrieval` checkout
-  - [ ] 4.2.2 `describe` with its configuration keys; `plan` from `graph/records.jsonld` and
+  - [x] 4.2.2 `describe` with its configuration keys; `plan` from `graph/records.jsonld` and
         `index.json` statuses (create, update, unchanged by content hash, retire); `apply` through
         `mif-retrieval-ingest` with `valid_until` at `release.date`; `drift`; never delete
-  - [ ] 4.2.3 The conformance kit, including idempotency and `drift` straight after `apply`; the
+  - [x] 4.2.3 The conformance kit, including idempotency and `drift` straight after `apply`; the
         branch passes `mif-release`'s `just check`; the branch is neither merged nor pushed
         (Requirement 17.4)
   - _Requirements: 9.5, 17.1 to 17.4; Design: mif-release integration, Upstream changes U4,
     Decision log D23, D28_
 
-- [ ] 4.3 Write the fixture release profile
-  - [ ] 4.3.1 `fixtures/release/profile.yaml` for the fixture vault, modelled on `mif-release`'s
+- [x] 4.3 Write the fixture release profile
+  - [x] 4.3.1 `fixtures/release/profile.yaml` for the fixture vault, modelled on `mif-release`'s
         fixture profile, passing `mif-release check`
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 
-- [ ] 4.4 Script and document the use case
-  - [ ] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
+- [x] 4.4 Script and document the use case
+  - [x] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
         `mif-retrieval-eval` driving `mif-retrieval serve --stdio`
-  - [ ] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
-  - [ ] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
+  - [x] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
+  - [x] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
         needs nothing beyond the pinned models and the two local clones
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_
 

@@ -87,6 +87,9 @@ impl Models {
         Self::parse(include_str!("../models.toml"))
     }
 
+    /// The calibration of entity linking for the built-in models, as JSON.
+    pub const BUILT_IN_CALIBRATION: &str = include_str!("../calibration.json");
+
     /// Reads a `models.toml`. The models it selects must be among those it
     /// lists, and every revision must be a full commit: a branch such as
     /// `main` would let the files change under an index.

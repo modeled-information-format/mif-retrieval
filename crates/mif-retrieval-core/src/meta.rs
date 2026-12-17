@@ -112,8 +112,60 @@ impl DocMeta {
     }
 }
 
+/// How fresh what a document says is at an instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Freshness {
+    /// It does not hold yet.
+    NotYetValid,
+    /// It does not hold any more.
+    Expired,
+    /// It does not decay.
+    Timeless,
+    /// It has three quarters of its strength or more.
+    Fresh,
+    /// It has half of its strength or more.
+    Ageing,
+    /// It has less.
+    Stale,
+}
+
+impl DocMeta {
+    /// How fresh the document is at `at`.
+    pub fn freshness(&self, at: Instant) -> Freshness {
+        let window = self.window();
+        if window.from.is_some_and(|from| from > at) {
+            return Freshness::NotYetValid;
+        }
+        if !window.contains(at) {
+            return Freshness::Expired;
+        }
+        match self.strength(at) {
+            None => Freshness::Timeless,
+            Some(strength) if strength >= 0.75 => Freshness::Fresh,
+            Some(strength) if strength >= 0.5 => Freshness::Ageing,
+            Some(_) => Freshness::Stale,
+        }
+    }
+}
+
+/// What to multiply by for how far a document is trusted, from its trust
+/// level (design, "Validity, freshness, and trust").
+#[must_use]
+pub fn trust_factor(level: Option<&str>) -> f64 {
+    match level {
+        Some("verified") => 1.0,
+        Some("user_stated") => 0.95,
+        Some("high_confidence") => 0.9,
+        Some("low_confidence") => 0.5,
+        Some("uncertain") => 0.3,
+        // `moderate_confidence`, and what says nothing.
+        _ => 0.75,
+    }
+}
+
 /// What an index says about how it was built (Requirement 1.7).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IndexMeta {
     /// The embedding model.
     pub embedder: Option<String>,
@@ -127,6 +179,9 @@ pub struct IndexMeta {
     pub reranker_revision: Option<String>,
     /// The version of each ontology definition that was loaded, by identifier.
     pub ontologies: BTreeMap<String, String>,
+    /// The weight of each relationship type for which the bundle declares one.
+    #[serde(default)]
+    pub type_weights: BTreeMap<String, f64>,
     /// The commit of the corpus, when it is a Git checkout.
     pub source_commit: Option<String>,
     /// The release version, when the corpus is a release.

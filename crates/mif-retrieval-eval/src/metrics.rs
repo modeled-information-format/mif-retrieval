@@ -19,7 +19,9 @@ pub type Scores = BTreeMap<String, f64>;
 pub fn better(metric: &str) -> Option<Ordering> {
     match metric {
         "context-tokens" => None,
-        "leakage@10" | "leakage@50" | "pivot-depth" | "amplification" => Some(Ordering::Less),
+        "leakage@10" | "leakage@50" | "pivot-depth" | "amplification" | "false-abstention" => {
+            Some(Ordering::Less)
+        },
         _ => Some(Ordering::Greater),
     }
 }
@@ -47,15 +49,16 @@ pub fn score(
         add(name, f64::from(u8::from(leaked)));
     }
     let context = ranking.context();
-    let tokens: usize = context.iter().map(|found| found.tokens).sum();
+    let tokens: usize = context.iter().map(|(_, tokens)| tokens).sum();
     add("context-tokens", count(tokens));
-    let context: Vec<&DocId> = context.iter().map(|found| &found.doc).collect();
+    let context: Vec<&DocId> = context.into_iter().map(|(doc, _)| doc).collect();
     if item.abstain {
         add(
             "abstention-accuracy",
             f64::from(u8::from(ranking.abstained)),
         );
     } else {
+        add("false-abstention", f64::from(u8::from(ranking.abstained)));
         // A question about a day may name a document that did not hold on it;
         // a search for that day is right to leave it out.
         let holds = |id: &&DocId| {

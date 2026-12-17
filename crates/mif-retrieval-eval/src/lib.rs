@@ -6,8 +6,11 @@
 //! later stage is measured on. Later tasks of the concept plan
 //! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
 
+mod acceptance;
+mod adopt;
 mod arms;
 mod bm25;
+mod calibrate;
 mod config;
 mod corpus;
 mod error;
@@ -26,10 +29,11 @@ mod stats;
 mod templates;
 mod vectors;
 
-pub use arms::{
-    Arm, Asked, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
-};
+pub use acceptance::{Acceptance, Gate, Served, UseCase, serve_and_ask};
+pub use adopt::{Adoption, Scored, adoptions, adoptions_to_markdown};
+pub use arms::{Arm, Asked, Bm25Arm, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex};
 pub use bm25::{Bm25, Hit, estimate_tokens};
+pub use calibrate::{LinkSample, sweep};
 pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};
 pub use corpus::{Corpus, CorpusDoc, require_checkout};
 pub use error::EvalError;
@@ -41,7 +45,7 @@ pub use gold::{
 pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
 pub use mif_store::SearchMode;
-pub use pipeline::{PipelineArm, PipelineIndex};
+pub use pipeline::{ARMS, PipelineArm, PipelineIndex, Setup};
 pub use recorded::Recorded;
 pub use report::{
     ArmScores, Baseline, BuildCost, Comparison, Group, Latency, Reranking, RunReport, RunSource,
@@ -52,7 +56,7 @@ pub use review::{
     apply_reviews, mark_stale, read_reviews, reviews_to_jsonl,
 };
 pub use split::assign_splits;
-pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean};
+pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean, percentile};
 pub use vectors::{EMBEDDER, Embedded, IndexedPassage, embed_corpus};
 
 /// Writes `bytes` to `path`, creating its folder.

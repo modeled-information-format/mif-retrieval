@@ -27,6 +27,16 @@ machine; the scale set starts only after the concept's acceptance passes.
 
 ---
 
+## Tutorials
+
+Lessons. Follow one from start to end to learn by doing.
+
+| Tutorial | Summary |
+| --- | --- |
+| [Run the concept](tutorials/run-the-concept.md) | From a folder of Markdown to a release, an index, and answers, as a person and as an agent asks |
+
+---
+
 ## How-to guides
 
 Task-oriented. Follow these when you want to accomplish a specific goal.
@@ -45,6 +55,7 @@ run.
 
 | Reference | Summary |
 | --- | --- |
+| [Parity with the Obsidian plugin](reference/plugin-parity.md) | How the graph answers are checked against the plugin's, and every intended difference |
 | [Quality gates and workflows](reference/gates.md) | Every workflow (`ci.yml`, `quality-gates.yml`, `release.yml`, `dast.yml`) — jobs, triggers, predicate types, signing identities, and verification commands |
 
 ---

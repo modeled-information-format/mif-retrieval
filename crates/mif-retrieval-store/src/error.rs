@@ -14,6 +14,14 @@ pub enum StoreError {
         /// The cause.
         source: rusqlite::Error,
     },
+    /// The file, or a folder above it, could not be made.
+    #[error("cannot create the index '{path}': {source}")]
+    Create {
+        /// The file.
+        path: String,
+        /// The cause.
+        source: std::io::Error,
+    },
     /// The file was written by a newer release (Requirement 3.3).
     #[error(
         "the index '{path}' has schema version {found} and this release reads up to version \
@@ -68,6 +76,7 @@ pub enum StoreError {
 impl ToProblem for StoreError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
+            Self::Create { .. } => ("index-create", "Index cannot be created", 500),
             Self::Open { .. } => ("index-open", "Index cannot be opened", 500),
             Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),

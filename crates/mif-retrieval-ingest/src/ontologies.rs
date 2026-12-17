@@ -3,12 +3,27 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use mif_ontology::{OntologyMetadata, load_corpus_from_dir};
+use mif_ontology::{
+    OntologyDefinition, OntologyMetadata, load_corpus_from_dir, load_definitions_from_dir,
+};
 
 use crate::{IngestError, NoticeKind};
 
 /// Where a bundle keeps its ontology definitions.
 const FOLDER: &str = ".mif/ontologies";
+
+/// The whole definitions of the bundle at `root`, if it has any.
+///
+/// # Errors
+///
+/// Fails when one cannot be used.
+pub fn definitions(root: &Path) -> Result<HashMap<String, OntologyDefinition>, IngestError> {
+    let folder = root.join(FOLDER);
+    if !folder.is_dir() {
+        return Ok(HashMap::new());
+    }
+    Ok(load_definitions_from_dir(&folder)?)
+}
 
 /// The ontology definitions that were loaded.
 #[derive(Debug, Clone, Default)]

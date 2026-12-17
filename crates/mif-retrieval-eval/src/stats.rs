@@ -50,6 +50,13 @@ pub fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / count(values.len())
 }
 
+/// The value at `percent` of the sorted `values`, by nearest rank.
+pub fn percentile(values: &mut [f64], percent: usize) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let rank = (values.len() * percent).div_ceil(100).max(1);
+    values.get(rank - 1).copied().unwrap_or(0.0)
+}
+
 /// The mean of `values` with its bootstrap interval. Given the differences of
 /// two arms on the same questions, this is the paired bootstrap.
 pub fn bootstrap(values: &[f64]) -> Interval {

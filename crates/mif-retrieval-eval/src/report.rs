@@ -486,7 +486,7 @@ fn by_metric(
         .collect()
 }
 
-fn type_name(question_type: QuestionType) -> String {
+pub(crate) fn type_name(question_type: QuestionType) -> String {
     serde_json::to_value(question_type)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))

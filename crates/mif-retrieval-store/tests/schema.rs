@@ -8,7 +8,7 @@ mod schema {
     use std::path::{Path, PathBuf};
 
     use mif_problem::ToProblem;
-    use mif_retrieval_store::{Index, MIGRATE_V1_SQL, SCHEMA_VERSION, StoreError};
+    use mif_retrieval_store::{Index, MIGRATE_V1_SQL, MIGRATE_V2_SQL, SCHEMA_VERSION, StoreError};
     use rusqlite::{Connection, params};
 
     /// A fresh folder for one test.
@@ -67,6 +67,9 @@ mod schema {
         assert!(design.contains(&format!(
             "```sql\nPRAGMA journal_mode = WAL;\n{MIGRATE_V1_SQL}PRAGMA user_version = 1;\n```"
         )));
+        assert!(design.contains(&format!(
+            "```sql\n{MIGRATE_V2_SQL}PRAGMA user_version = 2;\n```"
+        )));
     }
 
     #[test]
@@ -90,7 +93,7 @@ mod schema {
     fn processes_that_create_the_same_index_do_not_collide() {
         for round in 0..20 {
             let path = folder(&format!("race-{round}")).join("i.db");
-            assert_eq!(open_at_once(&path), [1; 8]);
+            assert_eq!(open_at_once(&path), [SCHEMA_VERSION; 8]);
         }
     }
 
@@ -163,6 +166,45 @@ mod schema {
         assert!(matches!(result, Err(StoreError::Damaged(_))), "{result:?}");
     }
 
+    /// Development builds had this table in version 1.
+    #[test]
+    fn an_index_of_version_1_that_has_entity_types_is_migrated() {
+        let path = folder("v1-types").join("i.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(MIGRATE_V1_SQL).unwrap();
+        db.execute_batch("CREATE TABLE entity_types (name TEXT);")
+            .unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        drop(db);
+        let index = Index::open(&path).unwrap();
+        assert_eq!(index.schema_version(), SCHEMA_VERSION);
+    }
+
+    /// An index of version 1 keeps its documents, and gets the tables of names
+    /// that version 2 has.
+    #[test]
+    fn an_index_of_version_1_gets_the_new_tables_of_names() {
+        let path = folder("v1").join("i.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(MIGRATE_V1_SQL).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        db.execute_batch(
+            "INSERT INTO entities VALUES ('urn:mif:entity:a:b', 'a', 'B', 'd');
+             INSERT INTO aliases (alias, target, kind) VALUES ('B', 'urn:mif:entity:a:b', 'name');",
+        )
+        .unwrap();
+        add_passage(&db, "d", 0, "rowing");
+        drop(db);
+        let mut index = Index::open(&path).unwrap();
+        assert_eq!(index.schema_version(), SCHEMA_VERSION);
+        let writer = index.writer().unwrap();
+        assert!(writer.entities().unwrap().is_empty());
+        assert!(writer.aliases().unwrap().is_empty());
+        assert!(writer.entity_types().unwrap().is_empty());
+        drop(writer);
+        assert_eq!(matches(&Connection::open(&path).unwrap(), "rowing"), ["d"]);
+    }
+
     #[test]
     fn a_newer_index_is_refused_naming_both_versions() {
         let path = folder("newer").join("i.db");
@@ -175,7 +217,7 @@ mod schema {
             let text = serde_json::to_string(&problem).unwrap();
             assert!(text.contains("schema-too-new"), "{text}");
             assert!(
-                text.contains("version 7") && text.contains("version 1"),
+                text.contains("version 7") && text.contains("version 2"),
                 "{text}"
             );
         }

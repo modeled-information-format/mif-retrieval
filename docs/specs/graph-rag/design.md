@@ -151,6 +151,8 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D39 | The creator of an index governs personal data in it: `pii.check` is `off`, `report`, or `block` per index, and `off` by default. Only `block` keeps a document out | Owner (2026-12-16) |
 | D41 | Phase 1 is accepted although its upgrade gate failed on certainty: single-hop recall@10 rose by 2.1 points on `design-patterns-for-ai`, 8 questions better and 3 worse of 120, p = 0.113 where the gate asks for p < 0.05. On the proving vault it rose by 1.2 points, p = 0.015, all of it on questions for which the arm of phase 0, which knows no scopes, had returned forbidden documents: on the other 257 it did not change (29 better, 19 worse). The gate itself stays as written | Owner, 2026-12-16 |
 | D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving vault were recorded again | Owner, 2026-12-16 |
+| D43 | The server uses the whole protocol, not only tools. Of what revision 2026-07-28 deprecates (sampling, roots, protocol logging, the HTTP+SSE transport), it uses nothing: new servers are told not to, and each can be removed from 2027-07-28 | Owner, 2026-12-17 |
+| D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -200,8 +202,8 @@ flowchart LR
 | `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (MiniLM through `mif-embed`, gte-modernbert-base, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
 | `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
 | `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
-| `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, PPR | 7, 8 |
-| `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, supersession folding, claim checks, changes | 4 to 10 |
+| `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, changes, standing and supersession folding, PPR | 7, 8, 9 |
+| `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, claim checks | 4 to 10 |
 | `mif-retrieval-mcp` | The MCP server on rmcp 3.13 over standard input and output | 12 |
 | `mif-retrieval-eval` | Gold-set generator, arms runner, metrics, statistics, calibration, gates, reports | 13, 14, 15 |
 | `mif-retrieval-cli` | The `mif-retrieval` binary | All |
@@ -300,7 +302,12 @@ A stored inverse edge has `derived = 1`, the inverse token as its type, the
 same strength, and the same `origin_doc` as the edge it inverts, so an update
 to the authoring document replaces both. The lineage inverse is `source-of`,
 not `derives`, so a lineage edge is never confused with an authored
-`derived-from`. Phase 3 compares these weights against uniform weights (all
+`derived-from`. An edge that leads to no document in the index has no inverse,
+nor has one from a document to itself. Where a type is declared twice in the
+configuration, the first declaration holds; where two ontologies disagree on
+whether a type is symmetric, it is not. A configuration or ontology file that
+cannot be read fails the run, since edges would be missing without a word.
+Phase 3 compares these weights against uniform weights (all
 1.0); the typed weights are kept only if they beat uniform by at least 1 point
 of multi-hop all-evidence recall@10 on the tuning split, otherwise uniform
 weights become the default.
@@ -364,7 +371,9 @@ an unrecognized form leaves the query without an instant:
 | Relative | `3 months ago`, `last year`, `yesterday` | Relative to the request time, using D18's duration units |
 
 The grammar is a hand-written parser in `mif-retrieval-pipeline` with a table
-test per form; a query that names two instants uses the first.
+test per form; a query that names two instants uses the first. A date within
+the name of something in the principal's documents, such as "Engine Fire of
+October 2025", belongs to the name and gives no instant.
 
 ### Ingest (satisfies Requirements 1, 2, 16, 17.1, 18)
 
@@ -537,6 +546,18 @@ tokens, within every configured model's input limit except MiniLM's 256;
 the MiniLM baseline (phase 0 only) embeds `Passage.text` unchanged, as
 `mif-store` does.
 
+**Entities.** A document with an `entity` block defines an entity: its URN is
+`entity.entity_id` when that is a `urn:mif:` URN, else the document's own
+identifier. Each item of `entities[]` names one (`defined = 0`). `aliases` holds,
+with its kind, every name an entity or document goes by: `name`, `title`,
+`alias` (the document's `aliases[]` and the entity's), `exemplar`, and for an
+entity type `type-name`, `type-alias`, or `type-exemplar`, whose target is
+the type's name. The target of a title or alias is the entity that the document
+defines, else the document. The embedding text is the name, the aliases, and
+the definition (the entity's `definition`, `intent`, or `summary`, else the
+document's `summary`), joined by newlines; for an entity that is only named, it
+is the name.
+
 **Entity linking and merge proposals** (Requirements 6.1, 6.2, 18). Exact
 alias matches link at tier `AutoClassifyEligible`. Otherwise the query or
 mention is embedded and compared with every entity type's `embedding_doc()`
@@ -546,18 +567,47 @@ classifies the best match with the index's `CalibrationConfig`. A match at
 tier 1 between two distinct entities is written to `entity_merges` with status
 `proposed` and its evidence; nothing merges until
 `mif-retrieval entities accept <merge-id>` sets it `accepted` (D25);
-`mif-retrieval entities unmerge <merge-id>` reverses an accepted merge. Lower
+`mif-retrieval entities unmerge <merge-id>` reverses an accepted merge, or
+turns a proposal down so that it is not made again. Lower
 tiers are listed in the build report for review.
 
+Only entities of one type are compared, since things of two types are two
+things, and so are two entities of which one's document refers to the other.
+An entity that a document defines stands for its URN before one that is only
+named, and then the one from the first document by identifier. `kept` is the
+defined one, else the first URN in UTF-16 order, so that merges cannot run in a
+circle. The merge identifier is made from the two URNs. Every run proposes
+again: a proposal that no longer matches goes, and one that was accepted or
+reversed stays as it is. A merge changes no other row: readers follow `merged`
+to `kept` while its status is `accepted`, so reversing it restores both
+entities and their edges (Requirement 18.3). What a maintainer decided is kept
+in the index file alone, and is lost with it.
+
 **Calibration.** The defaults are `mif-ontology`'s (0.85 floor and 0.05 margin
-for tier 1, 0.60 for tier 2). `mif-retrieval-eval calibrate` recalibrates them
-per embedding model with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
-method, ported into this repository because `mif-rh`'s `CalibrationSample` is
-non-exhaustive and is built only from stamped findings. Its labels are the
-gold items' entity links that the owner accepted in review (task 0.4.5); its
-targets are `mif-rh`'s defaults, top-1 precision 0.95 for tier 1 and a
-gold-in-candidates rate of 0.5 for tier 2. The output is a
-`mif_ontology::CalibrationConfig` stored beside `models.toml`.
+for tier 1, 0.60 for tier 2). `mif-retrieval eval calibrate` recalibrates them
+per embedding model, from the entity links of the tuning questions that the
+owner accepted in review (task 0.4.5), with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
+and its targets: 0.95 of the links at tier 1 right, and a right candidate for
+0.5 of the mentions at tier 2. It is written here because `mif-rh`'s
+`CalibrationSample` is non-exhaustive and built only from stamped findings.
+Accepted links are not enough as they are: each has the entity's exact name, so
+each is right, and the sweep sets every threshold to 0. So the method,
+`accepted-links-v1`, differs:
+
+- Each link gives four samples. The mention is taken as it is, and as a person
+  may write it: without the label before a colon, in lower case. Each is
+  compared with all entities, and with all but the right one, where the most
+  similar is wrong.
+- Of the tier 1 thresholds that let the same number through, the highest floor
+  and then the highest margin win, since being stricter costs nothing.
+- Tier 2's target is measured on what it adds to tier 1. Half of all samples
+  lack the right entity, so measured on all it would hold at a floor of 0.
+
+The result is a `mif_ontology::CalibrationConfig` beside `models.toml`, as
+`calibration.json`; the built-in models have theirs built in. One for another
+embedding model than the index's is not used, and the defaults apply. The
+labels are of names against entities, not of two entities that are one, so for
+merge proposals no threshold is below its default.
 
 ### Models (satisfies Requirements 3.4, 5)
 
@@ -702,9 +752,13 @@ PRAGMA user_version = 1;
 Passages and aliases have an `INTEGER PRIMARY KEY`, so their row identifiers,
 which the full-text tables point at, survive `VACUUM`. The triggers keep the
 external-content full-text tables in step with every insert, delete, and
-update (Requirement 2.6). `entities.source_doc` and `aliases.source_doc` name
-the document an entity or alias came from, so a removed document's entity
-rows and aliases are deleted with it.
+update (Requirement 2.6).
+
+`entities` and `aliases` hold what each document says, in `source_doc`: two
+documents that name one entity have a row each. So removing a document takes
+away only what it said, and a principal learns an entity's name and aliases
+only from documents in their scopes. An entity type and its aliases come from
+an ontology, which has no document, so `aliases.source_doc` is null for them.
 
 Instants are stored in UTC with six fractional digits, so that text order is
 time order; a year past 9999 is stored as the end of 9999. `lapses_at` is `recorded_at`, else `created`, plus `ttl`: a query
@@ -720,7 +774,7 @@ does without them. Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
-(JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
+(JSON), `type_weights` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
 (Requirement 1.7).
 
 Dense search is a brute-force scan of passages in the principal's scopes,
@@ -745,6 +799,44 @@ A hidden node (expired or not yet valid at the instant, unless
 Unresolved edges are counted in `omitted.unresolved`. Responses are not
 shrunk by a character limit inside the engine; the MCP layer pages instead.
 
+```rust
+impl Graph {
+    pub fn load(index: &Index, who: &Principal, at: Instant) -> Result<Self, GraphError>;
+    pub fn neighborhood(&self, start: &DocId, depth: usize, nodes: usize, follow: &Follow)
+        -> Result<Neighborhood, GraphError>;
+    pub fn paths(&self, from: &DocId, to: &DocId, max_hops: usize, limit: usize, follow: &Follow)
+        -> Result<Paths, GraphError>;
+    pub fn relationships(&self, query: &RelationshipQuery) -> Result<Relationships, GraphError>;
+    pub fn dependents(&self, texts: &Texts, changed: &DocId, old_lines: &[String],
+        include_expired: bool, page: Page) -> Result<Dependents, GraphError>;
+    pub fn changes(&self, since: Instant, until: Instant, filter: &Filter, page: Page) -> Changes;
+    pub fn standing(&self, id: &DocId) -> Option<Standing>;
+    pub fn current_version(&self, id: &DocId) -> Option<&DocId>;
+    pub fn fold<T>(&self, hits: Vec<(DocId, T)>, options: &FoldOptions) -> Folded<T>;
+}
+pub struct Follow { pub types: Vec<String>, pub direction: Option<Direction>, pub include_expired: bool }
+pub struct Page { pub limit: usize, pub offset: usize }
+```
+
+What the graph holds, and where it goes further than the plugin:
+
+- The primitives follow the typed relationships: the edges of origins
+  `relationship` and `body-link`. The plugin reads only the first; a body link
+  is stored only where no frontmatter relationship has its target. Entity
+  references, citations, and lineage are for PPR.
+- A derived inverse is not followed: each authored edge is already read from
+  both of its ends, so following both would count it twice. Only supersession
+  reads one, so that a document which declares `superseded-by` is superseded.
+- An edge outside its own `metadata` window at the instant is treated as one
+  that leads to a hidden node.
+- An edge of a document that the principal may not see is not loaded. One that
+  leads to such a document is unresolved, exactly as one that leads nowhere,
+  so an answer does not tell that the document exists.
+- `dependents` leaves out, unless `include_expired`, the documents that are
+  history: expired, not yet valid, or superseded.
+- A title is the document's, else its file name without `.md`.
+- A limit above its maximum is read as the maximum.
+
 **Parity** (Requirement 7.5) compares node sets, edge sets, path sets, and the
 normative orders above with the plugin's test expectations from
 `tests/traverse.test.ts` and `tests/mcp-graph.test.ts`, and with the plugin's
@@ -760,9 +852,14 @@ intended difference, and the parity corpus check reports any it meets.
 - **Nodes:** documents, passages, and entities in the principal's scopes.
 - **Edges:** every valid typed edge with weight `strength × type weight`,
   multiplied by the trust factor of the source document only where the trust
-  switch is adopted for the question type; document to its passages and back
-  at weight 1.0; document to entity at the `entity-reference` weight. Each
-  node's outgoing weights are normalized to sum to 1.
+  switch is adopted for the question type; document to its passages and back,
+  all the passages of a document together weighing 1.0, so that a long document
+  does not keep its mass to itself; document to entity at the
+  `entity-reference` weight. Each node's outgoing weights are normalized to sum
+  to 1.
+- **At an instant:** documents and edges that do not hold then are left out,
+  but for the documents that the question names and the versions they
+  supersede: a question about the past of a thing may name what came later.
 - **Subgraph:** nodes within 3 hops of any seed, at most 20,000 nodes in
   breadth-first order.
 - **Personalization:** the best passages of the hybrid top 50 documents,
@@ -771,9 +868,47 @@ intended difference, and the parity corpus check reports any it meets.
 - **Iteration:** power iteration, damping `d` (the probability of following an
   edge) chosen in phase 3 from {0.5, 0.85} by all-evidence recall@10 on the
   tuning split (ties go to 0.5), at most 100 iterations, stopping at L1 change
-  below 1e-6.
+  below 1e-6. Scores are rounded to 1e-9, so that equal ones are equal on every
+  machine.
 - **Output:** documents ranked by their own mass plus their best passage's
   mass, top 50, fused with the lexical and dense lists by RRF at constant 60.
+
+```rust
+// mif-retrieval-graph
+pub struct TypeWeights { /* the table above, what the bundle declares over it, or all 1.0 */ }
+impl TypeWeights {
+    pub fn new(declared: BTreeMap<String, f64>) -> Self;
+    pub fn uniform() -> Self;
+    pub fn of(&self, edge: &Edge) -> f64;
+}
+pub struct RankGraph { /* nodes and edges that hold at the instant */ }
+impl RankGraph {
+    pub fn new(source: &RankSource, options: &RankOptions) -> Self;
+    pub fn rank(&self, seeds: &Seeds, damping: f64) -> Walked;
+    pub fn expand(&self, seeds: &[(DocId, f64)]) -> Vec<(DocId, f64)>;   // arm 5
+}
+pub struct Seeds { pub passages: Vec<(PassageKey, f64)>, pub entities: Vec<(String, f64)> }
+pub struct RankOptions { at, weights, trust, named: &BTreeSet<DocId> }
+pub struct Walked {
+    pub documents: Vec<(DocId, f64)>,
+    pub seeds: BTreeSet<DocId>,
+    pub reached: BTreeMap<DocId, usize>,   // fewest hops from a seed
+}
+pub struct Tie { pub source: DocId, pub edge_type: String, pub target: DocId }
+impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among them
+```
+
+- An authored edge is walked from both its ends with the same weight, as the
+  primitives read it from both, so the stored inverses are not loaded: they
+  would count it twice, and a type with no inverse could not be walked back.
+- A bundle's `.mif/config.yaml` may give a relationship type a `weight` from 0
+  to 1 beside its `inverse`; `index_meta.type_weights` holds those that are
+  declared. The table gives the others.
+- An entity whose URN is a document's identifier is that document. Any other is
+  a node joined to the documents that define or mention it. A merge that was
+  accepted is followed: the entity it merged is the one it kept, and where both
+  are documents, they are joined at the `entity-reference` weight.
+- The mass of a node with no edge in the subgraph goes back to the seeds.
 
 ### Pipeline and routing (satisfies Requirements 4 to 10)
 
@@ -784,7 +919,7 @@ flowchart TB
   f --> h["Hybrid: BM25 and dense, RRF 60, top 50"]
   h --> r{"Route"}
   r -->|"factual, aggregate"| rr["Rerank top rerank_candidates when configured, freshness and trust factors when adopted"]
-  r -->|"relational, multi-hop, temporal"| g["PPR over the masked typed graph"]
+  r -->|"relational, multi-hop, temporal, where adopted"| g["PPR over the masked typed graph"]
   g --> fu["RRF of lexical, dense, PPR"]
   fu --> rr
   rr --> a["Assemble: whole sections, relationship lines, supersession folding, conflicts surfaced, untrusted envelope"]
@@ -805,8 +940,44 @@ Routing is a deterministic classifier, evaluated in this order:
    leads to).
 4. **Factual**: anything else.
 
+A relation term is matched as whole words, whatever their case: the words of a
+type are those between its hyphens, without its namespace prefix, and the types
+are the core ones, their inverses, and those that the principal's documents
+use. The words of a type are compared without the endings of a verb and without
+small words, so "Who supplies X" has the words of `supplied-by`. The words
+inside a name that the question is linked by say nothing of its route.
+
+**Entity links of a question** (Requirements 6.1, 6.2). The names in `aliases`,
+save those of entity types, are compared with the question word by word, from
+the left, the longest first; each that is in the question links what it names
+at tier 1. If none is, the question's vector is compared with those of the
+entities in the principal's scopes, and the best links at the tier that
+`assign_tier` gives it, or not at all. Links are in the answer's trace and are
+never stored.
+
+```rust
+// mif-retrieval-pipeline
+pub enum Mode { Auto, Hybrid, Semantic, Graph }
+pub enum Route { Temporal, Aggregate, Relational, Factual }
+pub enum Walk { Rank, Neighbors, Names }                  // arms 6, 5, and 7
+pub struct Plan { pub graph: Option<Walk>, pub freshness: bool, pub trust: bool }
+pub struct Routing {                                      // routing.toml
+    pub damping: f64,
+    pub typed_weights: bool,
+    pub abstain_threshold: Option<f64>,
+    /* a Plan for each Route */
+}
+pub struct Link { pub mention: Option<String>, pub entity: String, pub document: Option<DocId>, pub tier: u8 }
+pub struct Trace { pub links: Vec<Link>, pub seeds: BTreeSet<DocId>, pub reached: BTreeMap<DocId, usize> }
+```
+
+`Mode::Auto` takes the route's path, `Mode::Graph` the graph stage whatever the
+route, and the others neither.
+
 `mif-retrieval search <root> <question>` runs the pipeline from the command
 line, over the index that `mif-retrieval index` wrote, with the same settings.
+`search`, `serve`, and `entities` need no `<root>` when `--index` names the
+index, as one that a release was loaded into has no folder.
 
 Hits with equal scores share a rank before fusion, since text that many
 documents repeat matches equally in all of them. Measured on
@@ -816,25 +987,85 @@ all-evidence-recall@10 0.436 (0.396), aggregate recall@50 0.987 (0.892). The
 phase 1 gate repeats this with intervals.
 
 Phase 3 writes `routing.toml`, which records for each question type whether
-its graph arm passed the adoption gate. A type that failed routes to the
-hybrid path (Requirement 8.5).
+its graph arm passed the adoption gate, the damping, the type weights, and the
+factors. It is built into the program; the configuration key `routing`, and the
+option `--routing`, name another. A type that failed routes to the hybrid path
+(Requirement 8.5).
 
-**Context assembly**: each result carries its whole best section (through the
-`sections` table), up to six relationship lines, its authored citations with
-roles, its freshness and standing, and its `conflicts-with` neighbors as
-titles. Superseded hits fold under the current version as the plugin's
-`foldHits` does, with at most three superseded notes. The assembled context
-is cut at 2,000 tokens.
+**What was measured** (2026-12-17; the tuning split of the proving vault and of
+`design-patterns-for-ai`, pooled, with no reranker). A switch is on only where
+it gains at least 1 point:
+
+| Choice | All-evidence recall@10 of the graph arm, multi-hop | Decision |
+| --- | --- | --- |
+| Damping 0.85 against 0.5 | 0.228 against 0.183 | 0.85 |
+| Typed against uniform weights | 0.228 against 0.232 | Uniform |
+| Freshness factor | At most +0.7 points on any question type | Off |
+| Trust factor | Temporal 0.726 to 0.620, single-hop -0.9 points | Off |
+| Folding what was superseded | No change in the scores; the server folds (Requirement 9.2) | On in the server |
+
+Adoption, on the held-out questions of both corpora, against arm 4. The tuning
+was frozen before the first run. Two defects found on the tuning split were
+then corrected (a date inside a name, and questions that state what is not
+there), and the run was repeated; the decisions were the same in both. The
+numbers are of the second:
+
+| Questions | Arm | Difference | Better, worse | p (Holm) | Passed |
+| --- | --- | --- | --- | --- | --- |
+| Multi-hop | 5, `neighbors` | +0.169 | 26, 0 | < 0.0001 | Yes |
+| Multi-hop | 6, `graph` | +0.123 | 19, 0 | < 0.0001 | Yes |
+| Multi-hop | 7, `graph-only` | +0.474 | 81, 8 | < 0.0001 | No: -0.111 on the pinned vault |
+| Temporal | 5, `neighbors` | +0.196 | 19, 1 | 0.0001 | Yes |
+| Temporal | 6, `graph` | +0.109 | 10, 0 | 0.0029 | Yes |
+| Temporal | 7, `graph-only` | +0.391 | 36, 0 | < 0.0001 | Yes |
+| Aggregate | 5, `neighbors` | +0.071 | 10, 1 | 0.0059 | No: -0.003 on the pinned vault |
+| Aggregate | 6, `graph` | +0.083 | 10, 0 | 0.0029 | Yes |
+| Aggregate | 7, `graph-only` | +0.084 | 11, 0 | 0.0020 | Yes |
+
+Arm 6 is what Requirements 8.1 to 8.3 describe, so it is what the routing has,
+for relational and temporal questions. Aggregate questions stay on the hybrid
+path, as the routing above has it, although arm 6 passed for them too: that, and
+whether another arm should take the place of arm 6, is the owner's to decide.
+One caution about all of these numbers: the gold questions are made from paths
+of the graph, and name documents by their exact titles. That favors every arm
+that starts from names, arm 7 most of all.
+
+**Context assembly**: each result carries its best section, up to six
+relationship lines, its authored citations with roles, its freshness and
+standing, and its `conflicts-with` neighbors as titles. Superseded hits fold
+under the current version as the plugin's `foldHits` does, with at most three
+superseded notes. The assembled context is cut at 2,000 tokens: the sections and
+the relationship lines (a type and a title each) count, by the embedder's
+tokenizer.
+
+- A section is whole (through the `sections` table) unless it alone has more
+  than a fifth of the tokens, 400. Then the result has the passage that was
+  found, and `cut: true`; `get_concept` has the section. With every section
+  whole, evidence recall on the tuning questions of `design-patterns-for-ai`
+  was 0.767, below its gate; with this it is 0.827.
+- The first result that does not fit ends the context, and `next_offset` says
+  where the next page goes on. The very first is cut to fit instead.
+- Relationship lines to other results come first, then the order of
+  `list_relationships`. Only relationships that hold at the instant are shown.
+
+```rust
+pub fn assemble(index: &Index, graph: &Graph, who: &Principal,
+    documents: &[(DocId, Option<PassageKey>)], most: usize,
+    count: &dyn Fn(&str) -> usize) -> Result<Vec<Piece>, PipelineError>;
+pub struct Piece { doc, heading, text, cut, relationships, conflicts_with, citations, freshness, tokens }
+```
 
 **Untrusted envelope** (Requirement 10.5). Every document-derived string is
 placed under an `untrusted` object in the response, and its text is wrapped as
 `<retrieved-content doc="…">…</retrieved-content>`. Before wrapping, every
 case-insensitive occurrence of `<retrieved-content` or `</retrieved-content`
 inside the text has its `<` replaced by `&lt;`, and the `doc` attribute value
-is the document identifier, which can hold no quote or angle bracket. A fixture
+is the document identifier, which can hold no quote or angle bracket. Short
+names (a title, a path, a heading, a type) are under `untrusted` with the same
+replacement but without the tags, which would be longer than they are. A fixture
 canary contains a closing tag to test this.
 
-**Claim check** (Requirements 10.3, 10.4) ports the figure and date extraction
+**Claim check** (Requirements 10.3, 10.4; done with the server in task 2.5, since the tool is part of its surface) ports the figure and date extraction
 and the "stated" rules of the plugin's `src/engine/claims.ts`, applied to the
 draft answer the agent submits with `check_claims`, against the evidence of
 the identifiers it cites. The plugin's own `check_claims` checks a vault
@@ -845,15 +1076,36 @@ when it has no figure or date), the cited identifiers whose text states its
 figures and dates, and whether it is supported; and the cited identifiers that
 do not resolve to a document the principal can read. The server keeps no
 session state, so the check needs only the answer and its cited identifiers.
+The plugin lets a line that says "(computed" state any figure; a draft answer
+cannot excuse itself that way.
 
-**Abstention**: for a question routed to the graph stage whose linked entities
-have no connecting path within `max_hops`, or whose top reranked score is
-below `abstain_threshold`, the response is `supported: false` with reason
-`insufficient-evidence`. Phase 3 sets `abstain_threshold` on the tuning split
-to maximize abstention accuracy with at most 2% false abstentions on
-answerable questions.
+**Abstention**: where the graph stage runs, the response is
+`supported: false` with reason `insufficient-evidence`, and the log's outcome is
+`abstained`, when a relationship that the question states is not there. The
+nearest results come with it all the same, since an agent may want to say what
+there is. A question states a relationship where the words before a name, or
+before the noun in front of it, are those of a type in use, compared as the
+router compares them. It is there when:
 
-### MCP server (satisfies Requirement 12)
+- each name with a stated type has a relationship of that type, or of one with
+  the same words, in either direction (`uses` and `used-by`; and the four types
+  by which one thing is the source of another count as one); and
+- each two names in a row have a document that is related to both as stated. If
+  a type is stated of only one, a relationship between the two will do, and if
+  of neither, a path between them of at most 3 hops.
+
+Documents and edges that do not hold at the instant do not count, but for the
+documents that are named.
+
+With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
+best score must reach it. None is set. On the tuning questions of
+`design-patterns-for-ai` the best score had a median of 0.997 where there is an
+answer and 0.996 where there is none, and no threshold within 2% false
+abstentions caught one question more; on those of the proving vault it would
+have caught 1 of 200. What is asked for is always close to something in the
+index.
+
+### MCP server (satisfies Requirements 12 and 23)
 
 | Tool | Main inputs | Notes |
 | --- | --- | --- |
@@ -866,6 +1118,57 @@ answerable questions.
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
 
+`concept`, `path_to`, and `similar_to` name a document by its identifier, its
+path in the bundle, or its whole title; the other inputs that name one take
+its identifier. A title that several documents have is refused with their
+identifiers. `min_cosine` needs `similar_to` or the mode `semantic`, whose
+score is a cosine. The `mode` of an answer is what took part: `graph`, `hybrid`,
+or `semantic`. A depth or a length beyond its bound is refused; a `limit` is read as
+the nearest it can be. A relationship type that no document uses is refused with
+those that are used, since a mistyped one would look like an answer.
+
+A response is one object. What the server says itself (the instant, totals,
+the offset of the next page) is at its top, and everything that comes from
+documents is under its `untrusted` key:
+
+```json
+{"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false, "supported": true,
+ "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
+ "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
+   "score": 0.03, "freshness": "fresh", "heading": "...",
+   "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>",
+   "relationships": [{"type": "uses", "direction": "outgoing", "id": "urn:mif:...", "title": "..."}],
+   "conflicts_with": [{"id": "urn:mif:...", "title": "...", "path": "..."}],
+   "citations": [{"url": "...", "title": "...", "role": "source"}]}]}}
+```
+
+A refused or failed call is a tool result with `isError` whose text block is the
+problem document as JSON. It has no structured content, which would have to fit
+the tool's output schema. Where a problem must quote documents, such as the
+relationship types in use, it has an `untrusted` key too. A call of a tool that
+does not exist is a protocol error.
+
+```rust
+pub struct Settings {
+    pub file: PathBuf,
+    pub who: Principal,
+    pub embedder: Box<dyn Embedder>,
+    pub reranking: Result<Option<Reranking>, String>,
+    /// The clock, unless a run is to be repeated (`serve --now`, for the harness).
+    pub now: Option<Instant>,
+    pub log: Box<dyn Fn(&Event) + Send + Sync>,
+}
+impl Engine {
+    pub fn new(settings: Settings) -> Result<Self, ToolError>;
+    pub fn call(&self, tool: &str, arguments: Map<String, Value>) -> Result<Value, Refusal>;
+}
+pub fn serve_stdio(engine: Engine) -> Result<(), ServeError>;
+```
+
+Each call opens the index anew, read-only, so it answers from the last build
+and calls can run at the same time. A panic in one fails that call alone,
+which is why the release build unwinds.
+
 The plugin's `detail` and `response_format` inputs are left out: every
 response is structured content with a fixed shape. The server uses rmcp 3.13
 (the version `mif-rs` resolves) over standard input and output, with a fixed
@@ -873,6 +1176,187 @@ response is structured content with a fixed shape. The server uses rmcp 3.13
 revision a client asks for among 2025-06-18, 2025-11-25, and 2026-07-28
 (rmcp's `LATEST`), so clients that still send `initialize` work; the server
 keeps no state between calls under any of them (Requirement 12.5).
+
+### The protocol beyond tools (satisfies Requirement 23)
+
+What the server does with each feature of revision 2026-07-28. Pages are those
+of <https://modelcontextprotocol.io/specification/2026-07-28>; the extensions
+are pinned to `ext-skills` `c040fe2`, `ext-apps` `2026-01-26`, and `ext-events`
+`537c03d`, the last of which is in beta.
+
+| Feature | Here |
+| --- | --- |
+| Discovery, revisions | `server/discover`; `initialize` for clients of 2025 |
+| Tools | The eight, each with a title, annotations, and an output schema |
+| Resources, templates | Documents, the index itself, the skill, and the view |
+| Prompts | Five |
+| Completion | Arguments of prompts and templates that name a document |
+| Elicitation, form mode | Which of several documents a name means |
+| Elicitation, URL mode | None: the server never needs a credential |
+| Multi round-trip requests | How elicitation is done for clients of 2026 |
+| Subscriptions | Changed documents and the changed list, from each build |
+| Progress, cancellation | Each stage of a call; before the next stage |
+| Pagination | Resources, by cursor. The other lists fit one page |
+| Caching | On every result that can be kept |
+| Structured content | Every answer. Its text block is the same JSON, for older clients |
+| Resource links in answers | None: each `id` in an answer is already the address of a resource |
+| Images, audio, icons | None: the index holds text |
+| Sampling, roots, protocol logging | None (D43) |
+| Skills, Apps, Events | Below (D44) |
+| Tasks | None (D44) |
+| Streamable HTTP, authorization | The scale design |
+
+**Resources.** An identifier is itself an address, so what an answer cites can
+be opened as it stands.
+
+| Address | Holds | Listed |
+| --- | --- | --- |
+| `urn:mif:{uuid}` | The document's text as `text/markdown`, between the tags of the envelope | Each document, by path |
+| `mif-retrieval://doc/{+path}` | The same, by path in the bundle | As a template |
+| `mif-retrieval://index` | When and with which models the index was built, and what is in it for this principal: documents, namespaces, entity types, concept types, and relationship types with their numbers | Yes |
+| `skill://mif-retrieval/...` | The skill | Yes |
+| `ui://mif-retrieval/neighborhood.html` | The view | Yes |
+
+A listed document has its title, summary, and the time it was last modified,
+but no size, which would need the text of each to be read; the envelope's replacement applies to names and summaries. `_meta`
+has its freshness and, when it was replaced, the current version. A page has 100
+documents in path order, and a cursor is the path it ends with; since each page
+is read for the principal, a cursor that a client made up shows nothing more.
+An address that leads to no document, or to one the principal may not read, is
+the protocol's error for a resource that is not found either way: `-32602`, or
+`-32002` for a client of 2025.
+
+**Prompts.** `answer` (`question`, `as_of`), `trace_impact` (`concept`),
+`compare` (`first`, `second`), `what_changed` (`since`, `until`), and
+`check_draft` (`draft`). Each is one user message that says which tools to
+call, in which order, and what to hold the answer to; those that name documents
+embed them as resources. An argument is put in as quoted data and cannot close
+its quotation.
+
+**Completion** (`concept`, `first`, `second`, `uuid`, `path`) suggests at most 100
+documents: those whose title or path starts with what was typed, then those
+with a word that starts with it, then those that contain it, each by path.
+Titles that several documents have are suggested as paths. At most 20
+completions a second are answered; one beyond that is refused.
+
+**Elicitation.** When an argument of a tool or a prompt that names a document
+is a title that several documents have and the client has declared form elicitation, the server
+asks with a list of the candidates: title, path, and identifier. A client of
+2026 gets an `input_required` result and calls again with the choices; the
+server keeps nothing and sends no `requestState`, since the repeated call has
+the same arguments and each choice is checked against the candidates of that
+moment. A client of 2025 is asked by a request during the call. All names of one
+call are asked about together. A refusal, a closed dialog, or a choice that is
+no candidate gives the `invalid-argument` problem with the identifiers.
+
+**Subscriptions.** While a client listens, and only then, the server looks every
+two seconds at which build the index is of. After a new one it sends
+`notifications/resources/updated` for each subscribed document whose content
+changed or that is gone, for `mif-retrieval://index` at each build, and
+`notifications/resources/list_changed` when documents came, went, or were
+renamed. A client of 2025 listens from its first `resources/subscribe` or
+`resources/list`. Tools, prompts, and skills change only with the program,
+so the server does not claim to notify of them.
+
+**Caching.** Tools, prompts, templates, skills, and the view are the same for
+everyone: one hour, `public`. Documents, their list, and `mif-retrieval://index`
+depend on the principal: ten seconds, `private`.
+
+**Skill.** `skill://mif-retrieval/SKILL.md` says which tool answers which kind
+of question, how to page, how to ask about a past day, and to hold a draft to
+the documents. `references/tools.md` has an example call per tool. Both are
+compiled in, with their digests, and `directoryRead` is declared.
+
+**Events.** One type, `document.changed`, by `poll` and `push`; a webhook needs
+callers that are known, so it waits for the shared server. Arguments:
+`namespace`, `entity_type`, `concept_type`, and `change` (`added`, `updated`,
+`removed`). Data: `change`, `id`, and, under `untrusted` and unless it was
+removed, `title`, `path`, and `entity_type`. An index does not keep what it knew
+of a removed document, so a removal has only the identifier and passes every
+filter but `change`.
+
+Events come from schema version 2. It also makes the tables of entities and of
+their names anew, with a row for each document that names an entity, and with
+vectors; they are empty until the next build, which finds the names of every
+document it reads changed and writes them. A document that it keeps without
+reading it, such as one that a release no longer holds, gets its title as a name,
+and the rest when its text is next read. Development builds made `entity_types`
+in version 1, so it is dropped if it is there:
+
+```sql
+DROP TABLE alias_fts;
+DROP TABLE aliases;
+DROP TABLE entities;
+DROP TABLE IF EXISTS entity_types;
+CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
+  name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));
+CREATE INDEX entities_source ON entities (source_doc);
+CREATE TABLE entity_types (ontology_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (ontology_id, name));
+CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target, source_doc));
+CREATE INDEX aliases_source ON aliases (source_doc);
+CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
+  tokenize = 'unicode61');
+CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
+CREATE TRIGGER aliases_ad AFTER DELETE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias); END;
+CREATE TRIGGER aliases_au AFTER UPDATE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias);
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
+CREATE TABLE doc_changes (build INTEGER NOT NULL, ord INTEGER NOT NULL, at TEXT NOT NULL,
+  doc_id TEXT NOT NULL, acl_scope TEXT NOT NULL, change TEXT NOT NULL, PRIMARY KEY (build, ord));
+CREATE INDEX doc_changes_scope ON doc_changes (acl_scope, build, ord);
+INSERT INTO index_meta (key, value) VALUES
+  ('change_log', lower(hex(randomblob(8)))), ('build', '0'), ('dropped', '0');
+PRAGMA user_version = 2;
+```
+
+A build writes its rows in its own transaction, from the difference between the
+documents before and after it: a row for a new document, for one whose content
+hash differs, and for one that is gone. A document that moves to another scope
+is removed from the one and added to the other. `index_meta` has `change_log`, a
+random identifier of the log, `build`, the number of builds, and `dropped`, the
+last build whose rows are no longer kept. The table keeps the last 10,000 rows,
+and drops a build as a whole. A server that reads a version 1 file does not
+declare Events.
+
+A cursor names the log and the build, and, when a page ended inside a build,
+how many of the principal's changes of it were delivered, so its value tells
+nothing of other scopes. A cursor of another log, or older than what is kept,
+starts from now with `truncated`. An event's identifier is the log, the build,
+the document, and the change. The data of an event is what the index holds when the event
+is read: a document that is gone by then is reported like a removed one.
+A stream sends a heartbeat every 30 seconds, or as often as the client asks
+from 5 seconds to 5 minutes. A client may have 16 streams.
+
+**View.** `expand_neighborhood` and `find_path` name the view in `_meta.ui`. It
+is one HTML file without any address in it: the documents as nodes by hop, the
+relationships as arrows, filters by relationship type, and the text of the
+chosen document. Choosing a node reads it with `get_concept`; opening it calls
+`expand_neighborhood`. It takes the host's colors and fonts, and falls back on
+the organization's in light and dark. It works from the keyboard and is read by a
+screen reader as a list. Text from documents goes in as text and never as
+markup, and the tags of the envelope are taken off only there. A host without
+the extension shows the answer as before.
+
+```rust
+impl Engine {
+    pub fn call(&self, tool: &str, arguments: Map<String, Value>, watch: &dyn Watch)
+        -> Result<Value, Refusal>;
+}
+/// How a call is followed while it runs.
+pub trait Watch {
+    fn begins(&self, stage: Stage);
+    fn cancelled(&self) -> bool;
+}
+```
+
+Each of these requests that reads the index is logged as a `request` event whose
+`tool` is the protocol's method, such as `resources/read`; a stream is logged
+when it opens.
 
 ### Logging (satisfies Requirement 22)
 
@@ -936,17 +1420,24 @@ repositories use the same `mif-rs` version (0.15.0); the branch runs
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)
   and the configuration: `index` (path of the index file), `scopes` (path of
-  `scopes.toml`), and `models` (path of `models.toml`).
+  `scopes.toml`), `models` (path of `models.toml`), `definitions` (a folder
+  whose `.mif/config.yaml` and `.mif/ontologies` give the inverses and weights
+  of relationship types, which no release carries; no record is read from it),
+  and `piiCheck`. Only `index` is required.
 - **`plan`** reads `graph/records.jsonld` for each record's projection and
   `index.json` for each record's `status`. Matching on the permanent key, it
   plans `create` (key absent from the index), `retire` (status `retired` and
-  the index row still valid), `unchanged` (same content hash as the indexed
-  row), and `update` (anything else). The release version is a file-level
-  value, so it never makes a record differ; a new release re-embeds only the
-  records whose content changed.
-- **`apply`** carries out the plan through `mif-retrieval-ingest`. A retired
-  record gets `valid_until` set to the manifest's `release.date`; nothing is
-  deleted. `index_meta.release_version` and each touched row's
+  the index row still valid), `unchanged` (the index holds the same), and
+  `update` (anything else). It asks the indexer (`Indexer::try_load`), which
+  works out every row and embeds nothing, so a plan is what `apply` writes: a
+  new scope rule or the new title of a related record is an update too, not
+  only another content hash. The release version is a file-level value, so it
+  never makes a record differ; the item `index` stands for it. A new release
+  re-embeds only the texts that changed.
+- **`apply`** carries out the plan through `mif-retrieval-ingest`
+  (`Indexer::load`), in one transaction. A retired record gets `valid_until`
+  set to the manifest's `release.date`, or keeps an earlier one; nothing is
+  deleted. A release with a record that cannot be indexed is not loaded. `index_meta.release_version` and each touched row's
   `doc_meta.release` record the release version.
 - **`drift`** lists every key whose index row differs from the release: rows
   missing, rows the release does not hold, content hashes that differ, and
@@ -956,8 +1447,11 @@ repositories use the same `mif-rs` version (0.15.0); the branch runs
 Building a release needs a profile. The fixture vault gets
 `fixtures/release/profile.yaml`, mapping each fixture entity type to a
 contract and its status attribute (`proposed`, `active` to `accepted`,
-`superseded` and `retired` to `retired`), modelled on `mif-release`'s fixture
-profile.
+`superseded`, `rejected`, and `retired` to `retired`), modelled on
+`mif-release`'s fixture profile. A release also needs a notation for each record
+(`entity_id`) and a commit. The documents of the fixture vault have none, and
+the gold set and the baselines are tied to their text, so
+`fixtures/release/build.py` writes a copy of the vault with both.
 
 ### Evaluation harness (satisfies Requirements 13 to 15)
 
@@ -1005,12 +1499,17 @@ accepted.
 5. Arm 4 plus one-hop typed expansion: the top 10 of arm 3 are expanded one hop
    over valid typed edges, the neighbors ranked by edge weight times the
    seed's fused score, fused with arm 3 by RRF, then reranked.
-6. Arm 4 plus PPR, as the pipeline runs it.
+6. Arm 4 plus PPR, on every question (`graph`). Adoption is decided by
+   the question types of the gold set; what the router does with them is
+   reported apart (`auto`).
 7. Graph only: PPR seeded by linked entities alone, with no passage seeds; an
    item with no linked entity returns nothing.
 
 Toggles: decay on and off, trust on and off, supersession folding on and off,
-typed versus uniform weights, damping 0.5 versus 0.85.
+typed versus uniform weights, damping 0.5 versus 0.85. `eval run` takes
+`--switch freshness|trust|folding`, and `--routing` for the other two; with
+`--scores` it writes the score of every question, from which `eval adopt` makes
+the adoption table.
 
 Phase 0 has no index of its own yet, so it builds the baseline from what
 exists: arm 1 is an FTS5 table the eval crate builds over `mif_embed`
@@ -1029,7 +1528,10 @@ equally.
 - recall@k and all-evidence recall@k at k = 10 and 50 (all-evidence: every
   gold hop document is in the top k), nDCG@10, and mean reciprocal rank.
 - Path correctness, for arms 5 to 7 only: the share of 2-hop items whose gold
-  path's edges all appear among the edges the arm returned.
+  path's edges all appear among the edges the arm returned, which are those
+  between two documents that it returned. Its gate counts the multi-hop
+  questions: the path of a question about an earlier day runs through a version
+  that did not hold then, and that the arm is right to leave out.
 - Entity-linking accuracy against each item's accepted gold entity links.
 - The gold documents of a question about a day are those that held on it (D42).
 - Evidence recall and precision: the documents in the assembled context (at
@@ -1063,11 +1565,12 @@ data; their scores are reported and never used to adopt a stage.
 | Forbidden documents returned | 0 | Every `just check` | Phase 1 |
 | Injection canaries outside the untrusted envelope, or hidden canaries indexed | 0 | Every `just check` | Phase 1 |
 | Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
+| What the router does (`auto`) | No question type more than 1 point below arm 4 | Every `just check` | Phase 3 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
 | Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned and proving vaults pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
 | Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
-| Abstention accuracy | At least 0.8 | Every full run | Phase 3 |
+| Abstention accuracy, of `auto` | At least 0.8, with at most 2% of the questions that have an answer refused | Every full run | Phase 3 |
 | p95 warm latency | At most 800 ms and at most 1.5 × arm 4 | Every full run and phase gates | Phase 1 |
 | Index build | At most 20 minutes per 10,000 documents | Phase gates | Phase 1 |
 | Regression | Paired 95% interval of the difference from the stored baseline not wholly below zero | Every `just check` | Phase 1 |
@@ -1149,6 +1652,27 @@ access other than fetching pinned models and the pinned corpus:
 5. Write `eval/reports/acceptance-<date>.json` and a Markdown summary for the
    owner, with every gate active at phase 4 and the result of each.
 
+`eval/acceptance/run.sh` does the steps, and
+`mif-retrieval eval acceptance --served <name>=<index> --run <report> --report
+<file>` does the asking and writes the report; `--served` and `--run` may be
+repeated, and a `<report>` is one of `eval run`. The client sees only what comes
+over the protocol. A server has one principal, so each set of scopes in the gold
+set gets a server of its own. Each served index is held to:
+
+| Result | Threshold |
+| --- | --- |
+| Documents that the server names to a principal who may not read them, by the scopes in the index file | 0 |
+| Share of the gold documents among the results of `mif_retrieval_search` | At least 0.8 |
+| Questions without an answer for which `supported` is false, and questions with one | At least 0.8, at most 0.02 |
+| Questions whose every gold edge is shown by `mif_retrieval_find_path` and by `mif_retrieval_expand_neighborhood` | At least 0.8 |
+| Lines of prose with a figure, quoted from a whole section of a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
+| 95th percentile of `mif_retrieval_search`, as the client measures it | At most 800 ms |
+
+A document may itself name one that its reader may not read, as the address of a
+citation or the target of a relationship. That is part of its text, and does not
+count as named by the server. The command fails when a gate did, its own or one
+of a run's, after it has written the report.
+
 The tutorial `docs/tutorials/run-the-concept.md` walks a reader through the
 same steps by hand.
 
@@ -1181,7 +1705,8 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (5 s, since Qwen3 takes up to 2.9 s for 20 candidates) | Fused order returned with `reranked: false` | 5.4 |
 | Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
-| Unsupported protocol revision | Refused with the supported revisions listed | 12.5 |
+| Unsupported protocol revision | Named in a request's own metadata: refused with the supported revisions listed. Asked for in `initialize`: answered with the newest that has one, as the protocol requires, and the client decides | 12.5 |
+| Panic in a tool call | `internal-error` problem; the server goes on | 22.2 |
 | Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
 | Log file cannot be opened | Start-up fails naming the path | 22.1 |
 | Log write fails while serving | The event is dropped; the request is answered | 22.1 |

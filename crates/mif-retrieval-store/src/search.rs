@@ -39,7 +39,7 @@ pub struct Hit {
 }
 
 /// The key of a passage in the index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PassageKey(pub i64);
 
 /// The condition every search puts on `doc_meta d`.
