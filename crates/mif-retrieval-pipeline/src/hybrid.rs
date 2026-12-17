@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use mif_retrieval_core::{DocId, DocMeta, Instant, Principal};
+use mif_retrieval_core::{DocId, DocMeta, Instant, Principal, Stage, StageTimes};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
@@ -48,6 +48,8 @@ pub struct Found {
     pub documents: Vec<Candidate>,
     /// Whether the first of them are in the order of a reranker.
     pub reranked: Reranked,
+    /// How long each stage took.
+    pub stages: StageTimes,
 }
 
 /// A document that may answer the question.
@@ -145,8 +147,11 @@ impl<'a> Searcher<'a> {
         who: &Principal,
         now: Instant,
     ) -> Result<Found, PipelineError> {
-        let vector = self.embedder.embed_query(&query.text)?;
-        Ok(self.search_with(query, &vector, who, now)?)
+        let mut stages = StageTimes::default();
+        let vector = stages.time(Stage::Embed, || self.embedder.embed_query(&query.text))?;
+        let mut found = self.search_with(query, &vector, who, now)?;
+        found.stages.0.extend(stages.0);
+        Ok(found)
     }
 
     /// [`Self::search`] with the question's vector.
@@ -161,17 +166,25 @@ impl<'a> Searcher<'a> {
         who: &Principal,
         now: Instant,
     ) -> Result<Found, StoreError> {
-        let as_of = query.instant(now);
+        let mut stages = StageTimes::default();
+        let as_of = stages.time(Stage::Understand, || query.instant(now));
         let filter = Filter {
             namespaces: query.namespaces.clone(),
             entity_types: query.entity_types.clone(),
             concept_types: query.concept_types.clone(),
             at: (!query.include_expired).then_some(as_of),
         };
-        let dense = self.index.dense(vector, &filter, who)?;
-        let lexical = self.index.lexical(&query.text, &filter, who)?;
-        let mut documents = fuse([dense, lexical]);
-        let reranked = self.rerank(&query.text, &mut documents, who)?;
+        let dense = stages.time(Stage::Dense, || self.index.dense(vector, &filter, who))?;
+        let lexical = stages.time(Stage::Lexical, || {
+            self.index.lexical(&query.text, &filter, who)
+        })?;
+        let mut documents = stages.time(Stage::Fuse, || fuse([dense, lexical]));
+        let reranked = match self.reranking {
+            None => Reranked::Off,
+            Some(reranking) => stages.time(Stage::Rerank, || {
+                self.rerank(reranking, &query.text, &mut documents, who)
+            })?,
+        };
         let first = match (&reranked, self.reranking) {
             (Reranked::Yes, Some(reranking)) => reranking.candidates().min(documents.len()),
             _ => 0,
@@ -184,19 +197,18 @@ impl<'a> Searcher<'a> {
             as_of,
             documents,
             reranked,
+            stages,
         })
     }
 
     /// Gives the first of `documents` the scores of the reranker.
     fn rerank(
         &self,
+        reranking: &Reranking,
         question: &str,
         documents: &mut [Candidate],
         who: &Principal,
     ) -> Result<Reranked, StoreError> {
-        let Some(reranking) = self.reranking else {
-            return Ok(Reranked::Off);
-        };
         let first = reranking.candidates().min(documents.len());
         let mut passages = Vec::with_capacity(first);
         for candidate in &documents[..first] {

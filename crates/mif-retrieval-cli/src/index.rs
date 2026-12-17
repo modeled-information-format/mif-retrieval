@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
-use mif_retrieval_core::Instant;
+use mif_problem::ToProblem;
+use mif_retrieval_core::{Event, EventId, Instant, Outcome, milliseconds};
 use mif_retrieval_ingest::{
     Build, Extractor, Indexer, NoticeKind, Ontologies, PersonalDataCheck, Reader, ScopeRules,
 };
 use mif_retrieval_store::Index;
 
+use crate::log::{Log, LogArgs};
 use crate::settings::{CommandError, Config, Folders, bundle, must_exist};
 
 #[derive(Debug, Args)]
@@ -44,6 +46,8 @@ pub struct IndexArgs {
     /// Write the report as JSON.
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    log: LogArgs,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -69,7 +73,9 @@ impl From<PiiCheck> for PersonalDataCheck {
 impl IndexArgs {
     pub fn run(self) -> Result<String, CommandError> {
         let folders = Folders::of_environment()?;
-        let config = Config::load(self.config.as_deref(), &folders)?;
+        let mut config = Config::load(self.config.as_deref(), &folders)?;
+        let log = Log::open(self.log, std::mem::take(&mut config.log))?;
+        log.take_panics();
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, &folders, &root);
         let models = config.search_models(self.models.as_ref())?;
@@ -106,7 +112,7 @@ impl IndexArgs {
             embedder: embedder.as_ref(),
             ignore,
         };
-        let build = indexer.run(&root, &mut Index::open(&file)?)?;
+        let build = logged(&log, || Ok(indexer.run(&root, &mut Index::open(&file)?)?))?;
         if self.json {
             let text = serde_json::to_string_pretty(&build);
             return text
@@ -115,6 +121,32 @@ impl IndexArgs {
         }
         Ok(describe(&build, &file))
     }
+}
+
+/// Runs the indexer and logs how that went.
+fn logged(
+    log: &Log,
+    run: impl FnOnce() -> Result<Build, CommandError>,
+) -> Result<Build, CommandError> {
+    let run_id = EventId::new();
+    let started = std::time::Instant::now();
+    let result = run();
+    let none = Build::default();
+    let (build, outcome) = match &result {
+        Ok(build) => (build, Outcome::Ok),
+        Err(error) => (&none, Outcome::Failed((&error.to_problem()).into())),
+    };
+    log.write(&Event::Index {
+        run_id,
+        outcome,
+        added: build.added,
+        changed: build.updated,
+        removed: build.removed,
+        skipped: build.report.skipped.len(),
+        duration_ms: milliseconds(started.elapsed()),
+        index_version: build.built_at,
+    });
+    result
 }
 
 /// Creates `folder` unless it is there, for the user alone: an index
@@ -229,7 +261,10 @@ fn notice_text(kind: &NoticeKind) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mif_retrieval_models::{Embedder, ModelError, ModelId};
+
     use super::*;
+    use crate::log::{LogLevel, Memory};
 
     #[test]
     fn a_long_problem_is_shortened_between_characters() {
@@ -243,5 +278,98 @@ mod tests {
         assert!(set.is_match("drafts/a/b.md") && set.is_match("a.tmp.md"));
         assert!(!set.is_match("notes/drafts/a.md") && !set.is_match("notes/a.tmp.md"));
         ignored(&["[".to_string()]).unwrap_err();
+    }
+
+    /// The same vector for every text, or a failure that quotes the first.
+    struct Fake(ModelId, bool);
+
+    impl Embedder for Fake {
+        fn id(&self) -> &ModelId {
+            &self.0
+        }
+        fn dims(&self) -> usize {
+            1
+        }
+        fn count_tokens(&self, text: &str) -> usize {
+            text.split_whitespace().count()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+            texts.iter().map(|text| self.embed_query(text)).collect()
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+            if self.1 {
+                return Err(ModelError::Config(format!("cannot read '{text}'")));
+            }
+            Ok(vec![1.0])
+        }
+    }
+
+    /// The log says what the indexer did and nothing of what it read: not the
+    /// text, a credential, personal data, the name of a document, or the
+    /// detail of a problem that quotes them.
+    #[test]
+    fn nothing_that_was_read_is_in_the_log() {
+        let folder = std::env::temp_dir().join(format!("mif-retrieval-log-{}", EventId::new()));
+        let root = folder.join("canary-bundle");
+        std::fs::create_dir_all(&root).unwrap();
+        let secret = "canary ghp_canary0123456789canary0123456789abcd canary@example.com";
+        let valid = "id: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
+                     created: 2026-01-01T00:00:00Z";
+        for (name, frontmatter) in [("canary-valid", valid), ("canary-invalid", "type: canary")] {
+            let text = format!("---\n{frontmatter}\ntitle: canary\n---\n\n# Canary\n\n{secret}\n");
+            std::fs::write(root.join(format!("{name}.md")), text).unwrap();
+        }
+        let memory = Memory::default();
+        let log = Log::to(LogLevel::Info, memory.clone());
+        let run = |broken: bool| {
+            let id = ModelId {
+                repository: "a/b".to_string(),
+                revision: "c".to_string(),
+            };
+            let embedder = Fake(id, broken);
+            let indexer = Indexer {
+                reader: Reader {
+                    personal_data: PersonalDataCheck::Report,
+                },
+                extractor: Extractor {
+                    scopes: ScopeRules::load(&folder.join("none.toml")).unwrap(),
+                    ontologies: Ontologies::of_bundle(&root).unwrap(),
+                    release: None,
+                    indexed_at: Instant::now(),
+                },
+                embedder: &embedder,
+                ignore: GlobSet::empty(),
+            };
+            let mut index = Index::open(&folder.join(format!("{broken}.db"))).unwrap();
+            logged(&log, || Ok(indexer.run(&root, &mut index)?))
+        };
+        let build = run(false).unwrap();
+        assert_eq!((build.added, build.report.skipped.len()), (1, 1));
+        assert!(!build.report.personal_data.is_empty());
+        let failure = run(true).unwrap_err().to_string();
+        assert!(failure.contains("canary"), "{failure}");
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        let text = memory.text().to_lowercase();
+        assert!(!text.contains("canary"), "{text}");
+        let lines: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["outcome"], "ok");
+        assert_eq!(
+            (&lines[0]["added"], &lines[0]["skipped"]),
+            (&1.into(), &1.into())
+        );
+        assert!(lines[0]["index_version"].is_string());
+        assert_eq!(lines[1]["level"], "warn");
+        assert!(
+            lines[1]["outcome"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://")
+        );
+        assert!(lines[1]["index_version"].is_null());
     }
 }

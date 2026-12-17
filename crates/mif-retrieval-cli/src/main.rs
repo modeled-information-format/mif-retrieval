@@ -2,6 +2,7 @@
 
 mod eval;
 mod index;
+mod log;
 mod run;
 mod search;
 mod settings;
