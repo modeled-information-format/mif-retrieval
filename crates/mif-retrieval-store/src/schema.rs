@@ -40,13 +40,19 @@ pub fn version(conn: &Connection) -> rusqlite::Result<i64> {
 /// Whether the database is ours to use: one of our versions, or empty. The
 /// user version alone does not tell, since other programs number theirs too.
 pub fn is_ours(conn: &Connection) -> rusqlite::Result<bool> {
-    let count = |sql| conn.query_row(sql, [], |row| row.get::<_, i64>(0));
-    if count("SELECT count(*) FROM sqlite_schema")? == 0 {
-        return Ok(version(conn)? == 0);
-    }
+    // One transaction, so that another process's first migration falls
+    // wholly before or wholly after what is read here.
+    let tx = conn.unchecked_transaction()?;
+    let count = |sql| tx.query_row(sql, [], |row| row.get::<_, i64>(0));
+    let objects = count("SELECT count(*) FROM sqlite_schema")?;
     let tables = count(
         "SELECT count(*) FROM sqlite_schema WHERE type = 'table' \
          AND name IN ('index_meta', 'doc_meta', 'passages', 'edges')",
     )?;
-    Ok(tables == 4 && version(conn)? > 0)
+    let version = version(&tx)?;
+    Ok(if objects == 0 {
+        version == 0
+    } else {
+        tables == 4 && version > 0
+    })
 }

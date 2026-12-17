@@ -35,6 +35,18 @@ mod schema {
         .unwrap();
     }
 
+    /// The versions that eight threads opening `path` together see.
+    fn open_at_once(path: &Path) -> Vec<i64> {
+        let (send, versions) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            for send in vec![send; 8] {
+                let open = || Index::open(path).unwrap().schema_version();
+                scope.spawn(move || send.send(open()).unwrap());
+            }
+        });
+        versions.iter().collect()
+    }
+
     fn matches(db: &Connection, word: &str) -> Vec<String> {
         db.prepare(
             "SELECT p.doc_id FROM passage_fts f JOIN passages p ON p.id = f.rowid \
@@ -76,13 +88,10 @@ mod schema {
 
     #[test]
     fn processes_that_create_the_same_index_do_not_collide() {
-        let path = folder("race").join("i.db");
-        std::thread::scope(|scope| {
-            let opened: Vec<_> = (0..8).map(|_| scope.spawn(|| Index::open(&path))).collect();
-            for thread in opened {
-                assert_eq!(thread.join().unwrap().unwrap().schema_version(), 1);
-            }
-        });
+        for round in 0..20 {
+            let path = folder(&format!("race-{round}")).join("i.db");
+            assert_eq!(open_at_once(&path), [1; 8]);
+        }
     }
 
     #[test]
@@ -102,19 +111,56 @@ mod schema {
 
     #[test]
     fn a_file_that_cannot_be_written_opens_as_it_is() {
-        let dir = folder("read-only");
-        let path = dir.join("i.db");
-        drop(Index::open(&path).unwrap());
-        // The file alone, then the folder too, as on a read-only mount.
-        set_mode(&path, 0o444);
-        for mode in [0o755, 0o555] {
+        // The folder too, as on a read-only mount, then the file alone.
+        for mode in [0o555, 0o755] {
+            // The name holds what a URI would take as its own.
+            let dir = folder(&format!("read only #{mode}?100%25"));
+            let path = dir.join("i.db");
+            drop(Index::open(&path).unwrap());
+            assert!(!dir.join("i.db-wal").exists() && !dir.join("i.db-shm").exists());
+            set_mode(&path, 0o444);
             set_mode(&dir, mode);
             for open in [Index::open, Index::open_read_only] {
                 let index = open(&path).unwrap();
                 assert_eq!(index.schema_version(), SCHEMA_VERSION);
             }
+            set_mode(&dir, 0o755);
+        }
+    }
+
+    #[test]
+    fn unmerged_writes_in_a_read_only_folder_are_never_ignored() {
+        let path = folder("wal-source").join("i.db");
+        drop(Index::open(&path).unwrap());
+        let db = Connection::open(&path).unwrap();
+        add_passage(&db, "a", 0, "rowing");
+        let dir = folder("wal-copy");
+        for name in ["i.db", "i.db-wal"] {
+            std::fs::copy(path.with_file_name(name), dir.join(name)).unwrap();
+        }
+        set_mode(&dir, 0o555);
+        for open in [Index::open, Index::open_read_only] {
+            assert!(matches!(
+                open(&dir.join("i.db")),
+                Err(StoreError::Open { .. })
+            ));
         }
         set_mode(&dir, 0o755);
+    }
+
+    #[test]
+    fn a_truncated_index_is_reported_as_damaged() {
+        let path = folder("truncated").join("i.db");
+        drop(Index::open(&path).unwrap());
+        let db = Connection::open(&path).unwrap();
+        for ord in 0..500 {
+            add_passage(&db, "a", ord, &"rowing ".repeat(50));
+        }
+        drop(db);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(file.metadata().unwrap().len() / 2).unwrap();
+        let result = Index::open(&path).and_then(|index| index.check());
+        assert!(matches!(result, Err(StoreError::Damaged(_))), "{result:?}");
     }
 
     #[test]

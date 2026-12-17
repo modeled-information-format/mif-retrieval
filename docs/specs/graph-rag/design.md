@@ -404,7 +404,9 @@ writes the new ones in the same transaction; the full-text triggers keep
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
 `PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
-so readers can create the shared-memory file they need. Edges carry no
+so readers can create the shared-memory file they need. In a folder
+that cannot be written, a file with no unmerged write-ahead log is opened as
+immutable. Edges carry no
 provenance of their own: their trust is that of their `origin_doc`, read
 through a join.
 

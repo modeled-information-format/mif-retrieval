@@ -26,9 +26,7 @@ impl Index {
     /// (Requirement 3.2); [`Index::schema_version`] then tells what it holds.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         let error = |source| open_error(path, source);
-        let mut conn = Connection::open(path).map_err(error)?;
-        conn.busy_timeout(BUSY_TIMEOUT).map_err(error)?;
-        refuse_unreadable(path, &conn)?;
+        let mut conn = connect(path, OpenFlags::default())?;
         match prepare(&mut conn) {
             Err(source) if is_read_only(&source) => {},
             result => result.map_err(error)?,
@@ -39,13 +37,9 @@ impl Index {
     /// Opens the index at `path` for reading only: nothing is created,
     /// migrated, or written, whatever a later statement asks.
     pub fn open_read_only(path: &Path) -> Result<Self, StoreError> {
-        let error = |source| open_error(path, source);
-        let conn =
-            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(error)?;
-        conn.busy_timeout(BUSY_TIMEOUT).map_err(error)?;
+        let conn = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.pragma_update(None, "query_only", true)
-            .map_err(error)?;
-        refuse_unreadable(path, &conn)?;
+            .map_err(|source| open_error(path, source))?;
         Self::opened(path, conn)
     }
 
@@ -70,22 +64,75 @@ impl Index {
     pub fn check(&self) -> Result<(), StoreError> {
         let state: String = self
             .conn
-            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+            .map_err(|source| damaged_or(source, StoreError::Sqlite))?;
         if state != "ok" {
             return Err(StoreError::Damaged(state));
         }
         for table in ["passage_fts", "alias_fts"] {
             // A rank of 1 compares the index with the content table as well.
             let sql = format!("INSERT INTO {table} ({table}, rank) VALUES ('integrity-check', 1)");
-            match self.conn.execute(&sql, []) {
-                Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt) => {
-                    return Err(StoreError::Damaged(format!("{table} is out of step")));
-                },
-                result => result?,
-            };
+            self.conn
+                .execute(&sql, [])
+                .map_err(|source| damaged_or(source, StoreError::Sqlite))?;
         }
         Ok(())
     }
+}
+
+/// Connects to the file and refuses one this release cannot read.
+///
+/// SQLite reads a write-ahead-logged file only where it can create a
+/// shared-memory file beside it. In a folder that cannot be written it is
+/// opened as immutable instead, which is sound because nothing can change it
+/// there, unless it has a log of writes not yet merged, which that would skip.
+fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {
+    match checked(path, Connection::open_with_flags(path, flags)) {
+        Err(StoreError::Open { source, .. }) if is_read_only(&source) && !has_log(path) => {
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+            checked(
+                path,
+                Connection::open_with_flags(immutable_uri(path), flags),
+            )
+        },
+        result => result,
+    }
+}
+
+fn checked(path: &Path, conn: rusqlite::Result<Connection>) -> Result<Connection, StoreError> {
+    let error = |source| open_error(path, source);
+    let conn = conn.map_err(error)?;
+    conn.busy_timeout(BUSY_TIMEOUT).map_err(error)?;
+    refuse_unreadable(path, &conn)?;
+    Ok(conn)
+}
+
+/// Whether a write-ahead log with content, or one that cannot be looked at,
+/// lies beside the file.
+fn has_log(path: &Path) -> bool {
+    let mut log = path.as_os_str().to_owned();
+    log.push("-wal");
+    match std::fs::metadata(log) {
+        Ok(log) => log.len() > 0,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// The URI that opens `path` as a file nothing will change.
+fn immutable_uri(path: &Path) -> String {
+    let mut uri = String::from("file:");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
+            uri.push(char::from(*byte));
+        } else {
+            uri.push('%');
+            uri.extend(
+                [byte >> 4, byte & 15]
+                    .map(|digit| char::from_digit(u32::from(digit), 16).unwrap_or('0')),
+            );
+        }
+    }
+    uri + "?immutable=1"
 }
 
 /// Switches to write-ahead logging, so that readers and the indexer do not
@@ -122,7 +169,18 @@ fn open_error(path: &Path, source: rusqlite::Error) -> StoreError {
     if source.sqlite_error_code() == Some(ErrorCode::NotADatabase) {
         return StoreError::NotAnIndex { path };
     }
-    StoreError::Open { path, source }
+    damaged_or(source, |source| StoreError::Open { path, source })
+}
+
+/// Damage as [`StoreError::Damaged`], and any other error as `other` makes it.
+fn damaged_or(
+    source: rusqlite::Error,
+    other: impl FnOnce(rusqlite::Error) -> StoreError,
+) -> StoreError {
+    if source.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt) {
+        return StoreError::Damaged(source.to_string());
+    }
+    other(source)
 }
 
 fn is_read_only(error: &rusqlite::Error) -> bool {
