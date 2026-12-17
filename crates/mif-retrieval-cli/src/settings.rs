@@ -234,6 +234,23 @@ impl Config {
         Ok(config)
     }
 
+    /// The index file: the one `named`, or else that of the bundle at `root`.
+    /// An index that was loaded from a release has no bundle.
+    pub fn named_or_of(
+        &self,
+        named: Option<PathBuf>,
+        folders: &Folders,
+        root: Option<&Path>,
+    ) -> Result<PathBuf, CommandError> {
+        match (named, root) {
+            (Some(file), _) => Ok(file),
+            (None, Some(root)) => Ok(self.index_file(None, folders, &bundle(root)?)),
+            (None, None) => Err(CommandError::Settings(
+                "name the folder of a bundle, or an index with --index".to_string(),
+            )),
+        }
+    }
+
     /// The index of the bundle at `root`: the file `named`, or else one in the
     /// folder for indexes.
     pub fn index_file(&self, named: Option<PathBuf>, folders: &Folders, root: &Path) -> PathBuf {

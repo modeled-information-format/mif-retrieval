@@ -9,7 +9,7 @@ use mif_retrieval_core::{Evidence, Instant, Merge, MergeStatus};
 use mif_retrieval_ingest::{Decision, called, decide};
 use mif_retrieval_store::Index;
 
-use crate::settings::{CommandError, Config, Folders, bundle, must_be_indexed};
+use crate::settings::{CommandError, Config, Folders, must_be_indexed};
 
 #[derive(Debug, Subcommand)]
 pub enum EntitiesCommand {
@@ -25,8 +25,10 @@ pub enum EntitiesCommand {
 /// Which index.
 #[derive(Debug, Args)]
 pub struct Place {
-    /// The folder of the bundle.
-    root: PathBuf,
+    /// The folder of the bundle. It may be left out when `--index` names the
+    /// index.
+    #[arg(required_unless_present = "index")]
+    root: Option<PathBuf>,
     /// The index file [default: the one that `index` writes].
     #[arg(long, value_name = "FILE")]
     index: Option<PathBuf>,
@@ -37,6 +39,7 @@ pub struct Place {
 }
 
 #[derive(Debug, Args)]
+#[command(allow_missing_positional = true)]
 pub struct DecideArgs {
     #[command(flatten)]
     place: Place,
@@ -48,7 +51,7 @@ impl Place {
     fn open(self) -> Result<Index, CommandError> {
         let folders = Folders::of_environment()?;
         let config = Config::load(self.config.as_deref(), &folders)?;
-        let file = config.index_file(self.index, &folders, &bundle(&self.root)?);
+        let file = config.named_or_of(self.index, &folders, self.root.as_deref())?;
         must_be_indexed(&file)?;
         Ok(Index::open(&file)?)
     }

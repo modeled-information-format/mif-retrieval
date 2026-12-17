@@ -6,6 +6,7 @@
 //! later stage is measured on. Later tasks of the concept plan
 //! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
 
+mod acceptance;
 mod adopt;
 mod arms;
 mod bm25;
@@ -28,6 +29,7 @@ mod stats;
 mod templates;
 mod vectors;
 
+pub use acceptance::{Acceptance, Gate, Served, UseCase, serve_and_ask};
 pub use adopt::{Adoption, Scored, adoptions, adoptions_to_markdown};
 pub use arms::{Arm, Asked, Bm25Arm, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex};
 pub use bm25::{Bm25, Hit, estimate_tokens};
@@ -54,7 +56,7 @@ pub use review::{
     apply_reviews, mark_stale, read_reviews, reviews_to_jsonl,
 };
 pub use split::assign_splits;
-pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean};
+pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean, percentile};
 pub use vectors::{EMBEDDER, Embedded, IndexedPassage, embed_corpus};
 
 /// Writes `bytes` to `path`, creating its folder.

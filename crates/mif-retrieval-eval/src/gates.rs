@@ -14,10 +14,10 @@ const DEFAULT: &str = "auto";
 /// The graph arms.
 const GRAPH: [&str; 3] = ["neighbors", "graph", "graph-only"];
 /// The least share of 2-hop questions whose path is among what is returned.
-const PATHS: f64 = 0.8;
+pub const PATHS: f64 = 0.8;
 /// The least share of unanswerable questions that are said to be so, and the
 /// largest of the others.
-const ABSTENTION: (f64, f64) = (0.8, 0.02);
+pub const ABSTENTION: (f64, f64) = (0.8, 0.02);
 /// How many times as long as arm 4 the default may take.
 const SLOWER: f64 = 1.5;
 /// The arm of phase 0 that it replaces.
@@ -25,9 +25,9 @@ const BEFORE: &str = "hybrid";
 /// The most a question type may lose to [`BEFORE`] on the fixture.
 const MOST_LOST: f64 = 0.01;
 /// The least evidence recall over the assembled context.
-const EVIDENCE: f64 = 0.8;
+pub const EVIDENCE: f64 = 0.8;
 /// The most milliseconds of the 95th percentile of warm latency.
-const LATENCY: f64 = 800.0;
+pub const LATENCY: f64 = 800.0;
 /// The most seconds to index 1,000 documents: 20 minutes for 10,000.
 const BUILD: f64 = 120.0;
 /// What the new index must add to single-hop recall@10, and how surely.

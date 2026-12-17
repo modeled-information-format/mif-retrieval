@@ -9,8 +9,8 @@ use clap::{Args, ValueEnum};
 use mif_retrieval_eval::{
     AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError,
     GateSet, GoldItem, GoldLock, Latency, Measured, PipelineIndex, PluginLock, Recorded, RunReport,
-    RunSource, SearchMode, Setup, StoreIndex, count, embed_corpus, read_gold, read_reviews,
-    require_checkout, run_arm, summarize, write_file,
+    RunSource, SearchMode, Setup, StoreIndex, count, embed_corpus, percentile, read_gold,
+    read_reviews, require_checkout, run_arm, summarize, write_file,
 };
 
 use mif_retrieval_core::{Instant as At, Principal, Scope, Stage, StageTimes};
@@ -527,13 +527,6 @@ impl ColdArgs {
         };
         Ok(String::new())
     }
-}
-
-/// The value at `percent` of the sorted `values`, by nearest rank.
-fn percentile(values: &mut [f64], percent: usize) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let rank = (values.len() * percent).div_ceil(100).max(1);
-    values.get(rank - 1).copied().unwrap_or(0.0)
 }
 
 fn mebibytes(bytes: u64) -> f64 {

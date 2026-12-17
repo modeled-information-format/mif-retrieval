@@ -12,6 +12,7 @@ use crate::open::OpenArgs;
 use crate::settings::CommandError;
 
 #[derive(Debug, Args)]
+#[command(allow_missing_positional = true)]
 pub struct SearchArgs {
     #[command(flatten)]
     open: OpenArgs,

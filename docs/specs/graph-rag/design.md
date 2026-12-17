@@ -981,6 +981,8 @@ route, and the others neither.
 
 `mif-retrieval search <root> <question>` runs the pipeline from the command
 line, over the index that `mif-retrieval index` wrote, with the same settings.
+`search`, `serve`, and `entities` need no `<root>` when `--index` names the
+index, as one that a release was loaded into has no folder.
 
 Hits with equal scores share a rank before fusion, since text that many
 documents repeat matches equally in all of them. Measured on
@@ -1624,6 +1626,27 @@ access other than fetching pinned models and the pinned corpus:
    held-out gold set the same way.
 5. Write `eval/reports/acceptance-<date>.json` and a Markdown summary for the
    owner, with every gate active at phase 4 and the result of each.
+
+`eval/acceptance/run.sh` does the steps, and
+`mif-retrieval eval acceptance --served <name>=<index> --run <report> --report
+<file>` does the asking and writes the report; `--served` and `--run` may be
+repeated, and a `<report>` is one of `eval run`. The client sees only what comes
+over the protocol. A server has one principal, so each set of scopes in the gold
+set gets a server of its own. Each served index is held to:
+
+| Result | Threshold |
+| --- | --- |
+| Documents that the server names to a principal who may not read them, by the scopes in the index file | 0 |
+| Share of the gold documents among the results of `mif_retrieval_search` | At least 0.8 |
+| Questions without an answer for which `supported` is false, and questions with one | At least 0.8, at most 0.02 |
+| Questions whose every gold edge is shown by `mif_retrieval_find_path` and by `mif_retrieval_expand_neighborhood` | At least 0.8 |
+| Lines with a figure, quoted from a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
+| 95th percentile of `mif_retrieval_search`, as the client measures it | At most 800 ms |
+
+A document may itself name one that its reader may not read, as the address of a
+citation or the target of a relationship. That is part of its text, and does not
+count as named by the server. The command fails when a gate did, its own or one
+of a run's, after it has written the report.
 
 The tutorial `docs/tutorials/run-the-concept.md` walks a reader through the
 same steps by hand.

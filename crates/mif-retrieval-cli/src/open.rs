@@ -8,12 +8,14 @@ use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_pipeline::{Reranking, Routing};
 
-use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle, must_be_indexed};
+use crate::settings::{CommandError, Config, Folders, RerankCandidates, must_be_indexed};
 
 #[derive(Debug, Args)]
 pub struct OpenArgs {
-    /// The folder of the bundle.
-    root: PathBuf,
+    /// The folder of the bundle. It may be left out when `--index` names the
+    /// index.
+    #[arg(required_unless_present = "index")]
+    root: Option<PathBuf>,
     /// The index file [default: the one that `index` writes].
     #[arg(long, value_name = "FILE")]
     index: Option<PathBuf>,
@@ -69,8 +71,7 @@ impl OpenArgs {
 
     /// Finds the index and loads the models.
     pub fn open(self, folders: &Folders, config: &Config) -> Result<Opened, CommandError> {
-        let root = bundle(&self.root)?;
-        let file = config.index_file(self.index, folders, &root);
+        let file = config.named_or_of(self.index, folders, self.root.as_deref())?;
         must_be_indexed(&file)?;
         let who = config.principal.with(self.scope);
         let routing = config.routing(self.routing.as_ref())?;

@@ -48,9 +48,13 @@ cargo install --path crates/mif-retrieval-cli
 | --- | --- |
 | `mif-retrieval index <root>` | Brings the index of a bundle up to date and reports on it; see [Settings and folders](docs/specs/graph-rag/design.md#ingest-satisfies-requirements-1-2-16-171-18) |
 | `mif-retrieval search <root> <question>` | Searches that index by words and by meaning, for what holds now or `--as-of` a date, within the scopes, namespaces and types asked for |
+| `mif-retrieval serve <root> --stdio` | Serves that index to an agent over the Model Context Protocol |
+| `mif-retrieval entities merges <root>` | Lists the entities that may be one, for `entities accept` and `entities unmerge` to settle |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
 | `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 
+`search`, `serve`, and `entities` take `--index <file>` in place of `<root>`,
+for an index that was loaded from a release.
 Commands are listed here as they are added.
 
 ## Relation to other MIF tools

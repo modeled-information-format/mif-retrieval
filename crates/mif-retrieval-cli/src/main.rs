@@ -1,5 +1,6 @@
 //! The `mif-retrieval` binary.
 
+mod acceptance;
 mod calibrate;
 mod entities;
 mod eval;

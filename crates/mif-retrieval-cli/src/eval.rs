@@ -11,6 +11,7 @@ use mif_retrieval_eval::{
     generate, mark_stale, read_gold, read_reviews, reviews_to_jsonl, to_jsonl, write_file,
 };
 
+use crate::acceptance::AcceptanceArgs;
 use crate::calibrate::CalibrateArgs;
 use crate::run::{ColdArgs, RunArgs};
 
@@ -26,6 +27,8 @@ pub enum EvalCommand {
     Calibrate(CalibrateArgs),
     /// Test for which questions the graph arms are better, over several runs.
     Adopt(AdoptArgs),
+    /// Ask served indexes the held-out questions over MCP, and report for the owner.
+    Acceptance(AcceptanceArgs),
     /// Answer one question from a written index, for `run` to time.
     #[command(hide = true)]
     Cold(ColdArgs),
@@ -55,6 +58,7 @@ impl EvalCommand {
             Self::Run(args) => args.run(),
             Self::Calibrate(args) => args.run(),
             Self::Adopt(args) => args.run(),
+            Self::Acceptance(args) => args.run(),
             Self::Cold(args) => args.run(),
         }
     }
