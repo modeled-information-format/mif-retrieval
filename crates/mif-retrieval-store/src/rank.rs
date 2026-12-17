@@ -182,7 +182,7 @@ impl Index {
              SELECT DISTINCT d.id, d.entity_type FROM ties t \
              JOIN seen o ON o.id = t.origin_doc JOIN seen s ON s.id = t.other \
              JOIN doc_meta d ON d.id = s.id \
-             WHERE t.origin = 'relationship' \
+             WHERE t.origin = 'relationship' AND t.derived = 0 \
              AND (:at IS NULL OR ((t.valid_from IS NULL OR t.valid_from <= :at) \
                AND (t.valid_until IS NULL OR t.valid_until > :at))) ORDER BY d.id",
         )?;

@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use mif_retrieval_core::{DocId, Instant, Principal};
-use mif_retrieval_store::{Index, StoreError};
+use mif_retrieval_store::{Index, StoreError, kept};
 
-use crate::links::words;
+use crate::links::{Word, words};
 use crate::{Candidate, Link};
 
 /// What a question names, and the kind of document that it asks for.
@@ -34,64 +34,109 @@ impl Asked {
                 named.entry(mention).or_default().insert(doc.clone());
             }
         }
-        let named: Vec<_> = named.into_values().collect();
+        // Two names of one document are one.
+        let named: BTreeSet<_> = named.into_values().collect();
         let kinds = asked_kinds(text, places, kinds);
-        (!named.is_empty() && !kinds.is_empty()).then_some(Self { named, kinds })
+        (!named.is_empty() && !kinds.is_empty()).then(|| Self {
+            named: named.into_iter().collect(),
+            kinds,
+        })
     }
 
-    /// Puts the documents that are named first, and then those of the kind that
-    /// have a relationship at `at` with what is named, with the most names
-    /// first. Otherwise they keep their order.
-    pub fn put_first(
+    /// Which documents come first, by the relationships that hold at `at`.
+    pub fn order(
         &self,
-        documents: &mut [Candidate],
         index: &Index,
         at: Option<Instant>,
         who: &Principal,
-    ) -> Result<(), StoreError> {
-        let mut names: BTreeMap<DocId, usize> = BTreeMap::new();
+    ) -> Result<Order, StoreError> {
+        let merged = index.merged(who)?;
+        let mut order = BTreeMap::new();
         for named in &self.named {
-            let linked = index.linked(named, at, who)?;
-            let linked = linked.into_iter().filter(|(_, kind)| {
-                let kind = kind.as_ref();
-                kind.is_some_and(|kind| self.kinds.contains(kind))
+            // What was merged into a document is that document.
+            let same = merged.keys().filter_map(|urn| {
+                let into = DocId::parse(kept(&merged, urn)).ok()?;
+                let doc = DocId::parse(urn).ok()?;
+                named.contains(&into).then_some(doc)
             });
-            for (doc, _) in linked {
-                *names.entry(doc).or_default() += 1;
+            let all: BTreeSet<DocId> = same.chain(named.iter().cloned()).collect();
+            let is_asked =
+                |kind: &Option<String>| kind.as_ref().is_some_and(|kind| self.kinds.contains(kind));
+            let linked = index.linked(&all, at, who)?.into_iter();
+            for (doc, _) in linked.filter(|(_, kind)| is_asked(kind)) {
+                *order.entry(doc).or_default() += 1;
             }
         }
-        for doc in self.named.iter().flatten() {
-            names.insert(doc.clone(), usize::MAX);
+        // A name that may mean several documents says of none that it is meant.
+        for named in self.named.iter().filter(|named| named.len() == 1) {
+            order.extend(named.iter().map(|doc| (doc.clone(), usize::MAX)));
         }
-        documents.sort_by_key(|found| Reverse(names.get(&found.doc).copied().unwrap_or(0)));
-        Ok(())
+        Ok(Order(order))
     }
 }
 
-/// Those of `kinds` that the first noun in `text` that is one may mean: by its
-/// whole name or the last words of it, as "capability" may be a
-/// `business-capability`. The nouns in and right before a name are no such
-/// nouns: "the policy A".
+/// How many names each document has a relationship with; the most for one that
+/// is named itself.
+#[derive(Default)]
+pub struct Order(BTreeMap<DocId, usize>);
+
+impl Order {
+    /// Puts the documents that are named first, and then those of the kind that
+    /// are related to what is named, with the most names first. Otherwise they
+    /// keep their order.
+    pub fn apply(&self, documents: &mut [Candidate]) {
+        documents.sort_by_key(|found| Reverse(self.0.get(&found.doc).copied().unwrap_or(0)));
+    }
+}
+
+/// The words after which a question says the kind that it asks for.
+const ASKING: [&str; 16] = [
+    "which", "what", "whose", "list", "show", "name", "find", "give", "looking", "many", "there",
+    "any", "all", "every", "each", "most",
+];
+/// The words that may be between those and the kind, besides one other.
+const BETWEEN: [&str; 16] = [
+    "a", "an", "the", "of", "for", "me", "us", "our", "is", "are", "was", "were", "s", "other",
+    "these", "those",
+];
+
+/// Those of `kinds` that `text` asks for: "which systems", "is there a policy".
+/// It may say the whole name of a kind or the last words of it, as "capability"
+/// may be a `business-capability`. The noun right before a name belongs to it:
+/// "what is the policy A".
 fn asked_kinds(text: &str, places: &[Range<usize>], kinds: Vec<String>) -> BTreeSet<String> {
     let said = words(text);
     let is_name = |at: usize| {
         let start = said.get(at).map(|word| word.place.start);
         start.is_some_and(|start| places.iter().any(|place| place.contains(&start)))
     };
-    let nouns: Vec<&str> = said.iter().map(|word| singular(&word.text)).collect();
+    let is_asked = |at: usize| {
+        let before = said[..at].iter().enumerate().rev();
+        let mut before = before.skip_while(|(n, word)| !is_name(*n) && is_in(&BETWEEN, word));
+        let asks = |found: Option<(usize, &Word)>| {
+            found.is_some_and(|(n, word)| !is_name(n) && is_in(&ASKING, word))
+        };
+        let nearest = before.next();
+        // One other word may be there, such as "larger".
+        asks(nearest)
+            || (nearest.is_some_and(|(n, _)| !is_name(n))
+                && asks(before.find(|(n, word)| is_name(*n) || !is_in(&BETWEEN, word))))
+    };
     let names: Vec<(Vec<String>, String)> = kinds
         .into_iter()
         .map(|kind| {
             let name = words(kind.rsplit(':').next().unwrap_or(&kind)).into_iter();
-            (name.map(|w| singular(&w.text).to_string()).collect(), kind)
+            (name.map(|word| word.text).collect(), kind)
         })
         .collect();
     // How many words of the kind's name there are at a place.
     let length = |at: usize, name: &[String]| {
         (1..=name.len()).rev().find(|count| {
-            let here = nouns.get(at..at + count);
-            let is_said = here.is_some_and(|here| name[name.len() - count..] == *here);
-            is_said && !(at..=at + count).any(is_name)
+            let here = said.get(at..at + count).unwrap_or_default();
+            let last = &name[name.len() - count..];
+            here.len() == *count
+                && here.iter().zip(last).all(|(a, b)| is_same(&a.text, b))
+                && !(at..=at + count).any(is_name)
         })
     };
     let at_place = |at: usize| {
@@ -104,35 +149,40 @@ fn asked_kinds(text: &str, places: &[Range<usize>], kinds: Vec<String>) -> BTree
         let longest = found.into_iter().filter(|(count, _)| *count == most);
         Some(longest.map(|(_, kind)| kind.clone()).collect())
     };
-    (0..said.len()).find_map(at_place).unwrap_or_default()
+    let mut asked = (0..said.len()).filter(|at| is_asked(*at));
+    asked.find_map(at_place).unwrap_or_default()
 }
 
-/// `noun` without the ending of its plural, as far as two forms of one noun
-/// become the same.
-fn singular(noun: &str) -> &str {
-    let hisses = ["ss", "x", "ch", "sh"];
-    if let Some(rest) = noun.strip_suffix("es")
-        && hisses.iter().any(|end| rest.ends_with(end))
-    {
-        return rest;
-    }
-    let cut = ["ies", "y", "s"]
-        .iter()
-        .find_map(|end| noun.strip_suffix(end));
-    cut.filter(|rest| rest.len() >= 2 && !rest.ends_with('s'))
-        .unwrap_or(noun)
+fn is_in(words: &[&str], word: &Word) -> bool {
+    words.contains(&word.text.as_str())
+}
+
+/// Whether two nouns are the same, or one is the plural of the other.
+fn is_same(a: &str, b: &str) -> bool {
+    a == b || is_plural(a, b) || is_plural(b, a)
+}
+
+/// Whether `many` is the plural of `one`, by its ending.
+fn is_plural(many: &str, one: &str) -> bool {
+    let ends = |from: &str, into: &str| {
+        let rest = one.strip_suffix(from);
+        rest.is_some_and(|rest| many.strip_prefix(rest) == Some(into))
+    };
+    ends("", "s") || ends("", "es") || ends("y", "ies") || ends("is", "es")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const KINDS: [&str; 5] = [
+    const KINDS: [&str; 7] = [
         "business-capability",
         "capability-assessment",
         "ea:policy",
         "system",
         "process",
+        "api-gateway",
+        "status",
     ];
 
     fn kinds(text: &str, name: &str) -> Vec<String> {
@@ -143,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_kind_that_is_said_is_asked_for() {
+    fn the_kind_is_what_the_question_asks_for() {
         for (text, expected) in [
             ("Which policy is A1 under?", "ea:policy"),
             ("What policies and systems has A1?", "ea:policy"),
@@ -157,9 +207,22 @@ mod tests {
                 "capability-assessment",
             ),
             ("Which processes use A1?", "process"),
+            ("Which of the gateways use A1?", "api-gateway"),
+            ("What statuses has A1?", "status"),
+            ("What larger capability is A1 in?", "business-capability"),
+            ("Is there a policy for A1?", "ea:policy"),
+            ("How many systems use A1?", "system"),
+            ("I'm looking for the system behind A1.", "system"),
+            ("A1 is under what policy?", "ea:policy"),
             // Said of the name, and not asked for.
             ("What is the policy A1?", ""),
-            ("Does the policy A1 need a system?", "system"),
+            ("What does the A1 policy require?", ""),
+            ("Which A1 policy is it?", ""),
+            // Not asked for.
+            ("How does A1 process refunds?", ""),
+            ("What does A1 process?", ""),
+            ("Does A1 need a system?", ""),
+            ("Why is a system slow with A1?", ""),
             ("What is A1?", ""),
         ] {
             let found = kinds(text, "A1").join(" ");

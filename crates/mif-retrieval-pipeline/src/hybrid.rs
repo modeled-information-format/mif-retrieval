@@ -294,6 +294,13 @@ impl<'a> Searcher<'a> {
             graph,
             unsupported,
         } = self.candidates(query, vector, &understood, &filter, who, &mut stages)?;
+        let order = understood.asked.as_ref();
+        let order = order.map(|asked| asked.order(self.index, filter.at, who));
+        let order = order
+            .transpose()
+            .map_err(failed(Stage::Fuse))?
+            .unwrap_or_default();
+        order.apply(&mut documents);
         let reranked = match self.reranking {
             None => Reranked::Off,
             Some(reranking) => {
@@ -320,11 +327,7 @@ impl<'a> Searcher<'a> {
         self.weigh(best, factors, as_of, who)
             .and_then(|()| self.weigh(rest, factors, as_of, who))
             .map_err(failed(Stage::Fuse))?;
-        if let Some(asked) = &understood.asked {
-            asked
-                .put_first(&mut documents, self.index, filter.at, who)
-                .map_err(failed(Stage::Fuse))?;
-        }
+        order.apply(&mut documents[first..]);
         let graph = graph.map(|(graph, mut trace)| {
             trace.ties = graph.ties(documents.iter().map(|found| &found.doc));
             trace

@@ -1033,23 +1033,30 @@ of the graph, and name documents by their exact titles. That favors every arm
 that starts from names, arm 7 most of all.
 
 **Linked documents first** (D52). In `Mode::Auto`, on every route, and where
-`linked_first` in `routing.toml` is true, the last step puts the documents found
-in this order:
+`linked_first` in `routing.toml` is true, the documents found are put in this
+order:
 
-1. those that a name in the question may mean (tier 1);
+1. each that a name in the question means (tier 1), when the name can mean no
+   other;
 2. those of the kind asked for with a relationship to what is named, with the
    most names first;
 3. the others. Inside each part the order stays as it was.
 
-- The kind asked for is the first noun in the question that is an entity type of
-  a document the principal may see: its whole name, or the last words of it
-  ("capability" for `business-capability`), in either number. A noun right
-  before a name ("the policy A") belongs to the name. Without a name or a kind
-  nothing moves.
+- The kind asked for is an entity type of a document the principal may see, said
+  after a word that asks ("which systems", "is there a policy", "how many"),
+  with at most one other word between them besides small ones. It may be the
+  whole name or the last words of it ("capability" for `business-capability`),
+  in either number. Without a name or a kind nothing moves. A noun right before
+  a name ("what is the policy A") belongs to the name, and a verb that is also a
+  kind ("how does A process refunds") asks for nothing.
 - Any authored relationship that holds at the instant counts, whichever way
-  round and of whatever type. The words for it are not read.
+  round and of whatever type; with `include_expired`, one of any time. The words
+  for it are not read. What is named counts whatever its own dates, as in the
+  ranking over the graph. What was merged into a document counts as it.
 - Nothing is added to what was found, scores do not change, and so they may not
   fall from one result to the next.
+- A reranker gets the best of this order, and what it reranked is in its order.
+  This was measured without one.
 
 Why: on a vault that nothing here was made with, a right document was found for
 97 of 100 questions about relationships, but for 30 of them at places 11 to 50.

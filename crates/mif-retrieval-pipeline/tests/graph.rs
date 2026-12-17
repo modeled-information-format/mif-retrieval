@@ -300,6 +300,24 @@ mod graph {
         assert_eq!(first("Which tools are there?", Mode::Auto, true), plain);
         assert_eq!(first(asked, Mode::Auto, false), plain);
         assert_eq!(first(asked, Mode::Hybrid, true), plain);
+
+        // What was merged into what is named counts as it.
+        db.execute(
+            "INSERT INTO entity_merges (merge_id, merged, kept, evidence, tier, status, proposed_at) \
+             VALUES ('m', ?1, ?2, '{}', 't', 'accepted', '2026-01-01T00:00:00.000000Z')",
+            [id(20).as_str(), id(22).as_str()],
+        )
+        .unwrap();
+        let asked = "Which tools has Document 22?";
+        assert_eq!(first(asked, Mode::Auto, true), [22, 30, 31, 1, 2].map(id));
+        // A name that may mean two documents puts neither first.
+        db.execute(
+            "INSERT INTO aliases (alias, target, kind, source_doc) \
+             VALUES ('Document 22', ?1, 'title', ?1)",
+            [id(23).as_str()],
+        )
+        .unwrap();
+        assert_eq!(first(asked, Mode::Auto, true), [30, 31, 1, 2, 3].map(id));
     }
 
     /// The date in a name is no date of the question.
