@@ -153,6 +153,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving vault were recorded again | Owner, 2026-12-16 |
 | D43 | The server uses the whole protocol, not only tools. Of what revision 2026-07-28 deprecates (sampling, roots, protocol logging, the HTTP+SSE transport), it uses nothing: new servers are told not to, and each can be removed from 2027-07-28 | Owner, 2026-12-17 |
 | D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
+| D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. (D45 to D51 are about the abstention check and are on the branch `feat/no-answer`) | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -964,6 +965,7 @@ pub struct Plan { pub graph: Option<Walk>, pub freshness: bool, pub trust: bool 
 pub struct Routing {                                      // routing.toml
     pub damping: f64,
     pub typed_weights: bool,
+    pub linked_first: bool,
     pub abstain_threshold: Option<f64>,
     /* a Plan for each Route */
 }
@@ -1029,6 +1031,31 @@ whether another arm should take the place of arm 6, is the owner's to decide.
 One caution about all of these numbers: the gold questions are made from paths
 of the graph, and name documents by their exact titles. That favors every arm
 that starts from names, arm 7 most of all.
+
+**Linked documents first** (D52). In `Mode::Auto`, on every route, and where
+`linked_first` in `routing.toml` is true, the last step puts the documents found
+in this order:
+
+1. those that a name in the question may mean (tier 1);
+2. those of the kind asked for with a relationship to what is named, with the
+   most names first;
+3. the others. Inside each part the order stays as it was.
+
+- The kind asked for is the first noun in the question that is an entity type of
+  a document the principal may see: its whole name, or the last words of it
+  ("capability" for `business-capability`), in either number. A noun right
+  before a name ("the policy A") belongs to the name. Without a name or a kind
+  nothing moves.
+- Any authored relationship that holds at the instant counts, whichever way
+  round and of whatever type. The words for it are not read.
+- Nothing is added to what was found, scores do not change, and so they may not
+  fall from one result to the next.
+
+Why: on a vault that nothing here was made with, a right document was found for
+97 of 100 questions about relationships, but for 30 of them at places 11 to 50.
+Without the second condition, that a document is of the kind asked for, more of
+the questions with several steps had their documents in the first ten, but 13 of
+81 questions about what a text says lost theirs. With it none did.
 
 **Context assembly**: each result carries its best section, up to six
 relationship lines, its authored citations with roles, its freshness and

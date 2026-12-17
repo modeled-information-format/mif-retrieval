@@ -8,6 +8,7 @@ use mif_retrieval_graph::{RankGraph, RankOptions, Seeds, Tie, TypeWeights, Walke
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
+use crate::asked::Asked;
 use crate::links::{links, named, without};
 use crate::route::route;
 use crate::support::{Stated, is_there, stated};
@@ -63,7 +64,8 @@ pub struct Query {
 pub struct Found {
     /// The instant the documents were chosen for.
     pub as_of: Instant,
-    /// The documents, best first, each once; at most [`DEPTH`].
+    /// The documents, best first, each once; at most [`DEPTH`]. Those that the
+    /// question names or asks for may come before others with a higher score.
     pub documents: Vec<Candidate>,
     /// Whether the first of them are in the order of a reranker.
     pub reranked: Reranked,
@@ -161,6 +163,7 @@ struct Understood {
     plan: Plan,
     links: Vec<Link>,
     stated: Vec<Stated>,
+    asked: Option<Asked>,
 }
 
 impl<'a> Searcher<'a> {
@@ -317,6 +320,11 @@ impl<'a> Searcher<'a> {
         self.weigh(best, factors, as_of, who)
             .and_then(|()| self.weigh(rest, factors, as_of, who))
             .map_err(failed(Stage::Fuse))?;
+        if let Some(asked) = &understood.asked {
+            asked
+                .put_first(&mut documents, self.index, filter.at, who)
+                .map_err(failed(Stage::Fuse))?;
+        }
         let graph = graph.map(|(graph, mut trace)| {
             trace.ties = graph.ties(documents.iter().map(|found| &found.doc));
             trace
@@ -402,6 +410,7 @@ impl<'a> Searcher<'a> {
             },
             links: Vec::new(),
             stated: Vec::new(),
+            asked: None,
         };
         match query.mode {
             Mode::Hybrid | Mode::Semantic => return Ok(understood),
@@ -427,6 +436,9 @@ impl<'a> Searcher<'a> {
             );
             understood.plan = self.routing.plan(route);
             understood.route = Some(route);
+            if self.routing.linked_first && !places.is_empty() {
+                understood.asked = Asked::read(text, &links, &places, self.index.kinds(who)?);
+            }
         }
         understood.stated = stated(text, &links, &places, &types);
         understood.links = links;

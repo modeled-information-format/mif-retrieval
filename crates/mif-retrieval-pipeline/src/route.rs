@@ -67,6 +67,10 @@ pub struct Routing {
     pub damping: f64,
     /// Whether a relationship counts by its type; all count the same otherwise.
     pub typed_weights: bool,
+    /// Whether the documents that are related to what a question names, and of
+    /// the kind that it asks for, come first.
+    #[serde(default)]
+    pub linked_first: bool,
     /// Where the graph takes part and the best documents are reranked: the
     /// score that the best must have for the question to count as answered.
     #[serde(default)]
@@ -127,7 +131,9 @@ impl Routing {
     /// does not matter.
     pub(crate) fn is_plain(&self) -> bool {
         let plans = [self.temporal, self.aggregate, self.relational];
-        plans.iter().all(|plan| *plan == self.factual) && self.factual.graph.is_none()
+        !self.linked_first
+            && plans.iter().all(|plan| *plan == self.factual)
+            && self.factual.graph.is_none()
     }
 }
 

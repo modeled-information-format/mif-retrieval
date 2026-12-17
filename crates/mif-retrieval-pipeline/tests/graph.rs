@@ -250,6 +250,58 @@ mod graph {
         assert_eq!(stages, all[..3]);
     }
 
+    /// What has a relationship with what is named comes first where it is of
+    /// the kind asked for, with more names before fewer, and nothing else moves.
+    #[test]
+    fn what_is_linked_and_of_the_kind_asked_for_comes_first() {
+        let edges = [
+            (30, "uses", 20),
+            (31, "uses", 20),
+            (31, "helps", 21),
+            (32, "uses", 20),
+        ];
+        let index = index("linked", &edges);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-linked.db");
+        let db = Connection::open(path).unwrap();
+        for (n, kind) in [
+            (30, "big-tool"),
+            (31, "big-tool"),
+            (32, "rule"),
+            (5, "big-tool"),
+        ] {
+            db.execute(
+                "UPDATE doc_meta SET entity_type = ?1 WHERE id = ?2",
+                [kind, id(n).as_str()],
+            )
+            .unwrap();
+        }
+        let embedder = Fixed(model());
+        let first = |text: &str, mode: Mode, on: bool| -> Vec<DocId> {
+            let routing = format!("linked_first = {on}\ndamping = 0.5\ntyped_weights = false\n");
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let searcher = searcher.with_routing(Routing::parse(&routing).unwrap());
+            let query = Query {
+                text: text.to_string(),
+                mode,
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+            found.take(5).collect()
+        };
+        let plain: Vec<DocId> = [1, 2, 3, 4, 5].map(id).to_vec();
+        let asked = "Which tools has Document 20?";
+        assert_eq!(first(asked, Mode::Auto, true), [20, 30, 31, 1, 2].map(id));
+        let both = "Which tool has Document 20 and Document 21?";
+        assert_eq!(first(both, Mode::Auto, true), [20, 21, 31, 30, 1].map(id));
+        // No kind, no name, switched off, and another mode.
+        assert_eq!(first("What has Document 20?", Mode::Auto, true), plain);
+        assert_eq!(first("Which tools are there?", Mode::Auto, true), plain);
+        assert_eq!(first(asked, Mode::Auto, false), plain);
+        assert_eq!(first(asked, Mode::Hybrid, true), plain);
+    }
+
     /// The date in a name is no date of the question.
     #[test]
     fn a_date_in_a_name_is_not_the_questions() {
