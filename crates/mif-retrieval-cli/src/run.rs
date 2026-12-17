@@ -159,6 +159,7 @@ impl RunArgs {
             let by_item = run_arm(arm.as_ref(), &corpus, rules, &items, &reviews, &embedded)?;
             scores.insert(arm.name().to_string(), by_item);
         }
+        recorded.check()?;
         let mut source = RunSource::new(
             &self.name,
             locked.commit.clone(),

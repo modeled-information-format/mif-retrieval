@@ -144,14 +144,20 @@ mod harness {
             let scores = score(item, &[], &ranking, &corpus, &rules);
             close(&scores, "all-evidence-recall@10", right);
         }
-        let holds = |item: &&GoldItem| {
-            item.hops.iter().flatten().any(|id| {
-                let window = Window::of_document(&corpus.get(id).unwrap().projection);
-                window.contains(item.as_of.unwrap())
-            })
-        };
-        let dated = || items.iter().filter(|item| item.as_of.is_some());
-        assert_eq!(dated().filter(holds).count(), dated().count());
+    }
+
+    #[test]
+    fn every_dated_question_has_a_document_that_held_that_day() {
+        for (name, folder) in [("fixture", "corpus"), ("proving", "proving/corpus")] {
+            let gold = read_gold(&repo().join(format!("eval/gold/{name}.jsonl"))).unwrap();
+            let corpus = Corpus::from_dir(&repo().join("fixtures").join(folder)).unwrap();
+            let window = |id: &DocId| Window::of_document(&corpus.get(id).unwrap().projection);
+            let dated = gold.iter().filter_map(|item| Some((item, item.as_of?)));
+            for (item, day) in dated {
+                let mut docs = item.hops.iter().flatten();
+                assert!(docs.any(|id| window(id).contains(day)), "{}", item.question);
+            }
+        }
     }
 
     #[test]
@@ -386,6 +392,9 @@ mod harness {
         let recorded = recorded();
         let error = recorded.embed_passages(&["never seen"]).unwrap_err();
         assert!(error.to_string().contains("eval-cache"), "{error}");
+        recorded.check().unwrap();
+        recorded.count_tokens("never seen");
+        assert!(recorded.check().is_err());
         let mut later = model();
         later.revision.replace_range(..1, "f");
         let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.recorded");

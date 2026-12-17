@@ -256,6 +256,28 @@ mod tests {
     }
 
     #[test]
+    fn a_question_type_may_not_lose_more_than_a_point() {
+        let line = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../eval/gold/fixture.jsonl"),
+        );
+        let item: GoldItem = serde_json::from_str(line.unwrap().lines().next().unwrap()).unwrap();
+        let lost = |mean: f64, question_type: QuestionType| {
+            let run = Measured {
+                items: std::slice::from_ref(&item),
+                scores: &scores(0.0, 0.0),
+                comparisons: &[comparison(question_type, mean, 1.0)],
+                latency: &[],
+                build: None,
+            };
+            GateSet::Fast.check(&run).1.len()
+        };
+        assert_eq!(lost(-0.01, item.question_type), 0);
+        assert_eq!(lost(-0.011, item.question_type), 1);
+        // Its own type was not compared.
+        assert_eq!(lost(0.0, QuestionType::Abstain), 1);
+    }
+
+    #[test]
     fn what_was_not_measured_has_failed() {
         let run = Measured {
             items: &[],

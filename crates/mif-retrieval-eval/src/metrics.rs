@@ -65,7 +65,9 @@ pub fn score(
             Window::of_document(&doc.projection).contains(day)
         };
         let gold: BTreeSet<&DocId> = item.hops.iter().flatten().filter(holds).collect();
-        for (name, value) in evidence(&gold, &ranked, &context) {
+        // With no gold document left there is nothing to find or to score.
+        let found = (!gold.is_empty()).then(|| evidence(&gold, &ranked, &context));
+        for (name, value) in found.into_iter().flatten() {
             add(name, value);
         }
     }

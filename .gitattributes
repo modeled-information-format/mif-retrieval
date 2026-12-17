@@ -1,2 +1,3 @@
 # Cached vectors: a JSON header, then raw floats
 eval/cache/*.bin binary
+eval/cache/*.recorded binary

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
@@ -56,6 +57,8 @@ pub struct Recorded {
     reranker: Option<ModelId>,
     model: Option<Box<dyn Embedder>>,
     entries: Arc<Mutex<Entries>>,
+    /// Whether a token count was asked for that is not recorded.
+    missed: AtomicBool,
 }
 
 impl Recorded {
@@ -67,6 +70,7 @@ impl Recorded {
             reranker: None,
             model: Some(model),
             entries: Arc::default(),
+            missed: AtomicBool::new(false),
         }
     }
 
@@ -103,7 +107,17 @@ impl Recorded {
                 vectors: header.vectors.into_iter().zip(vectors).collect(),
                 scores: header.scores,
             })),
+            missed: AtomicBool::new(false),
         })
+    }
+
+    /// Fails when a token count was asked for that is not recorded: counting
+    /// cannot fail, so what was made of it since is wrong.
+    pub fn check(&self) -> Result<(), EvalError> {
+        if self.missed.load(Ordering::Relaxed) {
+            return Err(unknown("token count").into());
+        }
+        Ok(())
     }
 
     /// Writes the file at `path`.
@@ -195,8 +209,13 @@ impl Embedder for Recorded {
                 Ok(vec![model.count_tokens(text)])
             },
         );
-        // An unknown text has no vector either, and asking for that fails.
-        count.map_or(text.len(), |count| count.into_iter().sum())
+        count.map_or_else(
+            |_| {
+                self.missed.store(true, Ordering::Relaxed);
+                text.len()
+            },
+            |count| count.into_iter().sum(),
+        )
     }
 
     fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
@@ -206,6 +225,10 @@ impl Embedder for Recorded {
             texts.iter().map(|text| digest(text, 64)).collect(),
             || {
                 let model = self.model.as_ref().ok_or_else(|| unknown("vector"))?;
+                // An arm counts the tokens of any passage that it returns.
+                for text in texts {
+                    self.count_tokens(text);
+                }
                 model.embed_passages(texts)
             },
         )
