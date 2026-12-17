@@ -78,12 +78,14 @@ pub fn score(
             "pivot-depth",
             count(pivot.map(|(_, hops)| *hops).max().unwrap_or(0)),
         );
-        if !graph.seeds.is_empty() {
-            add(
-                "amplification",
-                count(ranked.len()) / count(graph.seeds.len()),
-            );
-        }
+        let seeds = graph.seeds.len();
+        // With no seed the graph returned nothing, which amplifies nothing.
+        let factor = if seeds == 0 {
+            0.0
+        } else {
+            count(ranked.len()) / count(seeds)
+        };
+        add("amplification", factor);
     }
     scores
 }

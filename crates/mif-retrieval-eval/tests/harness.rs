@@ -10,7 +10,7 @@ mod harness {
     use mif_retrieval_eval::{
         AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER, Embedded,
         EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, Review,
-        RunSource, SearchMode, StoreIndex, read_gold, run_arm, score, summarize,
+        ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm, score, summarize,
     };
 
     fn repo() -> PathBuf {
@@ -285,7 +285,7 @@ mod harness {
         let arm = Bm25Arm::build(Path::new(":memory:"), &embedded).unwrap();
         let by_item = run_arm(&arm, &corpus, &rules, &items, &[], &embedded).unwrap();
         let scores = ArmScores::from([("bm25".to_string(), by_item)]);
-        let source = RunSource::new("fixture", None, &corpus, &items, &embedded).unwrap();
+        let source = RunSource::new("fixture", None, &corpus, &items, &[], &embedded).unwrap();
         assert!(Baseline::new(source.clone(), " ", &items, &scores).is_err());
         let baseline = Baseline::new(source.clone(), "a test", &items, &scores).unwrap();
         let path = folder("baseline").join("b.json");
@@ -327,8 +327,29 @@ mod harness {
         // An owner verdict changes no score; another document might.
         let mut reviewed = items.clone();
         reviewed[0].review = Some(Review::Accept);
-        let same = RunSource::new("fixture", None, &corpus, &reviewed, &embedded).unwrap();
+        let same = RunSource::new("fixture", None, &corpus, &reviewed, &[], &embedded).unwrap();
         assert_eq!(same, source);
+
+        // Dropping an entity link does change what linking is scored on.
+        let at = items.iter().position(|i| !i.entities.is_empty()).unwrap();
+        let record = ReviewRecord {
+            item: items[at].clone(),
+            verdict: Review::Accept,
+            accepted_links: Vec::new(),
+            note: None,
+            stale: false,
+        };
+        let relinked = RunSource::new("fixture", None, &corpus, &items, &[record], &embedded);
+        assert_ne!(relinked.unwrap().gold, source.gold);
+
+        // A score the run no longer has is a failure, with the rest reported.
+        let mut gone = scores.clone();
+        for value in gone.values_mut().flat_map(BTreeMap::values_mut) {
+            value.remove("ndcg@10");
+        }
+        let (_, failed) = baseline.check(&source, &items, &gone).unwrap();
+        assert_eq!(failed.len(), 4);
+        assert!(failed.iter().all(|l| l.contains("ndcg@10 is missing")));
         let moved = RunSource {
             documents: "another".to_string(),
             ..source.clone()

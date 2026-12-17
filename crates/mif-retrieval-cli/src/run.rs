@@ -103,6 +103,7 @@ impl RunArgs {
             locked.commit.clone(),
             &corpus,
             &items,
+            &reviews,
             &embedded,
         )?;
         let file = self

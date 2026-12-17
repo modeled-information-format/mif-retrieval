@@ -26,8 +26,8 @@ pub struct RunSource {
     pub corpus: String,
     /// The pinned commit, for a corpus kept in another repository.
     pub commit: Option<String>,
-    /// A digest of the gold set, without the verdicts and splits, which no
-    /// score depends on.
+    /// A digest of the gold set with the entity links it is scored on, and
+    /// without the verdicts and splits, which no score depends on.
     pub gold: String,
     /// A digest of the corpus's documents.
     pub documents: String,
@@ -44,6 +44,7 @@ impl RunSource {
         commit: Option<String>,
         documents: &Corpus,
         items: &[GoldItem],
+        reviews: &[ReviewRecord],
         embedded: &Embedded,
     ) -> Result<Self, EvalError> {
         let scored: Vec<GoldItem> = items
@@ -51,6 +52,7 @@ impl RunSource {
             .map(|item| GoldItem {
                 review: None,
                 split: Split::Tuning,
+                entities: accepted_links(item, reviews).to_vec(),
                 ..item.clone()
             })
             .collect();
@@ -390,8 +392,7 @@ impl Baseline {
                 .ok_or_else(|| EvalError::Gate(format!("arm '{arm}' did not run")))?;
             for ((question_type, _), members) in grouped.iter().filter(|((_, s), _)| s.is_none()) {
                 let name = format!("{arm}, {}", type_name(*question_type));
-                let worse = fallen(before, now, members, &at)
-                    .map_err(|metric| EvalError::Gate(format!("{name}: no {metric} score")))?;
+                let worse = fallen(before, now, members, &at);
                 let held = format!("{name}: no metric is worse than the baseline");
                 passed.extend(worse.is_empty().then_some(held));
                 failed.extend(worse.into_iter().map(|line| format!("{name}: {line}")));
@@ -401,27 +402,32 @@ impl Baseline {
     }
 }
 
-/// The metrics of one arm that are worse than `before` on `members`. Fails with
-/// the name of a metric the baseline has for an item and the run does not.
+/// The metrics of one arm that are worse than `before` on `members`, or that
+/// the baseline has for an item and the run does not.
 fn fallen(
     before: &BTreeMap<String, Vec<Option<f64>>>,
     now: &BTreeMap<String, Scores>,
     members: &[&GoldItem],
     at: &BTreeMap<&str, usize>,
-) -> Result<Vec<String>, String> {
+) -> Vec<String> {
     let mut lines = Vec::new();
     for (metric, old) in before {
         let Some(direction) = better(metric) else {
             continue;
         };
-        let mut differences = Vec::new();
+        let (mut differences, mut missing) = (Vec::new(), 0_usize);
         for item in members {
             let index = at.get(item.id.as_str());
             let Some(old) = index.and_then(|i| old.get(*i).copied().flatten()) else {
                 continue;
             };
-            let new = now.get(&item.id).and_then(|scores| scores.get(metric));
-            differences.push(new.ok_or_else(|| metric.clone())? - old);
+            match now.get(&item.id).and_then(|scores| scores.get(metric)) {
+                Some(new) => differences.push(new - old),
+                None => missing += 1,
+            }
+        }
+        if missing > 0 {
+            lines.push(format!("{metric} is missing for {missing} questions"));
         }
         let change = bootstrap(&differences);
         let worse = match direction {
@@ -435,7 +441,7 @@ fn fallen(
             ));
         }
     }
-    Ok(lines)
+    lines
 }
 
 /// Each metric's scores in the order of `items`.
