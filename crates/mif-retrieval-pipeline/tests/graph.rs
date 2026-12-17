@@ -295,7 +295,26 @@ mod graph {
         assert_eq!(first(asked, Mode::Auto, true), [20, 30, 31, 1, 2].map(id));
         let both = "Which tool has Document 20 and Document 21?";
         assert_eq!(first(both, Mode::Auto, true), [20, 21, 31, 30, 1].map(id));
-        // No kind, no name, switched off, and another mode.
+        // The relationship by its own words, without a kind, and before the kind.
+        assert_eq!(
+            first("What helps Document 21?", Mode::Auto, true),
+            [21, 31, 1, 2, 3].map(id)
+        );
+        // 32 uses Document 20 and is no tool: after the tool that does.
+        let both = "Which tools help Document 21 and use Document 20?";
+        assert_eq!(first(both, Mode::Auto, true), [20, 21, 31, 30, 32].map(id));
+        // Or by what it means, where the index knows that.
+        let meanings = |vector: &str| {
+            let sql = "INSERT OR REPLACE INTO index_meta VALUES ('meanings', ?1)";
+            db.execute(sql, [format!("{{\"helps\": [{vector}]}}")])
+                .unwrap();
+        };
+        meanings("[1.0, 0.0]");
+        let close = "Who is there for Document 21?";
+        assert_eq!(first(close, Mode::Auto, true), [21, 31, 1, 2, 3].map(id));
+        meanings("[0.0, 1.0]");
+        assert_eq!(first(close, Mode::Auto, true), plain);
+        // Neither, no name, switched off, and another mode.
         assert_eq!(first("What has Document 20?", Mode::Auto, true), plain);
         assert_eq!(first("Which tools are there?", Mode::Auto, true), plain);
         assert_eq!(first(asked, Mode::Auto, false), plain);

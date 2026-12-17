@@ -13,7 +13,7 @@ use globset::GlobSet;
 use mif_ontology::{CalibrationConfig, OntologyDefinition};
 use mif_retrieval_core::{
     DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Merge, MergeStatus, Passage, Scope,
-    Target, TypeText, resolve_edges, resolve_target, without_repeats,
+    Target, TypeText, kebab, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{DocRows, Index, Writer};
@@ -309,7 +309,8 @@ impl Indexer<'_> {
         update.flush()?;
         update.entity_types(&ontologies)?;
         self.merges(writer, build)?;
-        Ok(writer.put_index_meta(&meta)?)
+        writer.put_index_meta(&meta)?;
+        update.meanings(&ontologies)
     }
 
     /// Compares the entities, and proposes which two may be one.
@@ -721,6 +722,40 @@ impl Update<'_> {
         }
         self.missing = 0;
         Ok(())
+    }
+
+    /// Writes the vectors of what each relationship type in use means: of the
+    /// words of its name, and of those with its description in `ontologies`.
+    fn meanings(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<(), IngestError> {
+        let mut described: BTreeMap<String, &str> = BTreeMap::new();
+        let definitions: BTreeMap<_, _> = ontologies.iter().collect();
+        for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
+            if let Some(text) = said.get("description").and_then(|text| text.as_str()) {
+                described.entry(kebab(name)).or_insert(text);
+            }
+        }
+        let types = self.writer.edge_types()?;
+        let words = |name: &str| {
+            let name = name.rsplit(':').next().unwrap_or(name);
+            (name.replace('-', " "), described.get(name).copied())
+        };
+        let texts: Vec<[String; 2]> = types
+            .iter()
+            .map(|name| {
+                let (name, text) = words(name);
+                let full = format!("{name}: {}", text.unwrap_or_default());
+                [name, full]
+            })
+            .collect();
+        let each: Vec<&str> = texts.iter().flatten().map(String::as_str).collect();
+        let vectors = self.embedder.embed_passages(&each)?;
+        let pairs = vectors.chunks(2).map(<[Vec<f32>]>::to_vec);
+        Ok(self
+            .writer
+            .put_meanings(&types.into_iter().zip(pairs).collect())?)
     }
 
     /// Writes the entity types of `ontologies`, if they are not the same.

@@ -224,8 +224,8 @@ mod search {
         let linked = |n: usize, at: Option<&str>| -> Vec<String> {
             let docs = std::iter::once(id(n).parse().unwrap()).collect();
             let at = at.map(|at| Instant::parse(at).unwrap());
-            let found = index.linked(&docs, at, &who).unwrap().into_iter();
-            found.map(|(doc, _)| doc.to_string()).collect()
+            let found = index.linked(&docs, at, &who).unwrap();
+            found.values().flatten().map(ToString::to_string).collect()
         };
         // Either way round, and nothing of or by the other scope.
         assert_eq!(linked(0, None), [id(1)]);

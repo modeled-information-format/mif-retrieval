@@ -89,6 +89,8 @@ pub fn stems(text: &str) -> Vec<String> {
 fn stem(word: &str) -> String {
     let endings = ["ing", "ed", "es", "s", "e"].into_iter();
     let cut = endings
+        // "address" has no ending, and "addresses" has.
+        .filter(|ending| *ending != "s" || !word.ends_with("ss"))
         .filter_map(|ending| word.strip_suffix(ending))
         .find(|rest| rest.chars().count() >= 2);
     let cut = cut.unwrap_or(word);

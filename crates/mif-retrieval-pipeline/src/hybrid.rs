@@ -8,7 +8,7 @@ use mif_retrieval_graph::{RankGraph, RankOptions, Seeds, Tie, TypeWeights, Walke
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
-use crate::asked::Asked;
+use crate::asked::{Asked, Order};
 use crate::links::{links, named, without};
 use crate::route::route;
 use crate::support::{Stated, is_there, stated};
@@ -164,6 +164,7 @@ struct Understood {
     links: Vec<Link>,
     stated: Vec<Stated>,
     asked: Option<Asked>,
+    order: Order,
 }
 
 impl<'a> Searcher<'a> {
@@ -277,7 +278,7 @@ impl<'a> Searcher<'a> {
         let mut stages = StageTimes::default();
         let failed = |stage| move |error| PipelineError::Store { stage, error };
         self.begins(Stage::Understand)?;
-        let understood = stages
+        let mut understood = stages
             .time(Stage::Understand, || {
                 self.understand(query, vector, who, now)
             })
@@ -289,18 +290,19 @@ impl<'a> Searcher<'a> {
             concept_types: query.concept_types.clone(),
             at: (!query.include_expired).then_some(as_of),
         };
+        if let Some(asked) = &understood.asked {
+            let vector = stages.time(Stage::Embed, || self.embedder.embed_query(&asked.rest))?;
+            understood.order = stages
+                .time(Stage::Understand, || {
+                    asked.order(&vector, self.index, filter.at, who)
+                })
+                .map_err(failed(Stage::Understand))?;
+        }
         let Ranked {
             mut documents,
             graph,
             unsupported,
         } = self.candidates(query, vector, &understood, &filter, who, &mut stages)?;
-        let order = understood.asked.as_ref();
-        let order = order.map(|asked| asked.order(self.index, filter.at, who));
-        let order = order
-            .transpose()
-            .map_err(failed(Stage::Fuse))?
-            .unwrap_or_default();
-        order.apply(&mut documents);
         let reranked = match self.reranking {
             None => Reranked::Off,
             Some(reranking) => {
@@ -327,7 +329,7 @@ impl<'a> Searcher<'a> {
         self.weigh(best, factors, as_of, who)
             .and_then(|()| self.weigh(rest, factors, as_of, who))
             .map_err(failed(Stage::Fuse))?;
-        order.apply(&mut documents[first..]);
+        understood.order.apply(&mut documents[first..]);
         let graph = graph.map(|(graph, mut trace)| {
             trace.ties = graph.ties(documents.iter().map(|found| &found.doc));
             trace
@@ -374,7 +376,7 @@ impl<'a> Searcher<'a> {
         let lists = [dense, lexical];
         let Some(walk) = understood.plan.graph else {
             return Ok(Ranked {
-                documents: stages.time(Stage::Fuse, || fuse(&lists)),
+                documents: stages.time(Stage::Fuse, || best_of(&lists, &understood.order)),
                 graph: None,
                 unsupported: false,
             });
@@ -414,6 +416,7 @@ impl<'a> Searcher<'a> {
             links: Vec::new(),
             stated: Vec::new(),
             asked: None,
+            order: Order::default(),
         };
         match query.mode {
             Mode::Hybrid | Mode::Semantic => return Ok(understood),
@@ -501,7 +504,7 @@ impl<'a> Searcher<'a> {
             });
             hits.take(DEPTH).collect()
         };
-        let best = fuse(lists);
+        let best = best_of(lists, &Order::default());
         let (documents, walked) = match walk {
             Walk::Names => {
                 let mut walked = graph.rank(&seeds, self.routing.damping);
@@ -514,7 +517,10 @@ impl<'a> Searcher<'a> {
                 let mut walked = graph.rank(&seeds, self.routing.damping);
                 let near = hits(std::mem::take(&mut walked.documents));
                 let [dense, lexical] = lists;
-                (fuse(&[dense.clone(), lexical.clone(), near]), walked)
+                (
+                    best_of(&[dense.clone(), lexical.clone(), near], &understood.order),
+                    walked,
+                )
             },
             Walk::Neighbors => {
                 let first = best.iter().take(EXPANDED);
@@ -534,7 +540,7 @@ impl<'a> Searcher<'a> {
                     passage: found.passage,
                     score: found.score,
                 });
-                (fuse(&[best.collect(), near]), walked)
+                (best_of(&[best.collect(), near], &Order::default()), walked)
             },
         };
         let trace = Trace {
@@ -605,7 +611,15 @@ fn closest(hits: Vec<Hit>) -> Vec<Candidate> {
     candidates.collect()
 }
 
-/// The best [`DEPTH`] documents of `lists` by RRF.
+/// The first [`DEPTH`] documents of `lists`, by RRF and then by `order`.
+fn best_of(lists: &[Vec<Hit>], order: &Order) -> Vec<Candidate> {
+    let mut documents = fuse(lists);
+    order.apply(&mut documents);
+    documents.truncate(DEPTH);
+    documents
+}
+
+/// The documents of `lists`, best first by RRF.
 fn fuse(lists: &[Vec<Hit>]) -> Vec<Candidate> {
     // Each document with its best share so far, which says whose passage it has.
     let mut documents: HashMap<DocId, (Candidate, f64)> = HashMap::new();
@@ -627,7 +641,6 @@ fn fuse(lists: &[Vec<Hit>]) -> Vec<Candidate> {
     }
     let mut documents: Vec<Candidate> = documents.into_values().map(|(c, _)| c).collect();
     documents.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.doc.cmp(&b.doc)));
-    documents.truncate(DEPTH);
     documents
 }
 
@@ -681,6 +694,9 @@ mod tests {
             passage: PassageKey(i64::from(n)),
             score: -f64::from(n),
         });
-        assert_eq!(fuse(&[many.collect(), Vec::new()]).len(), DEPTH);
+        assert_eq!(
+            best_of(&[many.collect(), Vec::new()], &Order::default()).len(),
+            DEPTH
+        );
     }
 }
