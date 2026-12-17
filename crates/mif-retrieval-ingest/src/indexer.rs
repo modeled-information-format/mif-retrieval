@@ -45,9 +45,60 @@ pub struct Indexer<'a> {
     pub calibration: CalibrationConfig,
 }
 
+/// A document that is not in a folder, such as one of a release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Document {
+    /// Its path in the bundle it came from, which the targets of relationships
+    /// name.
+    pub path: String,
+    /// Its text, with its frontmatter.
+    pub markdown: String,
+    /// When it was retired, which is when it stops holding at the latest.
+    pub retired: Option<Instant>,
+}
+
+/// The documents of a release, or of another source that is not a folder.
+#[derive(Debug, Clone, Copy)]
+pub struct Batch<'a> {
+    /// Its documents.
+    pub documents: &'a [Document],
+    /// The folder of a bundle whose configuration and ontologies say how
+    /// relationship types are used, when there is one. None of its documents
+    /// are read.
+    pub definitions: Option<&'a Path>,
+    /// The commit the documents were made from, when it is known.
+    pub source_commit: Option<&'a str>,
+}
+
+/// What happened to a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It was not in the index.
+    Added,
+    /// Something of it was written.
+    Updated,
+    /// Nothing of it was.
+    Unchanged,
+}
+
+/// Where the documents of a run come from.
+enum Origin<'a> {
+    /// The files under a folder, which are all that the index is to hold.
+    Folder(&'a Path, Vec<String>),
+    /// Documents that were handed over. The index keeps all others.
+    Handed(Batch<'a>),
+}
+
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Build {
+    /// What happened to each document.
+    #[serde(skip)]
+    pub changes: BTreeMap<DocId, Change>,
+    /// Whether what the index says of itself has changed, apart from when it
+    /// was built.
+    #[serde(skip)]
+    pub index_changed: bool,
     /// Documents in the index now.
     pub documents: usize,
     /// Documents that were not in it before.
@@ -142,20 +193,78 @@ impl Indexer<'_> {
             });
         }
         let writer = index.writer()?;
+        let origin = Origin::Folder(root, paths);
+        self.update(&origin, &writer, &mut build, false)?;
+        writer.commit()?;
+        Ok(build)
+    }
+
+    /// Brings `index` up to date with `batch`, and removes nothing: what it
+    /// holds beyond the batch stays.
+    ///
+    /// The index is as it was when this fails, and it fails when a document
+    /// cannot be indexed.
+    pub fn load(&self, batch: Batch<'_>, index: &mut Index) -> Result<Build, IngestError> {
+        self.load_or_try(batch, index, false)
+    }
+
+    /// What [`Indexer::load`] would do. The index stays as it is, and no text
+    /// goes through the embedding model.
+    pub fn try_load(&self, batch: Batch<'_>, index: &mut Index) -> Result<Build, IngestError> {
+        self.load_or_try(batch, index, true)
+    }
+
+    fn load_or_try(
+        &self,
+        batch: Batch<'_>,
+        index: &mut Index,
+        trial: bool,
+    ) -> Result<Build, IngestError> {
+        let mut build = Build::default();
+        let writer = index.writer()?;
+        self.update(&Origin::Handed(batch), &writer, &mut build, trial)?;
+        if let Some(skipped) = build.report.skipped.first() {
+            return Err(IngestError::NotLoaded {
+                reason: skipped.problem.detail.clone(),
+                count: build.report.skipped.len(),
+            });
+        }
+        if !trial {
+            writer.commit()?;
+        }
+        Ok(build)
+    }
+
+    /// Writes what differs between the index and what it is to hold.
+    fn update(
+        &self,
+        origin: &Origin<'_>,
+        writer: &Writer<'_>,
+        build: &mut Build,
+        trial: bool,
+    ) -> Result<(), IngestError> {
         let before = writer.index_meta()?;
         let recorded = writer.documents()?;
-        let drafts = self.drafts(root, &paths, &writer, &recorded, &mut build.report)?;
+        let drafts = self.drafts(origin, writer, &recorded, &mut build.report)?;
         let known = Known::of(&drafts);
-        let ontologies = definitions(root)?;
-        let types = EdgeTypes::of_bundle(root, &ontologies)?;
+        let (bundle, commit) = match origin {
+            Origin::Folder(root, _) => (Some(*root), source_commit(root)),
+            Origin::Handed(batch) => (batch.definitions, batch.source_commit.map(str::to_string)),
+        };
+        let ontologies = bundle.map(definitions).transpose()?.unwrap_or_default();
+        let types = match bundle {
+            Some(bundle) => EdgeTypes::of_bundle(bundle, &ontologies)?,
+            None => EdgeTypes::default(),
+        };
 
         let mut update = Update {
-            writer: &writer,
+            writer,
             embedder: self.embedder,
             comparable: self.made_with_this_model(&before),
             moved: BTreeMap::new(),
             pending: Vec::new(),
             missing: 0,
+            trial,
         };
         // First, since it unties edges that the documents after it tie again.
         for (path, id) in &recorded {
@@ -180,17 +289,23 @@ impl Indexer<'_> {
                 edge_type: edge.edge_type.clone(),
                 target: edge.dst_raw.clone(),
             }));
-            update.put(rows, &mut build)?;
+            update.put(rows, build)?;
         }
+        build.documents = known.ids.len();
+        let meta = self.index_meta(commit, before.clone(), &known, &types);
+        let unchanged = IndexMeta {
+            built_at: before.built_at,
+            ..meta.clone()
+        };
+        build.index_changed = unchanged != before;
+        if trial {
+            return Ok(());
+        }
+        build.built_at = meta.built_at;
         update.flush()?;
         update.entity_types(&ontologies)?;
-        self.merges(&writer, &mut build)?;
-        build.documents = known.ids.len();
-        let meta = self.index_meta(root, before, &known, &types);
-        build.built_at = meta.built_at;
-        writer.put_index_meta(&meta)?;
-        writer.commit()?;
-        Ok(build)
+        self.merges(writer, build)?;
+        Ok(writer.put_index_meta(&meta)?)
     }
 
     /// Compares the entities, and proposes which two may be one.
@@ -226,7 +341,7 @@ impl Indexer<'_> {
 
     fn index_meta(
         &self,
-        root: &Path,
+        source_commit: Option<String>,
         before: IndexMeta,
         known: &Known,
         types: &EdgeTypes,
@@ -240,7 +355,7 @@ impl Indexer<'_> {
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
             type_weights: types.weights().clone(),
-            source_commit: source_commit(root),
+            source_commit,
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),
             pii_check: Some(self.reader.personal_data.as_str().to_string()),
@@ -282,8 +397,7 @@ impl Indexer<'_> {
     /// The documents that are to be in the index, each identifier once.
     fn drafts(
         &self,
-        root: &Path,
-        paths: &[String],
+        origin: &Origin<'_>,
         writer: &Writer<'_>,
         recorded: &[(String, DocId)],
         report: &mut BuildReport,
@@ -296,16 +410,50 @@ impl Indexer<'_> {
         let trusted =
             self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str());
         let mut drafts = Vec::new();
-        for path in paths {
-            match self.read(root, path, report) {
+        let paths: Vec<&str> = match origin {
+            Origin::Folder(_, paths) => paths.iter().map(String::as_str).collect(),
+            Origin::Handed(batch) => batch.documents.iter().map(|d| d.path.as_str()).collect(),
+        };
+        for (place, path) in paths.into_iter().enumerate() {
+            let read = match origin {
+                Origin::Folder(root, _) => self.read(root, path, report),
+                Origin::Handed(batch) => self.take(&batch.documents[place], writer, report),
+            };
+            match read {
                 Ok(draft) => drafts.extend(draft),
                 Err(error) => {
                     report.skip(path, &error);
                     let keep = trusted && !matches!(error, IngestError::PersonalData { .. });
-                    let id = by_path.get(path.as_str()).filter(|_| keep);
+                    let id = by_path.get(path).filter(|_| keep);
                     let rows = id.map(|id| writer.rows(id)).transpose()?.flatten();
                     drafts.extend(rows.and_then(|rows| self.keep(rows, report)));
                 },
+            }
+        }
+        if matches!(origin, Origin::Handed(_)) {
+            let handed: BTreeMap<&DocId, &str> = drafts
+                .iter()
+                .map(|d| (&d.meta.id, d.meta.source.as_str()))
+                .collect();
+            let taken = handed.iter().find_map(|(id, path)| {
+                let other = by_path
+                    .get(path)
+                    .filter(|other| !handed.contains_key(*other))?;
+                Some(IngestError::PathTaken {
+                    path: (*path).to_string(),
+                    id: id.to_string(),
+                    other: other.to_string(),
+                })
+            });
+            if let Some(error) = taken {
+                return Err(error);
+            }
+            let in_batch: BTreeSet<DocId> = handed.into_keys().cloned().collect();
+            for (_, id) in recorded {
+                let rows = writer
+                    .rows(id)?
+                    .filter(|rows| !in_batch.contains(&rows.meta.id));
+                drafts.extend(rows.and_then(|rows| self.keep(rows, report)));
             }
         }
         // Earlier rows are kept only until a valid file has the identifier.
@@ -352,10 +500,35 @@ impl Indexer<'_> {
             path: path.to_string(),
             source,
         })?;
-        let reading = self.reader.try_read(path, &text, report)?;
-        let meta = self
-            .extractor
-            .extract(&reading, content_hash(&text), report);
+        self.draft(path, &text, report)
+    }
+
+    /// The document `handed`, which holds at the latest until it was retired:
+    /// at first, if it was more than once.
+    fn take(
+        &self,
+        handed: &Document,
+        writer: &Writer<'_>,
+        report: &mut BuildReport,
+    ) -> Result<Option<Draft>, IngestError> {
+        let mut draft = self.draft(&handed.path, &handed.markdown, report)?;
+        if let Some((draft, retired)) = draft.as_mut().zip(handed.retired) {
+            let held = writer.rows(&draft.meta.id)?;
+            let ended = held.and_then(|rows| rows.meta.valid_until);
+            let ends = [draft.meta.valid_until, ended, Some(retired)];
+            draft.meta.valid_until = ends.into_iter().flatten().min();
+        }
+        Ok(draft)
+    }
+
+    fn draft(
+        &self,
+        path: &str,
+        text: &str,
+        report: &mut BuildReport,
+    ) -> Result<Option<Draft>, IngestError> {
+        let reading = self.reader.try_read(path, text, report)?;
+        let meta = self.extractor.extract(&reading, content_hash(text), report);
         Ok(meta.map(|meta| Draft {
             meta,
             from: From::File(Box::new(reading)),
@@ -461,26 +634,40 @@ struct Update<'a> {
     pending: Vec<(DocRows, Vec<Option<Vec<f32>>>)>,
     /// How many of those are not.
     missing: usize,
+    /// Whether nothing is to be embedded or written of a document.
+    trial: bool,
 }
 
 impl Update<'_> {
     /// Writes `rows` unless the index holds the same.
-    fn put(&mut self, rows: DocRows, build: &mut Build) -> Result<(), IngestError> {
+    fn put(&mut self, mut rows: DocRows, build: &mut Build) -> Result<(), IngestError> {
         let moved = self.moved.remove(&rows.meta.id);
         let in_place = moved.is_none();
         let old = match moved {
             Some(old) => Some(old),
             None => self.writer.rows(&rows.meta.id)?,
         };
+        // A document that a new release did not change stays as the release
+        // that last did left it.
+        let release = rows.meta.release.clone();
+        let earlier = old.as_ref().and_then(|old| old.meta.release.clone());
+        if release.is_some() && earlier.is_some() {
+            rows.meta.release = earlier;
+        }
+        let id = rows.meta.id.clone();
         if let Some(old) = &old {
             if in_place && self.comparable && old.same(&rows) {
                 build.unchanged += 1;
+                build.changes.insert(id, Change::Unchanged);
                 return Ok(());
             }
             build.updated += 1;
+            build.changes.insert(id, Change::Updated);
         } else {
             build.added += 1;
+            build.changes.insert(id, Change::Added);
         }
+        rows.meta.release = release;
         // A text that is the same has the same vector.
         let mut vectors: HashMap<String, Vec<f32>> = HashMap::new();
         if let Some(old) = old.filter(|_| self.comparable) {
@@ -496,7 +683,7 @@ impl Update<'_> {
         self.missing += missing(&known);
         build.embedded += missing(&known[..rows.passages.len()]);
         self.pending.push((rows, known));
-        if self.missing >= EMBED_AT_ONCE {
+        if self.missing >= EMBED_AT_ONCE && !self.trial {
             self.flush()?;
         }
         Ok(())

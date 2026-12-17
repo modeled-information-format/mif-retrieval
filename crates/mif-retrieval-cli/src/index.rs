@@ -114,16 +114,6 @@ impl IndexArgs {
         let embedder = models.load_embedder()?;
         let calibration =
             config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
-        if let Some(folder) = file.parent() {
-            create_private(folder).map_err(|e| {
-                CommandError::Settings(format!("cannot create '{}': {e}", folder.display()))
-            })?;
-        }
-        if !file.exists() {
-            create_private_file(&file).map_err(|e| {
-                CommandError::Settings(format!("cannot create '{}': {e}", file.display()))
-            })?;
-        }
         let indexer = Indexer {
             reader: Reader {
                 personal_data: check,
@@ -133,7 +123,7 @@ impl IndexArgs {
             ignore,
             calibration,
         };
-        let build = indexer.run(&root, &mut Index::open(&file)?)?;
+        let build = indexer.run(&root, &mut Index::create(&file)?)?;
         Ok((build, file))
     }
 }
@@ -170,26 +160,6 @@ fn logged(
         index_version: build.built_at,
     });
     result
-}
-
-/// Creates `folder` unless it is there, for the user alone: an index
-/// holds the text of the documents.
-fn create_private(folder: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
-}
-
-/// Creates the index file unless it is there, for the user alone. The files
-/// that SQLite puts beside it get the same permissions.
-fn create_private_file(file: &Path) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.append(true).create(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file).map(|_| ())
 }
 
 fn ignored(globs: &[String]) -> Result<GlobSet, CommandError> {

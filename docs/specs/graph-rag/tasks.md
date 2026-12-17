@@ -392,30 +392,30 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 4: Releases and the whole use case on one machine
 
-- [ ] 4.1 Add the source path to the release graph output
-  - [ ] 4.1.1 In a `mif-release` worktree, add each record's source path to `graph/records.jsonld`
+- [x] 4.1 Add the source path to the release graph output
+  - [x] 4.1.1 In a `mif-release` worktree, add each record's source path to `graph/records.jsonld`
         as an additive field (output version 0.1.0 to 0.2.0), with the output reference page and
         conformance fixtures updated, on a local branch that the loader branch of task 4.2 is
         based on (U3); its pull request is scale task S0.2
   - _Requirements: 17.1, 1.4, 20.3; Design: Target resolution, Upstream changes U3, Decision log
     D32_
 
-- [ ] 4.2 Write the retrieval-index loader on a mif-release branch
-  - [ ] 4.2.1 Add `mif-release-loader-retrieval-index` (loader `retrieval-index`) under
+- [x] 4.2 Write the retrieval-index loader on a mif-release branch
+  - [x] 4.2.1 Add `mif-release-loader-retrieval-index` (loader `retrieval-index`) under
         `mif-release`'s loader guide: crate, workspace entries, CLI registration, reference page
         `docs/reference/loaders/retrieval-index.md`, with path dependencies on the local
         `mif-retrieval` checkout
-  - [ ] 4.2.2 `describe` with its configuration keys; `plan` from `graph/records.jsonld` and
+  - [x] 4.2.2 `describe` with its configuration keys; `plan` from `graph/records.jsonld` and
         `index.json` statuses (create, update, unchanged by content hash, retire); `apply` through
         `mif-retrieval-ingest` with `valid_until` at `release.date`; `drift`; never delete
-  - [ ] 4.2.3 The conformance kit, including idempotency and `drift` straight after `apply`; the
+  - [x] 4.2.3 The conformance kit, including idempotency and `drift` straight after `apply`; the
         branch passes `mif-release`'s `just check`; the branch is neither merged nor pushed
         (Requirement 17.4)
   - _Requirements: 9.5, 17.1 to 17.4; Design: mif-release integration, Upstream changes U4,
     Decision log D23, D28_
 
-- [ ] 4.3 Write the fixture release profile
-  - [ ] 4.3.1 `fixtures/release/profile.yaml` for the fixture vault, modelled on `mif-release`'s
+- [x] 4.3 Write the fixture release profile
+  - [x] 4.3.1 `fixtures/release/profile.yaml` for the fixture vault, modelled on `mif-release`'s
         fixture profile, passing `mif-release check`
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 

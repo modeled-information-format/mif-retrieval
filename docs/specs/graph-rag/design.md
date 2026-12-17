@@ -1393,17 +1393,24 @@ repositories use the same `mif-rs` version (0.15.0); the branch runs
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)
   and the configuration: `index` (path of the index file), `scopes` (path of
-  `scopes.toml`), and `models` (path of `models.toml`).
+  `scopes.toml`), `models` (path of `models.toml`), `definitions` (a folder
+  whose `.mif/config.yaml` and `.mif/ontologies` give the inverses and weights
+  of relationship types, which no release carries; no record is read from it),
+  and `piiCheck`. Only `index` is required.
 - **`plan`** reads `graph/records.jsonld` for each record's projection and
   `index.json` for each record's `status`. Matching on the permanent key, it
   plans `create` (key absent from the index), `retire` (status `retired` and
-  the index row still valid), `unchanged` (same content hash as the indexed
-  row), and `update` (anything else). The release version is a file-level
-  value, so it never makes a record differ; a new release re-embeds only the
-  records whose content changed.
-- **`apply`** carries out the plan through `mif-retrieval-ingest`. A retired
-  record gets `valid_until` set to the manifest's `release.date`; nothing is
-  deleted. `index_meta.release_version` and each touched row's
+  the index row still valid), `unchanged` (the index holds the same), and
+  `update` (anything else). It asks the indexer (`Indexer::try_load`), which
+  works out every row and embeds nothing, so a plan is what `apply` writes: a
+  new scope rule or the new title of a related record is an update too, not
+  only another content hash. The release version is a file-level value, so it
+  never makes a record differ; the item `index` stands for it. A new release
+  re-embeds only the texts that changed.
+- **`apply`** carries out the plan through `mif-retrieval-ingest`
+  (`Indexer::load`), in one transaction. A retired record gets `valid_until`
+  set to the manifest's `release.date`, or keeps an earlier one; nothing is
+  deleted. A release with a record that cannot be indexed is not loaded. `index_meta.release_version` and each touched row's
   `doc_meta.release` record the release version.
 - **`drift`** lists every key whose index row differs from the release: rows
   missing, rows the release does not hold, content hashes that differ, and
@@ -1413,8 +1420,11 @@ repositories use the same `mif-rs` version (0.15.0); the branch runs
 Building a release needs a profile. The fixture vault gets
 `fixtures/release/profile.yaml`, mapping each fixture entity type to a
 contract and its status attribute (`proposed`, `active` to `accepted`,
-`superseded` and `retired` to `retired`), modelled on `mif-release`'s fixture
-profile.
+`superseded`, `rejected`, and `retired` to `retired`), modelled on
+`mif-release`'s fixture profile. A release also needs a notation for each record
+(`entity_id`) and a commit. The documents of the fixture vault have none, and
+the gold set and the baselines are tied to their text, so
+`fixtures/release/build.py` writes a copy of the vault with both.
 
 ### Evaluation harness (satisfies Requirements 13 to 15)
 

@@ -9,8 +9,8 @@ mod indexer {
     use mif_ontology::CalibrationConfig;
     use mif_retrieval_core::{AliasKind, DocId, Evidence, Instant, Merge, MergeStatus};
     use mif_retrieval_ingest::{
-        Build, Decision, Extractor, Indexer, IngestError, Ontologies, PersonalDataCheck, Reader,
-        ScopeRules, decide,
+        Batch, Build, Change, Decision, Document, Extractor, Indexer, IngestError, Ontologies,
+        PersonalDataCheck, Reader, ScopeRules, decide,
     };
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
     use mif_retrieval_store::{DocRows, Index};
@@ -102,23 +102,61 @@ mod indexer {
             std::fs::write(self.path(path), text.replace(from, to)).unwrap();
         }
 
-        fn try_run(&self, db: &str) -> Result<Build, IngestError> {
-            let indexer = Indexer {
+        fn indexer(&self, release: Option<&str>) -> Indexer<'_> {
+            Indexer {
                 reader: Reader {
                     personal_data: self.check,
                 },
                 extractor: Extractor {
                     scopes: ScopeRules::parse(&self.scopes, "test").unwrap(),
                     ontologies: Ontologies::default(),
-                    release: None,
+                    release: release.map(str::to_string),
                     indexed_at: Instant::now(),
                 },
                 embedder: &self.embedder,
                 ignore: self.ignore.clone(),
                 calibration: CalibrationConfig::default(),
+            }
+        }
+
+        /// Loads `documents` as the release `version`, or only tries to.
+        fn load(
+            &self,
+            version: &str,
+            documents: &[Document],
+            trial: bool,
+        ) -> Result<Build, IngestError> {
+            let mut index = Index::open(&self.folder.join("index.db")).unwrap();
+            let indexer = self.indexer(Some(version));
+            let batch = Batch {
+                documents,
+                definitions: None,
+                source_commit: None,
             };
+            let build = if trial {
+                indexer.try_load(batch, &mut index)
+            } else {
+                indexer.load(batch, &mut index)
+            };
+            index.check().unwrap();
+            build
+        }
+
+        /// The documents of the corpus at `paths`, as a release has them.
+        fn handed(&self, paths: &[&str]) -> Vec<Document> {
+            let document = |path: &&str| Document {
+                path: (*path).to_string(),
+                markdown: std::fs::read_to_string(self.path(path)).unwrap(),
+                retired: None,
+            };
+            paths.iter().map(document).collect()
+        }
+
+        fn try_run(&self, db: &str) -> Result<Build, IngestError> {
             let mut index = Index::open(&self.folder.join(db)).unwrap();
-            let build = indexer.run(&self.folder.join("corpus"), &mut index);
+            let build = self
+                .indexer(None)
+                .run(&self.folder.join("corpus"), &mut index);
             // The full-text tables hold what the passages hold.
             index.check().unwrap();
             build
@@ -570,5 +608,110 @@ mod indexer {
             assert_eq!(bench.run().report.skipped[0].path, "linked");
         }
         let _: DocId = bench.rows(POLLINATION).unwrap().meta.id;
+    }
+
+    fn counts(build: &Build) -> (usize, usize, usize, usize) {
+        (build.added, build.updated, build.unchanged, build.removed)
+    }
+
+    #[test]
+    fn a_release_is_loaded_and_what_it_does_not_hold_stays() {
+        let bench = Bench::new("release");
+        let mut documents = bench.handed(&[TAPE, POLLINATION]);
+        // Trying it says what would happen, and does nothing.
+        bench.embedder.broken.store(true, Ordering::Relaxed);
+        let trial = bench.load("1.0.0", &documents, true).unwrap();
+        bench.embedder.broken.store(false, Ordering::Relaxed);
+        assert_eq!(counts(&trial), (2, 0, 0, 0));
+        assert!(trial.index_changed);
+        assert!(bench.all("index.db").is_empty());
+
+        let first = bench.load("1.0.0", &documents, false).unwrap();
+        assert!(
+            first
+                .changes
+                .values()
+                .all(|change| *change == Change::Added)
+        );
+        // The practice uses the tape: a target is found by its path.
+        let rows = bench.all("index.db");
+        let uses = rows
+            .iter()
+            .flat_map(|r| &r.edges)
+            .find(|e| e.edge_type == "uses");
+        assert!(uses.unwrap().dst.is_some());
+
+        // The next release changes one, and does not hold the other.
+        documents.remove(1);
+        documents[0].markdown = documents[0]
+            .markdown
+            .replace("# Flower Tape", "# Flower Tape\n\nNew.");
+        let second = bench.load("1.1.0", &documents, false).unwrap();
+        assert_eq!(counts(&second), (0, 1, 1, 0));
+        let release = |path: &str| {
+            let rows = bench.all("index.db").into_iter();
+            rows.map(|r| r.meta)
+                .find(|m| m.source == path)
+                .unwrap()
+                .release
+        };
+        assert_eq!(release(TAPE).as_deref(), Some("1.1.0"));
+        assert_eq!(release(POLLINATION).as_deref(), Some("1.0.0"));
+        let mut index = Index::open(&bench.folder.join("index.db")).unwrap();
+        let version = index
+            .writer()
+            .unwrap()
+            .index_meta()
+            .unwrap()
+            .release_version;
+        assert_eq!(version.as_deref(), Some("1.1.0"));
+
+        // Nothing is written of what a release did not change.
+        let third = bench.load("1.2.0", &documents, false).unwrap();
+        assert_eq!(counts(&third), (0, 0, 2, 0));
+        assert_eq!(release(TAPE).as_deref(), Some("1.1.0"));
+    }
+
+    /// Requirement 9.5.
+    #[test]
+    fn a_retired_document_stops_holding_when_it_was_first_retired() {
+        let bench = Bench::new("retired");
+        let mut documents = bench.handed(&[TAPE]);
+        bench.load("1.0.0", &documents, false).unwrap();
+        let day = |text: &str| Some(Instant::parse(text).unwrap());
+        let until = || bench.all("index.db")[0].meta.valid_until;
+        assert_eq!(until(), None);
+        documents[0].retired = day("2026-05-01");
+        bench.load("1.1.0", &documents, false).unwrap();
+        assert_eq!(until(), day("2026-05-01"));
+        // It is retired in the next release too, and that changes nothing.
+        documents[0].retired = day("2026-06-01");
+        let again = bench.load("1.2.0", &documents, false).unwrap();
+        assert_eq!(counts(&again), (0, 0, 1, 0));
+        assert_eq!(until(), day("2026-05-01"));
+        // It is taken back into use.
+        documents[0].retired = None;
+        bench.load("1.3.0", &documents, false).unwrap();
+        assert_eq!(until(), None);
+    }
+
+    #[test]
+    fn a_release_is_loaded_whole_or_not_at_all() {
+        let bench = Bench::new("whole");
+        let mut documents = bench.handed(&[TAPE, POLLINATION]);
+        documents[1].markdown = "no frontmatter".to_string();
+        let error = bench.load("1.0.0", &documents, false).unwrap_err();
+        assert!(
+            matches!(error, IngestError::NotLoaded { count: 1, .. }),
+            "{error}"
+        );
+        assert!(bench.all("index.db").is_empty());
+
+        bench.load("1.0.0", &bench.handed(&[TAPE]), false).unwrap();
+        let mut other = bench.handed(&[POLLINATION]);
+        other[0].path = TAPE.to_string();
+        let error = bench.load("1.1.0", &other, false).unwrap_err();
+        assert!(matches!(error, IngestError::PathTaken { .. }), "{error}");
+        assert_eq!(bench.all("index.db").len(), 1);
     }
 }

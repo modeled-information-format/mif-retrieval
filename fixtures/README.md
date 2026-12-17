@@ -1,5 +1,7 @@
 # Fixtures
 
+`release/` holds what `mif-release` needs to release the first corpus below.
+
 There are two corpora: `corpus/`, below, is small and written by hand for
 tests and the fast suite; [`proving/`](proving/README.md) is larger and built
 by a script to measure retrieval over facts that change.

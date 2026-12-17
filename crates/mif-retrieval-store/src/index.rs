@@ -34,6 +34,18 @@ impl Index {
         Self::opened(path, conn)
     }
 
+    /// Opens the index at `path` as [`Index::open`] does. When there is none,
+    /// the file and the folders above it are made for the user alone: an index
+    /// holds the text of the documents. The files that `SQLite` puts beside it
+    /// get the same permissions.
+    pub fn create(path: &Path) -> Result<Self, StoreError> {
+        create_private(path).map_err(|source| StoreError::Create {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Self::open(path)
+    }
+
     /// Opens the index at `path` for reading only: nothing is created,
     /// migrated, or written, whatever a later statement asks.
     pub fn open_read_only(path: &Path) -> Result<Self, StoreError> {
@@ -78,6 +90,26 @@ impl Index {
         }
         Ok(())
     }
+}
+
+/// Makes the file `path` and the folders above it for the user alone, unless
+/// they are there.
+fn create_private(path: &Path) -> std::io::Result<()> {
+    if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(folder)?;
+    }
+    if path.exists() {
+        return Ok(());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map(|_| ())
 }
 
 /// Connects to the file and refuses one this release cannot read.

@@ -80,6 +80,25 @@ pub enum IngestError {
         /// The folder.
         root: String,
     },
+    /// A document that was handed over is at the path of another that the index
+    /// keeps.
+    #[error("'{path}' is the path of {other} in the index, and {id} cannot have it too")]
+    PathTaken {
+        /// The path.
+        path: String,
+        /// The document that is handed over.
+        id: String,
+        /// The document that has the path.
+        other: String,
+    },
+    /// Documents that were handed over cannot be indexed, so none was.
+    #[error("{count} documents cannot be indexed, so nothing was; the first: {reason}")]
+    NotLoaded {
+        /// How many.
+        count: usize,
+        /// Why the first cannot.
+        reason: String,
+    },
     /// No merge has this identifier.
     #[error("there is no merge '{id}'; `mif-retrieval entities merges` lists them")]
     NoMerge {
@@ -110,6 +129,8 @@ impl ToProblem for IngestError {
             Self::NoMerge { .. } => ("no-merge", "No such merge"),
             Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),
             Self::NoDocuments { .. } => ("no-documents", "Nothing to index"),
+            Self::NotLoaded { .. } => ("not-loaded", "Documents cannot be indexed"),
+            Self::PathTaken { .. } => ("path-taken", "Path of another document"),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),
             Self::Scopes { .. } => ("invalid-scopes", "Invalid scope rules"),
             Self::Invalid { .. } => ("invalid-mif", "Invalid MIF document"),
