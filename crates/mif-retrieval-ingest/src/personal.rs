@@ -59,7 +59,7 @@ static DETECTORS: [Detector; 5] = [
     (
         FindingKind::Telephone,
         LazyLock::new(|| {
-            Regex::new(r"(?:1[ .-])?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}[ .-])[2-9]\d{2}[ .-]\d{4}").ok()
+            Regex::new(r"(?:1[ .-])?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}[ .-])\d{3}[ .-]\d{4}").ok()
         }),
         |_| true,
     ),
@@ -190,6 +190,8 @@ mod tests {
             ("<mailto:ana@example.com>", FindingKind::Email),
             ("call 212-555-0143.", FindingKind::Telephone),
             ("call (212) 555-0143", FindingKind::Telephone),
+            // Never issued, but written as a telephone number.
+            ("call (555) 010-0142", FindingKind::Telephone),
             ("call 1 212 555 0143", FindingKind::Telephone),
             ("call +1 212 555 0143", FindingKind::Telephone),
             ("[call](tel:+442079460958)", FindingKind::Telephone),

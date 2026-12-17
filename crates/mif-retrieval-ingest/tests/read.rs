@@ -9,8 +9,10 @@ mod read {
 
     const PATH: &str = "growers/notes/n.md";
 
-    const ALL_KINDS: [FindingKind; 4] = [
+    /// What `board/notes/invented-contacts.md` lists.
+    const CONTACTS: [FindingKind; 5] = [
         FindingKind::Email,
+        FindingKind::Telephone,
         FindingKind::Telephone,
         FindingKind::SocialSecurityNumber,
         FindingKind::PaymentCard,
@@ -77,7 +79,7 @@ mod read {
                     .iter()
                     .map(|f| f.kind)
                     .collect();
-                assert_eq!(kinds, ALL_KINDS);
+                assert_eq!(kinds, CONTACTS);
             } else {
                 assert!(flagged.is_empty(), "{flagged:?}");
             }
