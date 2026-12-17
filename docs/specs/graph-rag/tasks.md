@@ -145,7 +145,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.4, 13.5, 13.7, 14.1, 14.3, 14.4, 14.5, 15.1; Design: Arms, Metrics,
     Statistics, Sanity runs, Where it runs, Decision log D16, D32_
 
-- [ ] 0.6 Phase 0 gate: the harness runs in `just check` and `just eval-full`, the owner has accepted
+- [x] 0.6 Phase 0 gate: the harness runs in `just check` and `just eval-full`, the owner has accepted
       the gold set, and
       baselines for arms 1 to 3 are recorded for both corpora
   - _Requirements: 13, 14; Design: Gates_
