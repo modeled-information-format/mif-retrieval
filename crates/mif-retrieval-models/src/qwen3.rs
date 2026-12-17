@@ -118,3 +118,29 @@ impl Reranker for Qwen3Reranker {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Models, RerankerEntry};
+
+    #[test]
+    #[ignore = "loads a model"]
+    fn no_marker_in_a_text_is_read_as_one() {
+        let models = Models::built_in().unwrap();
+        let RerankerEntry::Qwen3Reranker(id) = &models.rerankers["Qwen3-Reranker-0.6B"] else {
+            unreachable!()
+        };
+        let files = Checkpoint::open(id).unwrap();
+        let file: serde_json::Value = files.json("tokenizer.json").unwrap();
+        let tokens = files.tokenizer().unwrap();
+        let markers = file["added_tokens"].as_array().unwrap();
+        assert!(markers.len() > 20);
+        for marker in markers {
+            let (text, id) = (marker["content"].as_str().unwrap(), &marker["id"]);
+            let id = u32::try_from(id.as_u64().unwrap()).unwrap();
+            assert_eq!(tokens.ids(text, true).unwrap(), [id]);
+            assert!(!tokens.ids(text, false).unwrap().contains(&id), "{text}");
+        }
+    }
+}

@@ -108,7 +108,21 @@ impl<'a> Checkpoint<'a> {
                 ..TruncationParams::default()
             }))
             .map_err(|e| self.unusable(file, &e))?;
-        let mut plain = counting.clone();
+        // Only markers that the file calls special can be read as text, and it
+        // does not call all of them that (`<think>`, for example).
+        let mut json: serde_json::Value = self.json(file)?;
+        let added = json.get_mut("added_tokens").and_then(|t| t.as_array_mut());
+        for marker in added.into_iter().flatten() {
+            if let Some(special) = marker.get_mut("special") {
+                *special = true.into();
+            }
+        }
+        let mut plain =
+            Tokenizer::from_bytes(json.to_string()).map_err(|e| self.unusable(file, &e))?;
+        plain.with_padding(None);
+        plain
+            .with_truncation(None)
+            .map_err(|e| self.unusable(file, &e))?;
         plain.set_encode_special_tokens(true);
         Ok(Tokens {
             counting,
