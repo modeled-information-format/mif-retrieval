@@ -7,6 +7,7 @@ mod error;
 mod index;
 mod meta;
 mod schema;
+mod text;
 
 pub use error::StoreError;
 pub use index::Index;

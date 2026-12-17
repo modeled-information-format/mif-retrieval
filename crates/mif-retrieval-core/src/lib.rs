@@ -26,7 +26,7 @@ pub use error::CoreError;
 pub use ids::{DocId, Principal, Scope};
 pub use instant::Instant;
 pub use kebab::kebab;
-pub use meta::{DocMeta, IndexMeta};
+pub use meta::{DocMeta, IndexMeta, Passage, Section};
 pub use reader::{
     AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
 };

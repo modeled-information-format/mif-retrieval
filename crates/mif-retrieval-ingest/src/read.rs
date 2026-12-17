@@ -52,6 +52,8 @@ pub struct Reading {
     pub document: ReadDocument,
     /// The number of personal-data findings.
     pub personal_data: usize,
+    /// The line of the file on which the content starts, from 1.
+    pub first_line: usize,
 }
 
 impl Reader {
@@ -92,9 +94,17 @@ impl Reader {
                         removed_bytes,
                     });
                 }
+                let lines = |text: &str| text.matches('\n').count();
+                // The body is the end of the file, and sanitizing keeps its
+                // lines; the content is the body without blank ones around it.
+                let blank = document.body.len() - document.body.trim_start().len();
+                let first_line = 1
+                    + lines(&visible).saturating_sub(lines(&document.body))
+                    + lines(&document.body[..blank]);
                 Some(Reading {
                     document,
                     personal_data: count,
+                    first_line,
                 })
             },
             Err(error) => {

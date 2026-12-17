@@ -1592,6 +1592,7 @@ name = "mif-retrieval-ingest"
 version = "0.1.0"
 dependencies = [
  "globset",
+ "mif-embed",
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",

@@ -114,3 +114,39 @@ pub struct IndexMeta {
     /// When the build finished.
     pub built_at: Option<Instant>,
 }
+
+/// A section of a document as it is written: one row of `sections`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    /// The heading; none for text before the first one.
+    pub heading: Option<String>,
+    /// The Markdown, heading line included.
+    pub text: String,
+    /// The first line in the document's file, from 1.
+    pub start_line: usize,
+    /// The last line.
+    pub end_line: usize,
+}
+
+/// A unit of text to search: one row of `passages`, without its vector.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passage {
+    /// The position of its section in the document; none for the summary.
+    pub section: Option<usize>,
+    /// The heading of its section.
+    pub heading: Option<String>,
+    /// What the document and section are about.
+    pub header: String,
+    /// The passage's own text.
+    pub body: String,
+}
+
+impl Passage {
+    /// The text that is embedded and reranked: the header, then the body.
+    pub fn text(&self) -> String {
+        if self.header.is_empty() {
+            return self.body.clone();
+        }
+        format!("{}\n{}", self.header, self.body)
+    }
+}

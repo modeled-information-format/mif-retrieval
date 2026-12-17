@@ -462,7 +462,11 @@ Related: {type} {target title}; {type} {target title}; …   (up to 6, frontmatt
 ```
 
 The header is capped at 64 tokens of the active embedder's tokenizer, dropping
-relationship lines first and then the namespace. Passages come from
+relationship lines first (from the last) and then the namespace, then words
+from the end of the title or the heading, whichever is longer. A relationship
+is named only when its target has the document's own scope, because whoever
+reads the document reads its headers, and so would read the title of a
+document they may not see. Passages come from
 `mif_embed::passages::passages`, which takes a token-counting function, so it
 is called with the active embedder's `count_tokens` (level 1 to 3 headings,
 about 200-token packing, 32-token overlap, 256-token maximum, Relationships
