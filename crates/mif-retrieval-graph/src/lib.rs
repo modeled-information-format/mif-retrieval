@@ -1,4 +1,39 @@
-//! Graph loading, traversal primitives, and personalized PageRank for mif-retrieval.
+//! The graph of typed relationships of mif-retrieval, and the questions it
+//! answers exactly: a neighborhood, the shortest paths between two documents,
+//! the relationships of a document, the lines that rest on one that changed,
+//! and what changed over a period.
 //!
-//! Filled in by later tasks of the concept plan
-//! (`docs/specs/graph-rag/tasks.md`); empty in the phase 0 skeleton.
+//! A [`Graph`] is loaded per query, for one principal and one instant. Its
+//! primitives are ports of the Obsidian plugin's, at the commit in
+//! `eval/plugin.lock`; `docs/reference/plugin-parity.md` lists what differs.
+//! Personalized PageRank is added by phase 3 of the concept plan.
+
+mod changes;
+mod claims;
+mod dependents;
+mod error;
+mod fold;
+mod graph;
+mod neighborhood;
+mod paths;
+mod pattern;
+mod relationships;
+mod standing;
+mod walk;
+
+pub use changes::{Change, ChangeKind, Changes, EndReason};
+pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
+pub use dependents::{Dependent, Dependents, Texts, Via};
+pub use error::GraphError;
+pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};
+pub use graph::{Direction, Follow, Graph, Page};
+pub use neighborhood::{
+    MAX_NEIGHBORHOOD_DEPTH, MAX_NEIGHBORHOOD_EDGES, MAX_NEIGHBORHOOD_NODES, Neighborhood, Omitted,
+    Reached, TypedEdge,
+};
+pub use paths::{MAX_HOPS, MAX_PATHS, Paths, Step, Way};
+pub use relationships::{
+    Combine, Counts, MAX_DEPTH, MAX_PATH_STEPS, MAX_RELATIONSHIPS, PathStep, Related,
+    RelationshipQuery, Relationships, Summary,
+};
+pub use standing::Standing;

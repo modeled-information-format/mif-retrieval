@@ -214,7 +214,7 @@ impl Writer<'_> {
     }
 }
 
-fn edge(row: &Row<'_>) -> Result<Edge, StoreError> {
+pub fn edge(row: &Row<'_>) -> Result<Edge, StoreError> {
     let origin: String = row.get("origin")?;
     let origin = EdgeOrigin::ALL
         .into_iter()

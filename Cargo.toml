@@ -43,7 +43,9 @@ tokenizers = { version = "0.23.1", default-features = false, features = ["progre
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
+fancy-regex = { version = "0.19.2", default-features = false, features = ["std", "unicode", "perf"] }
 globset = { version = "0.4.22", default-features = false }
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled", "fallible_uint"] }
 thiserror = "2.0.18"

@@ -1,10 +1,10 @@
 //! The SQLite index of mif-retrieval: schema, migrations, full-text and vector search.
 //!
-//! Every search and read takes the principal it is for. The graph is added by
-//! later tasks of the concept plan (`docs/specs/graph-rag/tasks.md`).
+//! Every search and read takes the principal it is for.
 
 mod entities;
 mod error;
+mod graph;
 mod index;
 mod meta;
 mod rows;
@@ -14,6 +14,7 @@ mod text;
 
 pub use entities::EntityRow;
 pub use error::StoreError;
+pub use graph::GraphDoc;
 pub use index::Index;
 pub use meta::Writer;
 pub use rows::DocRows;

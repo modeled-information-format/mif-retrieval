@@ -200,8 +200,8 @@ flowchart LR
 | `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (MiniLM through `mif-embed`, gte-modernbert-base, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
 | `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
 | `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
-| `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, PPR | 7, 8 |
-| `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, supersession folding, claim checks, changes | 4 to 10 |
+| `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, changes, standing and supersession folding, PPR | 7, 8, 9 |
+| `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, claim checks | 4 to 10 |
 | `mif-retrieval-mcp` | The MCP server on rmcp 3.13 over standard input and output | 12 |
 | `mif-retrieval-eval` | Gold-set generator, arms runner, metrics, statistics, calibration, gates, reports | 13, 14, 15 |
 | `mif-retrieval-cli` | The `mif-retrieval` binary | All |
@@ -799,6 +799,44 @@ A hidden node (expired or not yet valid at the instant, unless
 `include_expired`) is never expanded through; the start node is never hidden.
 Unresolved edges are counted in `omitted.unresolved`. Responses are not
 shrunk by a character limit inside the engine; the MCP layer pages instead.
+
+```rust
+impl Graph {
+    pub fn load(index: &Index, who: &Principal, at: Instant) -> Result<Self, GraphError>;
+    pub fn neighborhood(&self, start: &DocId, depth: usize, nodes: usize, follow: &Follow)
+        -> Result<Neighborhood, GraphError>;
+    pub fn paths(&self, from: &DocId, to: &DocId, max_hops: usize, limit: usize, follow: &Follow)
+        -> Result<Paths, GraphError>;
+    pub fn relationships(&self, query: &RelationshipQuery) -> Result<Relationships, GraphError>;
+    pub fn dependents(&self, texts: &Texts, changed: &DocId, old_lines: &[String],
+        include_expired: bool, page: Page) -> Result<Dependents, GraphError>;
+    pub fn changes(&self, since: Instant, until: Instant, filter: &Filter, page: Page) -> Changes;
+    pub fn standing(&self, id: &DocId) -> Option<Standing>;
+    pub fn current_version(&self, id: &DocId) -> Option<&DocId>;
+    pub fn fold<T>(&self, hits: Vec<(DocId, T)>, options: &FoldOptions) -> Folded<T>;
+}
+pub struct Follow { pub types: Vec<String>, pub direction: Option<Direction>, pub include_expired: bool }
+pub struct Page { pub limit: usize, pub offset: usize }
+```
+
+What the graph holds, and where it goes further than the plugin:
+
+- The primitives follow the typed relationships: the edges of origins
+  `relationship` and `body-link`. The plugin reads only the first; a body link
+  is stored only where no frontmatter relationship has its target. Entity
+  references, citations, and lineage are for PPR.
+- A derived inverse is not followed: each authored edge is already read from
+  both of its ends, so following both would count it twice. Only supersession
+  reads one, so that a document which declares `superseded-by` is superseded.
+- An edge outside its own `metadata` window at the instant is treated as one
+  that leads to a hidden node.
+- An edge of a document that the principal may not see is not loaded. One that
+  leads to such a document is unresolved, exactly as one that leads nowhere,
+  so an answer does not tell that the document exists.
+- `dependents` leaves out, unless `include_expired`, the documents that are
+  history: expired, not yet valid, or superseded.
+- A title is the document's, else its file name without `.md`.
+- A limit above its maximum is read as the maximum.
 
 **Parity** (Requirement 7.5) compares node sets, edge sets, path sets, and the
 normative orders above with the plugin's test expectations from

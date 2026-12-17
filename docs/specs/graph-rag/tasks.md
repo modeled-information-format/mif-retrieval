@@ -285,19 +285,19 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 6.1, 6.2, 18.1 to 18.4; Design: Entity linking and merge proposals, Calibration,
     Decision log D25_
 
-- [ ] 2.3 Implement the graph primitives
-  - [ ] 2.3.1 Graph loading per query, masked at the instant (edge validity as the intersection of
+- [x] 2.3 Implement the graph primitives
+  - [x] 2.3.1 Graph loading per query, masked at the instant (edge validity as the intersection of
         its endpoints' validity and its own `metadata` window) and scoped to the principal, on
         `petgraph`
-  - [ ] 2.3.2 `expand_neighborhood`, `find_path`, `list_relationships` (including `path_to`,
+  - [x] 2.3.2 `expand_neighborhood`, `find_path`, `list_relationships` (including `path_to`,
         `neighbor_counts`, and `counts_only`), `list_dependents`, `list_changes`, with the caps and
         normative orders in the design
-  - [ ] 2.3.3 Validity, standing, `currentVersion`, and supersession folding
+  - [x] 2.3.3 Validity, standing, `currentVersion`, and supersession folding
   - _Requirements: 7.1 to 7.4, 9.1 to 9.3, 11.2; Design: Graph primitives, Validity, freshness,
     and trust, Decision log D12_
 
 - [ ] 2.4 Prove parity with the plugin
-  - [ ] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
+  - [x] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
         `tests/mcp-graph.test.ts`, and `tests/validity.test.ts` with their fixture notes into Rust
         tests
   - [ ] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
