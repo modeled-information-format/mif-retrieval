@@ -149,6 +149,8 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned vault and the proving vault, and also requires that the graph arm does not score below arm 4 on the pinned vault alone. The pinned vault has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
 | D35 | Structured JSON logs on standard error from phase 1, built from a fixed set of fields, with no query or document text at any level; events from libraries are dropped | Owner (dropping library events derived from review) |
 | D39 | The creator of an index governs personal data in it: `pii.check` is `off`, `report`, or `block` per index, and `off` by default. Only `block` keeps a document out | Owner (2026-12-16) |
+| D41 | Phase 1 is accepted although its upgrade gate failed on certainty: single-hop recall@10 rose by 2.1 points on `design-patterns-for-ai`, 8 questions better and 3 worse of 120, p = 0.113 where the gate asks for p < 0.05. On the proving vault it rose by 1.2 points, p = 0.015. The gate itself stays as written | Owner, 2026-12-16 |
+| D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving vault were recorded again | Owner, 2026-12-16 |
 
 ## Architecture
 
@@ -997,8 +999,9 @@ accepted.
 1. BM25: SQLite FTS5 over passage header and body.
 2. Dense.
 3. Hybrid: arms 1 and 2 fused by RRF at constant 60.
-4. Arm 3 plus the configured reranker (the baseline). With none, the default,
-   it is arm 3.
+4. The search of this repository on its own index (`pipeline` in reports),
+   without a reranker by default. With `--rerank`, `reranked` is the same search
+   with one.
 5. Arm 4 plus one-hop typed expansion: the top 10 of arm 3 are expanded one hop
    over valid typed edges, the neighbors ranked by edge weight times the
    seed's fused score, fused with arm 3 by RRF, then reranked.
@@ -1028,6 +1031,7 @@ equally.
 - Path correctness, for arms 5 to 7 only: the share of 2-hop items whose gold
   path's edges all appear among the edges the arm returned.
 - Entity-linking accuracy against each item's accepted gold entity links.
+- The gold documents of a question about a day are those that held on it (D42).
 - Evidence recall and precision: the documents in the assembled context (at
   most 2,000 tokens) against the gold hop documents (D26).
 - Abstention accuracy on negative items, leakage@k per principal, and

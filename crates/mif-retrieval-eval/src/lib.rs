@@ -11,11 +11,14 @@ mod bm25;
 mod config;
 mod corpus;
 mod error;
+mod gates;
 mod generate;
 mod gold;
 mod graph;
 mod judge;
 mod metrics;
+mod pipeline;
+mod recorded;
 mod report;
 mod review;
 mod split;
@@ -24,13 +27,13 @@ mod templates;
 mod vectors;
 
 pub use arms::{
-    Arm, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, RerankArm, StoreArm,
-    StoreIndex,
+    Arm, Asked, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
 };
 pub use bm25::{Bm25, Hit, estimate_tokens};
 pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};
 pub use corpus::{Corpus, CorpusDoc, require_checkout};
 pub use error::EvalError;
+pub use gates::{GateSet, Measured};
 pub use generate::{Generated, TemplateCount, generate};
 pub use gold::{
     EntityLink, GoldItem, PathEdge, QuestionType, Review, Split, Template, read_gold, to_jsonl,
@@ -38,6 +41,8 @@ pub use gold::{
 pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
 pub use mif_store::SearchMode;
+pub use pipeline::{PipelineArm, PipelineIndex};
+pub use recorded::Recorded;
 pub use report::{
     ArmScores, Baseline, BuildCost, Comparison, Group, Latency, Reranking, RunReport, RunSource,
     run_arm, summarize,

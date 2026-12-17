@@ -191,7 +191,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 1.4.3 Write `sections` and `passages` (the triggers fill `passage_fts`)
   - _Requirements: 4.3; Design: Contextual headers_
 
-- [ ] 1.5 Implement the models
+- [x] 1.5 Implement the models
   - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
         `dirs::cache_dir()/mif/models`, and the tensor-name check at load
   - [x] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
@@ -202,8 +202,9 @@ Its acceptance, task 4.5, is the entry condition of the
         reference, commit them, and test cosine of at least 0.999 (scores within 1e-3) and
         repeat-call stability for `Qwen3Reranker`
   - [x] 1.5.4 Model mismatch refusal at query time
-  - [ ] 1.5.5 `just eval-cache` writing the fixture's cached vectors with its content hash, and
-        `eval-ci` reading them with `MiniLmCrossEncoder` and failing on a stale hash
+  - [x] 1.5.5 `just eval-cache` writing what the embedder and `MiniLmCrossEncoder` say about the
+        fixture, each answer under the digest of its text, and `eval-ci` running the pipeline on
+        that and failing on a text that is not there
   - _Requirements: 3.4, 5.1, 14.5; Design: Models, Using Qwen3 in candle 0.11, Cached vectors, Decision
     log D8, D9, D10, D24_
 
@@ -242,17 +243,16 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 5.1 to 5.4, 9.4, 15.2; Design: Validity, freshness, and trust, Reranker choice,
     Decision log D10, D11_
 
-- [ ] 1.9 Implement logging
+- [x] 1.9 Implement logging
   - [x] 1.9.1 The event types in `mif-retrieval-core`; the JSON writer for standard error or
         `--log-file`, `--log-level`, no subscriber for library events, and the panic hook
-  - [ ] 1.9.2 Stage times returned by the pipeline, logged by the server, and reported by the
-        harness; the indexer's `index` event. Done: the times and the `index` event. The harness
-        reports them with the arm on the new index (1.10), the server logs them in 2.5
+  - [x] 1.9.2 Stage times returned by the pipeline and reported by the harness; the indexer's
+        `index` event. The server logs the times in 2.5.4
   - [x] 1.9.3 The canary test for the indexer (requests have theirs in 2.5.3); `deny.toml`
         banning the `opentelemetry` crates
   - _Requirements: 22.1 to 22.6; Design: Logging, Testing strategy, Decision log D35_
 
-- [ ] 1.10 Phase 1 gate: the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
+- [x] 1.10 Phase 1 gate (accepted with an exception, D41): the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
       arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on
       `design-patterns-for-ai`, with no fixture question type dropping by more than 1 point);
       build time and warm p95 within budget; every gate marked active from phase 1 passes

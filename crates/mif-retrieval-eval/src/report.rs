@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::arms::Arm;
+use crate::arms::{Arm, Asked};
 use crate::config::CorpusRules;
 use crate::gold::{EntityLink, GoldItem, QuestionType, Review, Split, digest, to_jsonl};
 use crate::metrics::{Scores, better, score};
@@ -165,6 +165,9 @@ pub struct Latency {
     pub cold_p50: f64,
     /// The 95th percentile of the same.
     pub cold_p95: f64,
+    /// The median warm time of each stage, for an arm that says.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stages: BTreeMap<String, f64>,
 }
 
 /// What building took.
@@ -217,7 +220,11 @@ pub fn run_arm(
         let vector = embedded.questions.get(&item.question).ok_or_else(|| {
             EvalError::Config(format!("no vector for the question '{}'", item.question))
         })?;
-        let ranking = arm.rank(&item.question, vector)?;
+        let ranking = arm.rank(&Asked {
+            question: &item.question,
+            vector,
+            principal: &item.principal,
+        })?;
         let links = accepted_links(item, reviews);
         scores.insert(item.id.clone(), score(item, links, &ranking, corpus, rules));
     }
@@ -534,6 +541,19 @@ impl RunReport {
                 out,
                 "| {} | {:.0} ms | {:.0} ms | {:.0} ms | {:.0} ms |",
                 l.arm, l.warm_p50, l.warm_p95, l.cold_p50, l.cold_p95
+            );
+        }
+        for l in self.latency.iter().filter(|l| !l.stages.is_empty()) {
+            let stages = l
+                .stages
+                .iter()
+                .map(|(stage, ms)| format!("{stage} {ms:.1} ms"));
+            let stages: Vec<String> = stages.collect();
+            let _ = writeln!(
+                out,
+                "\nWarm median by stage, {}: {}.",
+                l.arm,
+                stages.join(", ")
             );
         }
         for (title, lines) in [

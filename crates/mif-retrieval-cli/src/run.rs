@@ -1,18 +1,21 @@
 //! `mif-retrieval eval run`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use mif_retrieval_eval::{
-    AllowList, Arm, ArmScores, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError, GoldItem,
-    GoldLock, Latency, PluginLock, RerankArm, Reranking, RunReport, RunSource, SearchMode,
-    StoreIndex, count, embed_corpus, read_gold, read_reviews, require_checkout, run_arm, summarize,
-    write_file,
+    AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError,
+    GateSet, GoldItem, GoldLock, Latency, Measured, PipelineIndex, PluginLock, Recorded, RunReport,
+    RunSource, SearchMode, StoreIndex, count, embed_corpus, read_gold, read_reviews,
+    require_checkout, run_arm, summarize, write_file,
 };
 
-use mif_retrieval_models::{Embedder, ModelError, Models, Reranker};
+use mif_retrieval_core::{Instant as At, Principal, Scope, Stage, StageTimes};
+use mif_retrieval_models::{Embedder, ModelError, ModelId, Models};
+use mif_retrieval_pipeline::Reranking;
 
 use crate::eval::{gold_file, review_file};
 
@@ -28,14 +31,16 @@ pub struct RunArgs {
     /// `plugin.lock`.
     #[arg(long)]
     plugin_repo: Option<PathBuf>,
-    /// Read the vectors from this cache file instead of running the model.
+    /// Read the vectors from this cache file, and what the models say about the
+    /// pipeline's passages from the one beside it that ends in `.recorded`,
+    /// instead of running the models.
     #[arg(long, conflicts_with = "write_vectors")]
     vectors: Option<PathBuf>,
-    /// Write the computed vectors to this cache file.
+    /// Write those two cache files.
     #[arg(long)]
     write_vectors: Option<PathBuf>,
-    /// Read the vectors from this cache file if it is current; otherwise
-    /// compute them and write it.
+    /// Read the vectors of arms 1 to 3 from this cache file if it is current;
+    /// otherwise compute them and write it.
     #[arg(long, conflicts_with_all = ["vectors", "write_vectors", "time"])]
     reuse_vectors: Option<PathBuf>,
     /// Record this run as the baseline, citing the owner decision behind it.
@@ -53,9 +58,12 @@ pub struct RunArgs {
     /// The reranking model, by its name in `models.toml`.
     #[arg(long, requires = "rerank", default_value = "ms-marco-MiniLM-L-6-v2")]
     reranker: String,
-    /// Add an arm that reranks this many documents of the hybrid arm.
+    /// Add an arm that reranks this many documents of the pipeline arm.
     #[arg(long, value_name = "CANDIDATES", conflicts_with = "time")]
     rerank: Option<usize>,
+    /// The gates to hold the run to besides its baseline.
+    #[arg(long, value_enum)]
+    gates: Option<Gates>,
     /// Write the report here, as JSON and, beside it, as Markdown.
     #[arg(long)]
     report: Option<PathBuf>,
@@ -64,14 +72,37 @@ pub struct RunArgs {
     eval_dir: PathBuf,
 }
 
+/// See [`GateSet`].
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Gates {
+    /// Those of `just check`.
+    Fast,
+    /// Those of every full run.
+    Full,
+    /// Those of a full run and the upgrade to the new index.
+    #[value(name = "phase-1")]
+    Phase1,
+}
+
+impl From<Gates> for GateSet {
+    fn from(gates: Gates) -> Self {
+        match gates {
+            Gates::Fast => Self::Fast,
+            Gates::Full => Self::Full,
+            Gates::Phase1 => Self::Phase1,
+        }
+    }
+}
+
 /// The model the phase 0 baselines were made with.
 const BASELINE_EMBEDDER: &str = "all-MiniLM-L6-v2";
 
 /// The arms and what each is compared with.
-const PAIRS: [(&str, &str); 3] = [
+const PAIRS: [(&str, &str); 4] = [
     ("hybrid", "bm25"),
     ("hybrid", "dense"),
-    ("reranked", "hybrid"),
+    ("pipeline", "hybrid"),
+    ("reranked", "pipeline"),
 ];
 
 /// The built-in models with `name` as the embedder.
@@ -79,9 +110,8 @@ fn models(name: &str) -> Result<Models, ModelError> {
     Models::built_in()?.with_embedder(name)
 }
 
-/// The vectors, the model when it was loaded, and the milliseconds that
-/// embedding the corpus took.
-type Vectors = (Embedded, Option<Box<dyn Embedder>>, f64);
+/// The vectors, and the model when it was loaded.
+type Vectors = (Embedded, Option<Box<dyn Embedder>>);
 
 impl RunArgs {
     pub fn run(self) -> Result<String, EvalError> {
@@ -95,39 +125,32 @@ impl RunArgs {
         };
         let items = read_gold(&gold_file(&self.eval_dir, &self.name, locked))?;
         let reviews = read_reviews(&review_file(&self.eval_dir, &self.name))?;
-        let plugin = match &self.plugin_repo {
-            Some(repo) => {
-                let pinned = PluginLock::load(&self.eval_dir.join("plugin.lock"))?;
-                Some(require_checkout(repo, &pinned.commit)?)
-            },
-            None => None,
-        };
+        let plugin = self.plugin()?;
 
-        let (embedded, model, embedding) = self.embed(&corpus, &items)?;
+        let (embedded, model) = self.embed(&corpus, &items)?;
         let scratch = Scratch::new()?;
+        let store = StoreIndex::build(&scratch.0.join(STORE), &corpus, &embedded.passages)?;
+        let mut recorded = self.recorded()?;
         let start = Instant::now();
-        let index = StoreIndex::build(&scratch.0.join(STORE), &corpus, &embedded.passages)?;
-        let indexing = millis(start);
-        let reranker = self.load_reranker()?;
+        let file = scratch.0.join(PIPELINE);
+        let folder = scratch.0.join("corpus");
+        let index = PipelineIndex::build(&file, &folder, &corpus, rules, &recorded, locked.now)?;
+        let building = millis(start);
+        let (reranker, reranking) = self.reranking(&mut recorded)?.unzip();
         let mut arms: Vec<Box<dyn Arm + '_>> = vec![
             Box::new(Bm25Arm::build(&scratch.0.join(BM25), &embedded)?),
-            Box::new(index.arm(SearchMode::Semantic)),
-            Box::new(index.arm(SearchMode::Hybrid)),
+            Box::new(store.arm(SearchMode::Semantic)),
+            Box::new(store.arm(SearchMode::Hybrid)),
+            Box::new(index.arm(&recorded, None)?),
         ];
-        if let (Some(candidates), Some(reranker)) = (self.rerank, &reranker) {
-            let hybrid = index.arm(SearchMode::Hybrid);
-            arms.push(Box::new(RerankArm::new(
-                hybrid,
-                reranker.as_ref(),
-                candidates,
-                &embedded.passages,
-            )));
+        if reranking.is_some() {
+            arms.push(Box::new(index.arm(&recorded, reranking.as_ref())?));
         }
-        let thousands = count(corpus.docs().len().max(1)) / 1_000.0;
-        let build = model.as_ref().map(|_| BuildCost {
-            documents: corpus.docs().len(),
-            passages: embedded.passages.len(),
-            seconds_per_1000: (embedding + indexing) / 1_000.0 / thousands,
+        let thousands = count(index.documents().max(1)) / 1_000.0;
+        let build = self.vectors.is_none().then(|| BuildCost {
+            documents: index.documents(),
+            passages: index.passages(),
+            seconds_per_1000: building / 1_000.0 / thousands,
             mebibytes_per_1000: mebibytes(index.bytes()) / thousands,
         });
 
@@ -144,31 +167,40 @@ impl RunArgs {
             &reviews,
             &embedded,
         )?;
-        source.reranking = self
-            .rerank
-            .zip(reranker.as_ref())
-            .map(|(candidates, model)| Reranking {
-                model: model.id().to_string(),
-                candidates,
-            });
-        let file = self
-            .eval_dir
-            .join("baselines")
-            .join(format!("{}.json", self.name));
-        let (passed, failed) = if let Some(decision) = &self.record_baseline {
-            Baseline::new(source.clone(), decision, &items, &scores)?.write(&file)?;
-            (Vec::new(), Vec::new())
-        } else if self.no_baseline {
-            (Vec::new(), Vec::new())
-        } else {
-            Baseline::read(&file)?.check(&source, &items, &scores)?
-        };
+        source.reranking =
+            reranker
+                .zip(self.rerank)
+                .map(|(model, candidates)| mif_retrieval_eval::Reranking {
+                    model: model.to_string(),
+                    candidates,
+                });
+        if let Some(path) = &self.write_vectors {
+            recorded.write(&path.with_extension(RECORDED))?;
+        }
+        let (mut passed, mut failed) = self.baseline(&source, &items, &scores)?;
         let (groups, comparisons) = summarize(&items, &scores, &PAIRS);
         let mut latency = Vec::new();
         if let Some(model) = model.as_ref().filter(|_| self.time > 0) {
             for arm in &arms {
-                latency.push(self.time(arm.as_ref(), model.as_ref(), &items, &scratch.0)?);
+                latency.push(self.time(
+                    arm.as_ref(),
+                    model.as_ref(),
+                    &items,
+                    &scratch.0,
+                    locked.now,
+                )?);
             }
+        }
+        if let Some(gates) = self.gates {
+            let (held, missed) = GateSet::from(gates).check(&Measured {
+                items: &items,
+                scores: &scores,
+                comparisons: &comparisons,
+                latency: &latency,
+                build: build.as_ref(),
+            });
+            passed.extend(held);
+            failed.extend(missed);
         }
         let report = RunReport {
             source,
@@ -183,6 +215,33 @@ impl RunArgs {
             failed,
         };
         self.finish(&report)
+    }
+
+    /// The commit of the plugin's clone, when one is given.
+    fn plugin(&self) -> Result<Option<String>, EvalError> {
+        let Some(repo) = &self.plugin_repo else {
+            return Ok(None);
+        };
+        let pinned = PluginLock::load(&self.eval_dir.join("plugin.lock"))?;
+        require_checkout(repo, &pinned.commit).map(Some)
+    }
+
+    /// Records the run as the baseline, or else holds it to the one there is:
+    /// what passed and what failed.
+    fn baseline(
+        &self,
+        source: &RunSource,
+        items: &[GoldItem],
+        scores: &ArmScores,
+    ) -> Result<(Vec<String>, Vec<String>), EvalError> {
+        let file = format!("{}.json", self.name);
+        let file = self.eval_dir.join("baselines").join(file);
+        if let Some(decision) = &self.record_baseline {
+            Baseline::new(source.clone(), decision, items, scores)?.write(&file)?;
+        } else if !self.no_baseline {
+            return Baseline::read(&file)?.check(source, items, scores);
+        }
+        Ok((Vec::new(), Vec::new()))
     }
 
     /// Writes the report, and fails when a gate did.
@@ -200,13 +259,35 @@ impl RunArgs {
         Err(EvalError::Gate(report.failed.join("; ")))
     }
 
-    /// The reranker, when an arm uses one.
-    fn load_reranker(&self) -> Result<Option<Box<dyn Reranker>>, ModelError> {
-        if self.rerank.is_none() {
-            return Ok(None);
+    /// What the embedder says about the passages of the pipeline: read when the
+    /// vectors are, and otherwise the model itself.
+    fn recorded(&self) -> Result<Recorded, EvalError> {
+        let models = models(&self.embedder)?;
+        match &self.vectors {
+            Some(path) => {
+                let id = models.selected_embedder()?.id();
+                Recorded::read(&path.with_extension(RECORDED), id)
+            },
+            None => Ok(Recorded::recording(models.load_embedder()?)),
         }
+    }
+
+    /// The reranking and its model, when an arm reranks.
+    fn reranking(
+        &self,
+        recorded: &mut Recorded,
+    ) -> Result<Option<(ModelId, Reranking)>, EvalError> {
+        let Some(candidates) = self.rerank else {
+            return Ok(None);
+        };
         let models = Models::built_in()?.with_reranker(&self.reranker)?;
-        models.load_reranker().map(Some)
+        let id = models.selected_reranker()?.id().clone();
+        let reranker = if self.vectors.is_some() {
+            recorded.reranker(&id)?
+        } else {
+            recorded.record_reranker(models.load_reranker()?)
+        };
+        Ok(Some((id, Reranking::new(reranker, candidates))))
     }
 
     /// The vectors, read from a cache or computed.
@@ -222,12 +303,10 @@ impl RunArgs {
             .is_none()
             .then(|| models.load_embedder())
             .transpose()?;
-        let start = Instant::now();
         let passages = match &model {
             Some(model) => embed_corpus(corpus, model.as_ref())?,
             None => Vec::new(),
         };
-        let embedding = millis(start);
         let embedded = match (cached, &model) {
             (Some(embedded), _) => embedded,
             (None, Some(model)) => Embedded::compute(corpus, items, passages, model.as_ref())?,
@@ -237,7 +316,7 @@ impl RunArgs {
         if let Some(path) = write.filter(|_| model.is_some()) {
             embedded.write(path)?;
         }
-        Ok((embedded, model, embedding))
+        Ok((embedded, model))
     }
 
     /// Times `arm` on `self.time` questions spread over the gold set. A question's
@@ -249,29 +328,35 @@ impl RunArgs {
         embedder: &dyn Embedder,
         items: &[GoldItem],
         indexes: &Path,
+        now: At,
     ) -> Result<Latency, EvalError> {
         let step = (items.len() / self.time).max(1);
-        let once = |question: &str| -> Result<f64, EvalError> {
+        let mut stages: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        let mut once = |item: &GoldItem, counts: bool| -> Result<f64, EvalError> {
+            let mut times = StageTimes::default();
             let start = Instant::now();
             let vector = if arm.uses_vector() {
-                embedder.embed_query(question)?
+                times.time(Stage::Embed, || embedder.embed_query(&item.question))?
             } else {
                 Vec::new()
             };
-            arm.rank(question, &vector)?;
-            Ok(millis(start))
+            let ranking = arm.rank(&asked(&item.question, &vector, &item.principal))?;
+            let took = millis(start);
+            // Only an arm that times its stages is reported by stage.
+            if !counts || ranking.stages.0.is_empty() {
+                return Ok(took);
+            }
+            for (stage, ms) in times.0.into_iter().chain(ranking.stages.0) {
+                stages.entry(stage.to_string()).or_default().push(ms);
+            }
+            Ok(took)
         };
         let (mut warm, mut cold) = (Vec::new(), Vec::new());
         for item in items.iter().step_by(step).take(self.time) {
-            cold.push(cold_start(
-                arm.name(),
-                &self.embedder,
-                &item.question,
-                indexes,
-            )?);
-            once(&item.question)?;
+            cold.push(cold_start(arm.name(), &self.embedder, item, indexes, now)?);
+            once(item, false)?;
             let mut runs = (0..5)
-                .map(|_| once(&item.question))
+                .map(|_| once(item, true))
                 .collect::<Result<Vec<_>, _>>()?;
             warm.push(percentile(&mut runs, 50));
         }
@@ -282,14 +367,32 @@ impl RunArgs {
             warm_p95: percentile(&mut warm, 95),
             cold_p50: percentile(&mut cold, 50),
             cold_p95: percentile(&mut cold, 95),
+            stages: stages
+                .into_iter()
+                .map(|(stage, mut times)| (stage, percentile(&mut times, 50)))
+                .collect(),
         })
     }
 }
 
-/// Times a new process that answers `question` with `arm` from the files in
+const fn asked<'a>(question: &'a str, vector: &'a [f32], principal: &'a Principal) -> Asked<'a> {
+    Asked {
+        question,
+        vector,
+        principal,
+    }
+}
+
+/// Times a new process that answers the question of `item` with `arm` from the files in
 /// `indexes`. The system's file cache is warm, so this is the cost of starting
 /// the program, not of reading a cold disk.
-fn cold_start(arm: &str, embedder: &str, question: &str, indexes: &Path) -> Result<f64, EvalError> {
+fn cold_start(
+    arm: &str,
+    embedder: &str,
+    item: &GoldItem,
+    indexes: &Path,
+    now: At,
+) -> Result<f64, EvalError> {
     let failed = |source| EvalError::Io {
         path: "the process that times a cold start".to_string(),
         source,
@@ -298,7 +401,9 @@ fn cold_start(arm: &str, embedder: &str, question: &str, indexes: &Path) -> Resu
     let start = Instant::now();
     let output = Command::new(program)
         .args(["eval", "cold", "--arm", arm, "--embedder", embedder])
-        .args(["--question", question])
+        .args(["--question", &item.question, "--now", &now.to_string()])
+        .arg("--scopes")
+        .args(item.principal.scopes.iter().map(Scope::to_string))
         .arg("--indexes")
         .arg(indexes)
         .output()
@@ -314,6 +419,9 @@ fn cold_start(arm: &str, embedder: &str, question: &str, indexes: &Path) -> Resu
 /// The index files in the scratch folder.
 const STORE: &str = "index.db";
 const BM25: &str = "bm25.db";
+const PIPELINE: &str = "pipeline.db";
+/// The extension of the file with what the models said.
+const RECORDED: &str = "recorded";
 
 #[derive(Debug, Args)]
 pub struct ColdArgs {
@@ -326,6 +434,12 @@ pub struct ColdArgs {
     /// The question.
     #[arg(long)]
     question: String,
+    /// The scopes of who asks.
+    #[arg(long, num_args = 1..)]
+    scopes: Vec<Scope>,
+    /// When it is asked.
+    #[arg(long, value_parser = At::parse)]
+    now: At,
     /// The folder of index files a run wrote.
     #[arg(long)]
     indexes: PathBuf,
@@ -333,20 +447,31 @@ pub struct ColdArgs {
 
 impl ColdArgs {
     pub fn run(self) -> Result<String, EvalError> {
-        let mode = match self.arm.as_str() {
-            "bm25" => {
-                Bm25Arm::open(&self.indexes.join(BM25))?.rank(&self.question, &[])?;
-                return Ok(String::new());
+        let who = Principal {
+            subject: "local".to_string(),
+            scopes: self.scopes.into_iter().collect(),
+        };
+        let at = |file: &str| self.indexes.join(file);
+        if self.arm == "bm25" {
+            Bm25Arm::open(&at(BM25))?.rank(&asked(&self.question, &[], &who))?;
+            return Ok(String::new());
+        }
+        let embedder = models(&self.embedder)?.load_embedder()?;
+        let vector = embedder.embed_query(&self.question)?;
+        let asked = asked(&self.question, &vector, &who);
+        match self.arm.as_str() {
+            "dense" => StoreIndex::open(&at(STORE))?
+                .arm(SearchMode::Semantic)
+                .rank(&asked)?,
+            "hybrid" => StoreIndex::open(&at(STORE))?
+                .arm(SearchMode::Hybrid)
+                .rank(&asked)?,
+            "pipeline" => {
+                let index = PipelineIndex::open(&at(PIPELINE), self.now)?;
+                index.arm(embedder.as_ref(), None)?.rank(&asked)?
             },
-            "dense" => SearchMode::Semantic,
-            "hybrid" => SearchMode::Hybrid,
             other => return Err(EvalError::Config(format!("no arm '{other}'"))),
         };
-        let vector = models(&self.embedder)?
-            .load_embedder()?
-            .embed_query(&self.question)?;
-        let index = StoreIndex::open(&self.indexes.join(STORE))?;
-        index.arm(mode).rank(&self.question, &vector)?;
         Ok(String::new())
     }
 }

@@ -1,0 +1,244 @@
+//! What the search models say about a corpus, kept in a committed file so that
+//! `just check` runs the pipeline without a model (decision D24).
+//!
+//! Every entry is under the digest of the text it is about. A text that is not
+//! in the file, because the corpus or the indexer changed, is an error.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
+use serde::{Deserialize, Serialize};
+
+use crate::gold::digest;
+use crate::vectors::{EMBEDDER, from_bytes, to_bytes};
+use crate::{EvalError, write_file};
+
+/// The first line of the file. The vectors follow it as little-endian `f32`.
+#[derive(Debug, Serialize, Deserialize)]
+struct Header {
+    embedder: String,
+    model: ModelName,
+    dim: usize,
+    reranker: Option<ModelName>,
+    tokens: BTreeMap<String, usize>,
+    scores: BTreeMap<String, f32>,
+    vectors: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ModelName {
+    repository: String,
+    revision: String,
+}
+
+impl From<&ModelId> for ModelName {
+    fn from(id: &ModelId) -> Self {
+        Self {
+            repository: id.repository.clone(),
+            revision: id.revision.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Entries {
+    tokens: BTreeMap<String, usize>,
+    vectors: BTreeMap<String, Vec<f32>>,
+    scores: BTreeMap<String, f32>,
+}
+
+/// The answers of an embedder and, when one is used, a reranker.
+pub struct Recorded {
+    embedder: ModelId,
+    dims: usize,
+    reranker: Option<ModelId>,
+    model: Option<Box<dyn Embedder>>,
+    entries: Arc<Mutex<Entries>>,
+}
+
+impl Recorded {
+    /// Passes everything on to `model` and records what it says.
+    pub fn recording(model: Box<dyn Embedder>) -> Self {
+        Self {
+            embedder: model.id().clone(),
+            dims: model.dims(),
+            reranker: None,
+            model: Some(model),
+            entries: Arc::default(),
+        }
+    }
+
+    /// Reads the file at `path`, which must be of the model `embedder`.
+    pub fn read(path: &Path, embedder: &ModelId) -> Result<Self, EvalError> {
+        let bad = |why: &str| {
+            EvalError::Config(format!(
+                "{}: {why}; make it again (`just eval-cache` for the fixture's)",
+                path.display()
+            ))
+        };
+        let bytes = std::fs::read(path).map_err(|source| EvalError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let (header, numbers): (Header, _) = from_bytes(&bytes).map_err(|e| bad(&e))?;
+        if header.embedder != EMBEDDER || header.model != embedder.into() {
+            return Err(bad("made with another model or version"));
+        }
+        if header.dim == 0 || numbers.len() != header.dim * header.vectors.len() {
+            return Err(bad("the vectors do not match the header"));
+        }
+        let vectors = numbers.chunks(header.dim).map(<[f32]>::to_vec);
+        Ok(Self {
+            embedder: embedder.clone(),
+            dims: header.dim,
+            reranker: header.reranker.map(|name| ModelId {
+                repository: name.repository,
+                revision: name.revision,
+            }),
+            model: None,
+            entries: Arc::new(Mutex::new(Entries {
+                tokens: header.tokens,
+                vectors: header.vectors.into_iter().zip(vectors).collect(),
+                scores: header.scores,
+            })),
+        })
+    }
+
+    /// Writes the file at `path`.
+    pub fn write(&self, path: &Path) -> Result<(), EvalError> {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let header = Header {
+            embedder: EMBEDDER.to_string(),
+            model: (&self.embedder).into(),
+            dim: self.dims,
+            reranker: self.reranker.as_ref().map(ModelName::from),
+            tokens: entries.tokens.clone(),
+            scores: entries.scores.clone(),
+            vectors: entries.vectors.keys().cloned().collect(),
+        };
+        let bytes = to_bytes(&header, entries.vectors.values())?;
+        drop(entries);
+        write_file(path, &bytes)
+    }
+
+    /// A reranker that passes everything on to `model` and records what it
+    /// says.
+    pub fn record_reranker(&mut self, model: Box<dyn Reranker>) -> Box<dyn Reranker> {
+        self.reranker = Some(model.id().clone());
+        Box::new(RecordedReranker {
+            id: model.id().clone(),
+            model: Some(model),
+            entries: Arc::clone(&self.entries),
+        })
+    }
+
+    /// The reranker the file was made with, which must be `id`.
+    pub fn reranker(&self, id: &ModelId) -> Result<Box<dyn Reranker>, EvalError> {
+        if self.reranker.as_ref() != Some(id) {
+            return Err(EvalError::Config(format!(
+                "the recorded answers have no scores of {id}"
+            )));
+        }
+        Ok(Box::new(RecordedReranker {
+            id: id.clone(),
+            model: None,
+            entries: Arc::clone(&self.entries),
+        }))
+    }
+}
+
+fn unknown(what: &str) -> ModelError {
+    ModelError::Config(format!(
+        "the recorded answers have no {what} for a text, so the corpus or the indexer changed \
+         since; make them again (`just eval-cache` for the fixture's)"
+    ))
+}
+
+/// The recorded values of `keys`, or else those that `ask` gives, recorded.
+fn recall<T: Clone>(
+    entries: &Mutex<Entries>,
+    of: impl Fn(&mut Entries) -> &mut BTreeMap<String, T>,
+    keys: Vec<String>,
+    ask: impl FnOnce() -> Result<Vec<T>, ModelError>,
+) -> Result<Vec<T>, ModelError> {
+    let lock = || entries.lock().unwrap_or_else(PoisonError::into_inner);
+    let find = |map: &mut BTreeMap<String, T>| -> Option<Vec<T>> {
+        keys.iter().map(|key| map.get(key).cloned()).collect()
+    };
+    let known = find(of(&mut lock()));
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    let values = ask()?;
+    of(&mut lock()).extend(keys.into_iter().zip(values.iter().cloned()));
+    Ok(values)
+}
+
+impl Embedder for Recorded {
+    fn id(&self) -> &ModelId {
+        &self.embedder
+    }
+
+    fn dims(&self) -> usize {
+        self.dims
+    }
+
+    fn count_tokens(&self, text: &str) -> usize {
+        let count = recall(
+            &self.entries,
+            |entries| &mut entries.tokens,
+            vec![digest(text, 64)],
+            || {
+                let model = self.model.as_ref().ok_or_else(|| unknown("token count"))?;
+                Ok(vec![model.count_tokens(text)])
+            },
+        );
+        // An unknown text has no vector either, and asking for that fails.
+        count.map_or(text.len(), |count| count.into_iter().sum())
+    }
+
+    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+        recall(
+            &self.entries,
+            |entries| &mut entries.vectors,
+            texts.iter().map(|text| digest(text, 64)).collect(),
+            || {
+                let model = self.model.as_ref().ok_or_else(|| unknown("vector"))?;
+                model.embed_passages(texts)
+            },
+        )
+    }
+
+    /// Not recorded: the vectors of the questions are in the other cache.
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+        let model = self.model.as_ref().ok_or_else(|| unknown("vector"))?;
+        model.embed_query(text)
+    }
+}
+
+struct RecordedReranker {
+    id: ModelId,
+    model: Option<Box<dyn Reranker>>,
+    entries: Arc<Mutex<Entries>>,
+}
+
+impl Reranker for RecordedReranker {
+    fn id(&self) -> &ModelId {
+        &self.id
+    }
+
+    fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+        let key = |passage: &&str| digest(&format!("{query}\n\n{passage}"), 64);
+        recall(
+            &self.entries,
+            |entries| &mut entries.scores,
+            passages.iter().map(key).collect(),
+            || {
+                let model = self.model.as_ref().ok_or_else(|| unknown("score"))?;
+                model.score(query, passages)
+            },
+        )
+    }
+}

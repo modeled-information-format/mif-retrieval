@@ -1600,10 +1600,14 @@ name = "mif-retrieval-eval"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "globset",
  "mif-embed",
  "mif-problem",
  "mif-retrieval-core",
+ "mif-retrieval-ingest",
  "mif-retrieval-models",
+ "mif-retrieval-pipeline",
+ "mif-retrieval-store",
  "mif-schema",
  "mif-store",
  "rusqlite",

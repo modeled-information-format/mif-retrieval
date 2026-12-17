@@ -7,15 +7,17 @@
 | `reviews/*.jsonl` | The owner's verdicts on sampled items; generating a set applies them |
 | `gold/*.jsonl` | The gold sets, one item per line (`GoldItem` in `mif-retrieval-eval`) |
 | `baselines/*.json` | Each item's score by arm, which later runs must not fall below, and the owner decision behind it |
-| `cache/all-MiniLM-L6-v2-1110a243fdf4.bin` | The fixture's passages and vectors, so that `just check` needs no model |
+| `cache/all-MiniLM-L6-v2-1110a243fdf4.bin` | The fixture's passages and vectors for arms 1 to 3, so that `just check` needs no model |
+| `cache/all-MiniLM-L6-v2-1110a243fdf4.recorded` | What the models say about the passages of the pipeline: token counts, vectors, and reranking scores |
 | `plugin.lock` | The Obsidian plugin commit that graph parity is measured against |
 | `reports/` | Reports of runs; only those of phase gates and acceptance are committed |
 
 ## Running
 
-`just eval-ci`, part of `just check`, scores arms 1 to 3 on the fixture from the
-cached vectors. `just eval-cache` rewrites the cache after the fixture or its
-gold set changes. `just eval-full` embeds and scores the proving vault and the
+`just eval-ci`, part of `just check`, scores arms 1 to 3 and the pipeline, with
+and without a reranker, on the fixture from the cache, and holds them to the
+fast gates. `just eval-cache` rewrites the cache after the fixture, its gold
+set, or how the indexer splits documents changes. `just eval-full` embeds and scores the proving vault and the
 pinned vault, measures latency, and writes `reports/`:
 
 ```sh
