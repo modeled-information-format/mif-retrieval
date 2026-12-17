@@ -5,6 +5,7 @@
 //! keeps. [`sections`] and [`split`] divide its text. [`Indexer`] does this for
 //! a whole bundle and brings an index up to date with it.
 
+mod edge_types;
 mod error;
 mod extract;
 mod indexer;
@@ -16,6 +17,7 @@ mod report;
 mod sanitize;
 mod scopes;
 
+pub use edge_types::EdgeTypes;
 pub use error::IngestError;
 pub use extract::{Extractor, content_hash, source_commit};
 pub use indexer::{Build, Dangling, Indexer};

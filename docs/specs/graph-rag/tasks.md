@@ -260,13 +260,13 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 2: The graph and deterministic traversal
 
-- [ ] 2.1 Extract edges
-  - [ ] 2.1.1 Edges from `relationships[]`, `entities[]`, citations to indexed documents, lineage,
+- [x] 2.1 Extract edges
+  - [x] 2.1.1 Edges from `relationships[]`, `entities[]`, citations to indexed documents, lineage,
         and body links, with `origin_doc`, origin, role, `ord`, and `indexed_at`; relationship
         `metadata` kept, and its `validFrom` and `validUntil` read into the edge
-  - [ ] 2.1.2 Use task 0.2.5's `resolveTarget` port and resolve through `sources`; store dangling
+  - [x] 2.1.2 Use task 0.2.5's `resolveTarget` port and resolve through `sources`; store dangling
         edges and list them
-  - [ ] 2.1.3 Edge-type registry from bundle configuration, ontology `symmetric`, and the core
+  - [x] 2.1.3 Edge-type registry from bundle configuration, ontology `symmetric`, and the core
         table, with kebab-case normalization and the `source-of` lineage inverse; store derived
         inverses
   - _Requirements: 1.2 to 1.6; Design: Edge-type registry, Extraction, Validity, freshness, and

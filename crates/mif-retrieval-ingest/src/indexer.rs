@@ -20,8 +20,8 @@ use serde::Serialize;
 
 use crate::passages::with_headers;
 use crate::{
-    BuildReport, Context, Extractor, IngestError, PersonalDataCheck, Reader, Reading, content_hash,
-    related, sections, source_commit, split,
+    BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
+    content_hash, related, sections, source_commit, split,
 };
 
 /// How many passages are embedded at once, over as many documents as it takes.
@@ -134,6 +134,7 @@ impl Indexer<'_> {
         let recorded = writer.documents()?;
         let drafts = self.drafts(root, &paths, &writer, &recorded, &mut build.report)?;
         let known = Known::of(&drafts);
+        let types = EdgeTypes::of_bundle(root)?;
 
         let mut update = Update {
             writer: &writer,
@@ -157,7 +158,7 @@ impl Indexer<'_> {
             writer.remove_doc(id)?;
         }
         for draft in drafts {
-            let rows = self.finish(draft, &known);
+            let rows = self.finish(draft, &known, &types);
             let dangling = rows.edges.iter().filter(|edge| edge.dst.is_none());
             build.dangling.extend(dangling.map(|edge| Dangling {
                 path: rows.meta.source.clone(),
@@ -331,7 +332,7 @@ impl Indexer<'_> {
     }
 
     /// The rows of a document, without vectors.
-    fn finish(&self, draft: Draft, known: &Known) -> DocRows {
+    fn finish(&self, draft: Draft, known: &Known, types: &EdgeTypes) -> DocRows {
         let Draft { meta, from } = draft;
         let edges = match &from {
             From::File(reading) => {
@@ -340,6 +341,7 @@ impl Indexer<'_> {
             },
             From::Index(rows) => {
                 let mut edges = rows.edges.clone();
+                edges.retain(|edge| !edge.derived);
                 for edge in &mut edges {
                     edge.dst = known.find(&resolve_target(&edge.dst_raw, &meta.source));
                 }
@@ -362,7 +364,7 @@ impl Indexer<'_> {
         };
         DocRows {
             meta,
-            edges,
+            edges: types.with_inverses(edges),
             sections,
             passages,
             vectors: Vec::new(),

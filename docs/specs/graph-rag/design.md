@@ -300,7 +300,12 @@ A stored inverse edge has `derived = 1`, the inverse token as its type, the
 same strength, and the same `origin_doc` as the edge it inverts, so an update
 to the authoring document replaces both. The lineage inverse is `source-of`,
 not `derives`, so a lineage edge is never confused with an authored
-`derived-from`. Phase 3 compares these weights against uniform weights (all
+`derived-from`. An edge that leads to no document in the index has no inverse,
+nor has one from a document to itself. Where a type is declared twice in the
+configuration, the first declaration holds; where two ontologies disagree on
+whether a type is symmetric, it is not. A configuration or ontology file that
+cannot be read fails the run, since edges would be missing without a word.
+Phase 3 compares these weights against uniform weights (all
 1.0); the typed weights are kept only if they beat uniform by at least 1 point
 of multi-hop all-evidence recall@10 on the tuning split, otherwise uniform
 weights become the default.

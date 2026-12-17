@@ -8,7 +8,7 @@ use mif_ontology::{OntologyMetadata, load_corpus_from_dir};
 use crate::{IngestError, NoticeKind};
 
 /// Where a bundle keeps its ontology definitions.
-const FOLDER: &str = ".mif/ontologies";
+pub const FOLDER: &str = ".mif/ontologies";
 
 /// The ontology definitions that were loaded.
 #[derive(Debug, Clone, Default)]

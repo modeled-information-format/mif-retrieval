@@ -43,6 +43,12 @@ pub enum IngestError {
         /// What is wrong with it.
         reason: String,
     },
+    /// The bundle's `.mif/config.yaml` cannot be used.
+    #[error("cannot use the relationship types in '.mif/config.yaml': {reason}")]
+    BundleConfig {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// Another document has the same identifier.
     #[error("'{path}' has the identifier {id} of '{other}'; give one of them a new identifier")]
     DuplicateId {
@@ -92,6 +98,7 @@ impl ToProblem for IngestError {
             Self::Ontology(error) => return error.to_problem(),
             Self::Store(error) => return error.to_problem(),
             Self::Model(error) => return error.to_problem(),
+            Self::BundleConfig { .. } => ("invalid-bundle-config", "Invalid bundle configuration"),
             Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice"),
             Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
             Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),

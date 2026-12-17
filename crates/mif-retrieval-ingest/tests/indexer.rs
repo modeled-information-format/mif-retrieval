@@ -219,6 +219,64 @@ mod indexer {
         assert!(build.updated > 1 && build.unchanged > 0);
     }
 
+    /// The edges that `path` authors, as type, whether derived, and the file
+    /// each leads from and to.
+    fn edges(bench: &Bench, path: &str) -> Vec<(String, bool, String, String)> {
+        let all = bench.all("index.db");
+        let file = |id: &DocId| {
+            let found = all.iter().find(|rows| rows.meta.id == *id);
+            found.unwrap().meta.source.clone()
+        };
+        let edges = bench.rows(path).unwrap().edges.into_iter();
+        edges
+            .filter_map(|edge| {
+                let dst = file(edge.dst.as_ref()?);
+                Some((edge.edge_type, edge.derived, file(&edge.src), dst))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_edge_can_be_followed_back() {
+        let bench = Bench::new("inverse");
+        bench.update();
+        let edge = |kind: &str, derived, from: &str, to: &str| {
+            (kind.to_string(), derived, from.to_string(), to.to_string())
+        };
+        let there = edge("uses", false, POLLINATION, TAPE);
+        let back = edge("used-by", true, TAPE, POLLINATION);
+        let found = edges(&bench, POLLINATION);
+        assert!(found.contains(&there) && found.contains(&back), "{found:?}");
+
+        // The configuration alone decides what the way back is called.
+        let declared = "  - name: Uses\n    inverse: HelpsWith\n";
+        bench.edit(
+            ".mif/config.yaml",
+            "namespaces:\n",
+            &format!("{declared}namespaces:\n"),
+        );
+        let build = bench.update();
+        assert!(build.updated > 0);
+        assert_eq!(build.embedded, 0);
+        let found = edges(&bench, POLLINATION);
+        let renamed = edge("helps-with", true, TAPE, POLLINATION);
+        assert!(found.contains(&renamed) && !found.contains(&back));
+
+        // There is no way back from a document that is gone.
+        std::fs::remove_file(bench.path(TAPE)).unwrap();
+        bench.update();
+        let found = edges(&bench, POLLINATION);
+        assert!(!found.iter().any(|(_, _, from, _)| from == TAPE));
+
+        bench.edit(
+            ".mif/config.yaml",
+            "    inverse: HelpsWith",
+            "    inverse: [",
+        );
+        let problem = bench.try_run("index.db").err().unwrap();
+        assert!(matches!(problem, IngestError::BundleConfig { .. }));
+    }
+
     #[test]
     fn a_document_is_removed_and_restored() {
         let bench = Bench::new("remove");

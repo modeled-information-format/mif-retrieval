@@ -171,6 +171,7 @@ impl Writer<'_> {
             "DELETE FROM passages WHERE doc_id = ?1",
             "DELETE FROM sections WHERE doc_id = ?1",
             "DELETE FROM edges WHERE origin_doc = ?1",
+            "DELETE FROM edges WHERE src_id = ?1 AND derived = 1",
             "UPDATE edges SET dst_id = NULL WHERE dst_id = ?1",
             "DELETE FROM entities WHERE source_doc = ?1",
             "DELETE FROM aliases WHERE source_doc = ?1",
