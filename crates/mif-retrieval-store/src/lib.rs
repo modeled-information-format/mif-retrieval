@@ -1,4 +1,12 @@
 //! The SQLite index of mif-retrieval: schema, migrations, full-text and vector search.
 //!
-//! Filled in by later tasks of the concept plan
-//! (`docs/specs/graph-rag/tasks.md`); empty in the phase 0 skeleton.
+//! Search and the `RetrievalStore` implementation are added by later tasks of
+//! the concept plan (`docs/specs/graph-rag/tasks.md`).
+
+mod error;
+mod index;
+mod schema;
+
+pub use error::StoreError;
+pub use index::Index;
+pub use schema::{MIGRATE_V1_SQL, SCHEMA_VERSION};

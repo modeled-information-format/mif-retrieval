@@ -1568,6 +1568,12 @@ version = "0.1.0"
 [[package]]
 name = "mif-retrieval-store"
 version = "0.1.0"
+dependencies = [
+ "mif-problem",
+ "rusqlite",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "mif-schema"

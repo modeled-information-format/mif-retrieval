@@ -152,11 +152,11 @@ Its acceptance, task 4.5, is the entry condition of the
 
 ## Phase 1: The index and the baseline upgrades
 
-- [ ] 1.1 Implement the store schema version 1
-  - [ ] 1.1.1 `MIGRATE_V1_SQL` exactly as in the design, full-text triggers included; `open` with
+- [x] 1.1 Implement the store schema version 1
+  - [x] 1.1.1 `MIGRATE_V1_SQL` exactly as in the design, full-text triggers included; `open` with
         immediate-transaction migration and a read-only fallback that serves the stored version,
         as `mif-store` does, plus the newer-version refusal, which `mif-store` lacks
-  - [ ] 1.1.2 Tests for fresh create, reopen, read-only open, `schema-too-new`, and full-text
+  - [x] 1.1.2 Tests for fresh create, reopen, read-only open, `schema-too-new`, and full-text
         consistency after insert, update, delete, and `VACUUM`
   - _Requirements: 3.1, 3.2, 3.3, 2.6; Design: Store schema, version 1_
 
