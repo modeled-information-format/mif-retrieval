@@ -59,6 +59,32 @@ mod ranking {
         }
     }
 
+    /// A document that does not hold passes nothing on, also where another
+    /// mentions it as an entity.
+    #[test]
+    fn a_lapsed_document_is_no_bridge_as_an_entity() {
+        let mut source = source(3, &[(2, "relates-to", 3)]);
+        source.docs[1].valid_until = Some(day("2026-01-01"));
+        source.mentions = vec![(id(1), id(2).to_string())];
+        let walked = graph(&source, &typed()).rank(&named(&[1]), HALF);
+        assert_scores(&walked, &[(1, 1.0)]);
+    }
+
+    /// One that says itself that it was replaced is a version like any other.
+    #[test]
+    fn a_version_may_say_itself_what_replaced_it() {
+        let mut source = source(2, &[(1, "superseded-by", 2)]);
+        source.docs[0].valid_until = Some(day("2026-01-01"));
+        let options = RankOptions {
+            at: Some(day("2026-06-01")),
+            weights: &typed(),
+            trust: false,
+            named: &[id(2)].into(),
+        };
+        let walked = RankGraph::new(&source, &options).rank(&named(&[2]), HALF);
+        assert_eq!(walked.documents.len(), 2);
+    }
+
     fn typed() -> TypeWeights {
         TypeWeights::new(BTreeMap::new())
     }

@@ -33,8 +33,8 @@ words cannot.
 4. Before you give figures, dates, or names, call `mif_retrieval_check_claims` with your
    draft and the ids you cite. Correct or leave out what is not supported.
 5. If the documents do not answer, say so. `supported: false` in a search means
-   that a relationship in the question is not there: the results are only the
-   nearest. Say that, or ask in other words, but do not answer from them.
+   that a relationship in the question is not there, or that nothing is near enough
+   to it: the results are only the nearest. Say that, or ask in other words, but do not answer from them.
 
 ## Time
 

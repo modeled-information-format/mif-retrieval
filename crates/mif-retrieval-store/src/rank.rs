@@ -1,7 +1,7 @@
 //! What ranking over the graph, and linking a question to what it names, read
 //! of the index.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mif_retrieval_core::{Alias, DocId, Edge, MergeStatus, Principal};
 use rusqlite::{Row, named_params};
@@ -74,12 +74,41 @@ impl Index {
                 )?
                 .into_iter()
                 .collect(),
-            merged: self.merged()?,
+            merged: self.merged(who)?,
         })
     }
 
-    /// What each accepted merge merged, and into what.
-    pub fn merged(&self) -> Result<BTreeMap<String, String>, StoreError> {
+    /// What each accepted merge merged, and into what: of what `who` may see
+    /// named, and only that.
+    pub fn merged(&self, who: &Principal) -> Result<BTreeMap<String, String>, StoreError> {
+        let named = self.seen(
+            "SELECT id AS urn FROM seen \
+             UNION SELECT e.urn FROM entities e JOIN seen d ON d.id = e.source_doc \
+             UNION SELECT m.entity_urn FROM entity_mentions m JOIN seen d ON d.id = m.doc_id",
+            who,
+            |row| Ok(row.get::<_, String>("urn")?),
+        )?;
+        let named: BTreeSet<String> = named.into_iter().collect();
+        let mut merged = BTreeMap::new();
+        let all = self.accepted()?;
+        for (from, into) in &all {
+            let mut into = into;
+            // Those on the way that are out of sight are passed over.
+            for _ in &all {
+                match all.get(into) {
+                    Some(next) if !named.contains(into) => into = next,
+                    _ => break,
+                }
+            }
+            if from != into && named.contains(from) && named.contains(into) {
+                merged.insert(from.clone(), into.clone());
+            }
+        }
+        Ok(merged)
+    }
+
+    /// Every accepted merge, whoever may see it.
+    fn accepted(&self) -> Result<BTreeMap<String, String>, StoreError> {
         let mut query = self
             .conn
             .prepare_cached("SELECT merged, kept FROM entity_merges WHERE status = ?1")?;

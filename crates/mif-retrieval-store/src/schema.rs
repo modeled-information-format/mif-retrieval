@@ -11,7 +11,8 @@ pub const SCHEMA_VERSION: i64 = 2;
 /// Version 1, as the design gives it.
 pub const MIGRATE_V1_SQL: &str = include_str!("schema_v1.sql");
 
-/// Version 2, which adds the log of changed documents.
+/// Version 2, which adds the log of changed documents, and makes the tables of
+/// entities and their names anew for the next build to fill.
 pub const MIGRATE_V2_SQL: &str = include_str!("schema_v2.sql");
 
 /// The migrations in order: the one at index `n` leads to version `n + 1`.

@@ -381,6 +381,7 @@ mod tools {
             reranking: Ok(None),
             routing: Routing::built_in().unwrap(),
             calibration: CalibrationConfig::default(),
+            now: None,
             log: Box::new(|_| {}),
         })
         .unwrap();
@@ -416,6 +417,7 @@ mod tools {
             reranking: Err("no such model".to_string()),
             routing: Routing::built_in().unwrap(),
             calibration: CalibrationConfig::default(),
+            now: None,
             log: Box::new(move |event: &Event| log.lock().unwrap().push(event.clone())),
         };
         engine_settings.who.scopes = SCOPES.iter().map(|s| s.parse().unwrap()).collect();

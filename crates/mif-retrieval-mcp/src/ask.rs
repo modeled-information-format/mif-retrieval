@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use mif_retrieval_core::{DocId, Instant};
+use mif_retrieval_core::DocId;
 use mif_retrieval_graph::Graph;
 use rmcp::model::{
     ClientCapabilities, ConstTitle, ElicitRequestParams, ElicitResult, ElicitationAction,
-    ElicitationSchema, EnumSchema, PrimitiveSchemaDefinition, SingleSelectEnumSchema,
-    TitledSingleSelectEnumSchema,
+    ElicitationSchema, EnumSchema, LegacyEnumSchema, PrimitiveSchemaDefinition, ProtocolVersion,
+    SingleSelectEnumSchema, TitledSingleSelectEnumSchema,
 };
 use serde_json::{Map, Value};
 
@@ -42,7 +42,7 @@ impl Engine {
     /// What to ask about `arguments`.
     pub fn questions(&self, arguments: &Map<String, Value>) -> Result<Vec<Question>, Refusal> {
         self.logged("elicitation/create", &(), |work| {
-            let graph = self.graph(work, Instant::now())?;
+            let graph = self.graph(work, self.now())?;
             let named = NAMES
                 .iter()
                 .filter_map(|name| Some((*name, arguments.get(*name)?)));
@@ -95,16 +95,28 @@ pub fn can_ask(client: Option<ClientCapabilities>) -> bool {
     form.is_some_and(|modes| modes.form.is_some() || modes.url.is_none())
 }
 
-/// The form with `questions`.
-pub fn form(questions: &[Question]) -> ElicitRequestParams {
+/// The form with `questions`, as clients of `revision` read it.
+pub fn form(questions: &[Question], revision: Option<&ProtocolVersion>) -> ElicitRequestParams {
+    // Titles of choices came with the revision of November 2025.
+    let old = revision.is_some_and(|it| it.as_str() < ProtocolVersion::V_2025_11_25.as_str());
     let fields = questions.iter().map(|question| {
-        let choices = question.candidates.iter().map(|(id, described)| {
-            ConstTitle::new(id.as_str(), Name::from(described.as_str()).to_string())
-        });
+        let choices = question
+            .candidates
+            .iter()
+            .map(|(id, described)| (id.to_string(), Name::from(described.as_str()).to_string()));
         let label = format!("Which '{}'?", Name::from(question.title.as_str()));
-        let mut schema = TitledSingleSelectEnumSchema::new(choices.collect());
-        schema.title = Some(label.into());
-        let schema = EnumSchema::Single(SingleSelectEnumSchema::Titled(schema));
+        let schema = if old {
+            let (ids, names): (Vec<_>, Vec<_>) = choices.unzip();
+            let mut schema = LegacyEnumSchema::new(ids);
+            schema.enum_names = Some(names);
+            schema.title = Some(label.into());
+            EnumSchema::Legacy(schema)
+        } else {
+            let choices = choices.map(|(id, name)| ConstTitle::new(id, name));
+            let mut schema = TitledSingleSelectEnumSchema::new(choices.collect());
+            schema.title = Some(label.into());
+            EnumSchema::Single(SingleSelectEnumSchema::Titled(schema))
+        };
         (
             question.key.clone(),
             PrimitiveSchemaDefinition::Enum(schema),

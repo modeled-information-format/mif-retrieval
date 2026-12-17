@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use clap::Args;
 use mif_retrieval_core::Instant;
 use mif_retrieval_eval::{
-    AllowList, Corpus, EvalError, GoldLock, LinkSample, PipelineIndex, Review, read_reviews, sweep,
-    write_file,
+    AllowList, Corpus, EvalError, GoldLock, LinkSample, PipelineIndex, Review, Split, read_reviews,
+    sweep, write_file,
 };
 use mif_retrieval_store::Index;
 
@@ -46,7 +46,9 @@ impl CalibrateArgs {
         let reviews = read_reviews(&review_file(&self.eval_dir, &self.name))?;
         let accepted = reviews
             .iter()
-            .filter(|r| !r.stale && r.verdict == Review::Accept);
+            .filter(|r| !r.stale && r.verdict == Review::Accept)
+            // The held-out questions are for measuring alone.
+            .filter(|r| r.item.split == Split::Tuning);
         let links: BTreeSet<(String, String)> = accepted
             .flat_map(|r| &r.accepted_links)
             .map(|link| (link.mention.clone(), link.target.to_string()))

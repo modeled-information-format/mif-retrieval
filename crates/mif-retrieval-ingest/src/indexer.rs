@@ -65,6 +65,10 @@ pub struct Batch<'a> {
     /// The folder of a bundle whose configuration and ontologies say how
     /// relationship types are used, when there is one. None of its documents
     /// are read.
+    ///
+    /// The index is made by what this says, not by what it was made by before:
+    /// without it, an index that was built with definitions loses the inverses,
+    /// the weights, and the entity types that they gave it.
     pub definitions: Option<&'a Path>,
     /// The commit the documents were made from, when it is known.
     pub source_commit: Option<&'a str>,

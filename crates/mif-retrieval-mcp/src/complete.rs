@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant as Clock;
 
-use mif_retrieval_core::Instant;
 use mif_retrieval_graph::Graph;
 use rmcp::model::{CompleteRequestParams, CompleteResult, CompletionInfo, Reference};
 
@@ -58,7 +57,7 @@ impl Engine {
             let Some(by) = named_by(request)? else {
                 return Ok((CompleteResult::default(), 0));
             };
-            let graph = self.graph(work, Instant::now())?;
+            let graph = self.graph(work, self.now())?;
             let mut values = suggestions(&graph, by, &request.argument.value);
             let total = values.len();
             values.truncate(CompletionInfo::MAX_VALUES);
@@ -92,7 +91,7 @@ fn suggestions(graph: &Graph, by: By, typed: &str) -> Vec<String> {
     let typed = typed.trim().to_lowercase();
     let mut titles: BTreeMap<String, usize> = BTreeMap::new();
     for doc in graph.docs() {
-        *titles.entry(doc.name().to_lowercase()).or_default() += 1;
+        *titles.entry(doc.name().trim().to_lowercase()).or_default() += 1;
     }
     let mut found: Vec<(usize, String)> = Vec::new();
     for doc in graph.docs() {
@@ -104,7 +103,7 @@ fn suggestions(graph: &Graph, by: By, typed: &str) -> Vec<String> {
         };
         let rank = names.iter().filter_map(|name| rank(name, &typed)).min();
         let value = match by {
-            By::Title if titles.get(&doc.name().to_lowercase()) == Some(&1) => doc.name(),
+            By::Title if titles.get(&doc.name().trim().to_lowercase()) == Some(&1) => doc.name(),
             By::Title | By::Path => &doc.source,
             By::Uuid => uuid,
         };

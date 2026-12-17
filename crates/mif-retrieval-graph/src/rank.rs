@@ -7,7 +7,7 @@ use mif_retrieval_core::{DocId, Instant, Window, trust_factor};
 use mif_retrieval_store::{PassageKey, RankSource, kept};
 
 use crate::TypeWeights;
-use crate::graph::SUPERSEDES;
+use crate::graph::{SUPERSEDED_BY, SUPERSEDES};
 
 /// How far from a seed a ranking reaches.
 const MAX_HOPS: usize = 3;
@@ -181,12 +181,18 @@ impl RankGraph {
                 self.join(merged, kept, weight);
             }
         }
+        // A document that does not hold is no entity either.
+        let lapsed = source.docs.iter().map(|doc| doc.id.as_str());
+        let lapsed: BTreeSet<&str> = lapsed.filter(|id| !self.named.contains_key(*id)).collect();
         let mut ties = BTreeSet::new();
         for (doc, entity) in &source.mentions {
             let Some(&doc) = self.named.get(doc.as_str()) else {
                 continue;
             };
             let kept = kept(&source.merged, entity);
+            if lapsed.contains(kept) {
+                continue;
+            }
             let known = self.named.get(kept).copied();
             let entity = known.unwrap_or_else(|| {
                 let node = self.node();
@@ -349,11 +355,15 @@ fn versions(source: &RankSource, named: &BTreeSet<DocId>) -> BTreeSet<DocId> {
     let mut all = named.clone();
     let mut waiting: Vec<DocId> = named.iter().cloned().collect();
     while let Some(doc) = waiting.pop() {
-        let edges = source.edges.iter().filter(|e| !e.derived && e.src == doc);
-        let older = edges.filter(|e| e.edge_type == SUPERSEDES);
-        for dst in older.filter_map(|e| e.dst.as_ref()) {
-            if all.insert(dst.clone()) {
-                waiting.push(dst.clone());
+        let edges = source.edges.iter().filter(|e| !e.derived);
+        let older = edges.filter_map(|e| match e.edge_type.as_str() {
+            SUPERSEDES if e.src == doc => e.dst.as_ref(),
+            SUPERSEDED_BY if e.dst.as_ref() == Some(&doc) => Some(&e.src),
+            _ => None,
+        });
+        for older in older {
+            if all.insert(older.clone()) {
+                waiting.push(older.clone());
             }
         }
     }

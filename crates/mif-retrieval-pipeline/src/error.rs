@@ -24,13 +24,16 @@ pub enum PipelineError {
     /// A search model failed.
     #[error(transparent)]
     Model(#[from] ModelError),
+    /// Whoever watched the search ended it before this stage.
+    #[error("the search was stopped")]
+    Stopped(Stage),
 }
 
 impl PipelineError {
     /// The stage that failed.
     pub const fn stage(&self) -> Stage {
         match self {
-            Self::Store { stage, .. } => *stage,
+            Self::Store { stage, .. } | Self::Stopped(stage) => *stage,
             Self::Routing(_) => Stage::Understand,
             Self::Model(_) => Stage::Embed,
         }
@@ -50,6 +53,14 @@ impl ToProblem for PipelineError {
             }
             .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
             Self::Model(error) => error.to_problem(),
+            Self::Stopped(_) => ProblemMeta {
+                slug: "stopped",
+                version: "v1",
+                title: "Search stopped",
+                status: 499,
+                exit_code: 2,
+            }
+            .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
         }
     }
 }

@@ -62,6 +62,7 @@ pub fn walk<'g>(
         }
         if hides(&link) {
             hidden += 1;
+            listed.insert(key(from, &link));
             return None;
         }
         listed.insert(key(from, &link));

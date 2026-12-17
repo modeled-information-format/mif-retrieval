@@ -39,10 +39,12 @@ impl Engine {
         })
     }
 
-    /// The documents of the index, when its build is not that of `before`. An
+    /// The documents of the index, when its build is not that of `before`, which
+    /// has none when the index could not be read then. An
     /// index that cannot be read now is looked at again the next time.
     pub fn seen_since(&self, before: &Seen) -> Option<Seen> {
-        (self.version()? != before.build?).then(|| self.seen())?
+        let build = self.version()?;
+        (Some(build) != before.build).then(|| self.seen())?
     }
 }
 

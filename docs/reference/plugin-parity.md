@@ -51,6 +51,14 @@ among the 910.
 | A document without a valid identifier | Found by path | Left out of the index, and reported | Every row is keyed by identifier |
 | A document that the reader may not see | No such notion | Read as a target that does not exist | Requirement 11 |
 
+## Kept as they are
+
+Two answers of the plugin may surprise, and are the same here. The counts of a
+document's relationships, which `counts_only` adds up, cover every relationship
+it has, whatever the filters and the instant: they show what else is there. And
+`path_to` finds no way to a document that does not hold, unless
+`include_expired` is given, while `find_path` finds one to either end named.
+
 ## Differences in answers
 
 | Subject | The plugin | mif-retrieval | Why |

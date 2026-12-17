@@ -3,7 +3,8 @@
 use mif_retrieval_core::{DocId, Freshness, Instant, Stage};
 use mif_retrieval_graph::{Direction, FoldOptions, FoldRow, Graph};
 use mif_retrieval_pipeline::{
-    CONTEXT_TOKENS, Candidate, DEPTH, Found, Mode, Piece, Query, Reranked, Searcher, assemble,
+    CONTEXT_TOKENS, Candidate, DEPTH, Found, Mode, Piece, PipelineError, Query, Reranked, Searcher,
+    assemble,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -197,15 +198,18 @@ impl Engine {
 
     /// The documents for a question.
     fn find(&self, query: &Query, now: Instant, work: &mut Work<'_>) -> Result<Found, ToolError> {
-        work.begins(Stage::Lexical)?;
         let settings = &self.settings;
         let reranks = query.mode != Mode::Semantic;
         let reranking = settings.reranking.as_ref().ok().and_then(Option::as_ref);
+        let watch = |stage| work.begins(stage).is_ok();
         let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?
+            .with_watch(&watch)
             .with_reranking(reranking.filter(|_| reranks))
             .with_routing(settings.routing.clone())
             .with_calibration(settings.calibration.clone());
-        let found = searcher.search(query, &settings.who, now)?;
+        let found = searcher
+            .search(query, &settings.who, now)
+            .map_err(stopped)?;
         work.stages.0.extend(found.stages.0.clone());
         work.not_reranked = reranks
             && (settings.reranking.is_err() || matches!(found.reranked, Reranked::Failed(_)));
@@ -223,12 +227,21 @@ impl Engine {
     ) -> Result<Found, ToolError> {
         let rows = self.rows(work, anchor)?;
         let middle = middle(&rows.map(|rows| rows.vectors).unwrap_or_default());
-        work.begins(Stage::Dense)?;
         let settings = &self.settings;
-        let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?;
-        let found = searcher.search_with(query, &middle, &settings.who, now)?;
+        let watch = |stage| work.begins(stage).is_ok();
+        let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?.with_watch(&watch);
+        let found = searcher.search_with(query, &middle, &settings.who, now);
+        let found = found.map_err(stopped)?;
         work.stages.0.extend(found.stages.0.clone());
         Ok(found)
+    }
+}
+
+/// A search ends early only when nobody waits for it any more.
+fn stopped(error: PipelineError) -> ToolError {
+    match error {
+        PipelineError::Stopped(_) => ToolError::Cancelled,
+        error => error.into(),
     }
 }
 

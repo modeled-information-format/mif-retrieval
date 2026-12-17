@@ -166,6 +166,31 @@ mod schema {
         assert!(matches!(result, Err(StoreError::Damaged(_))), "{result:?}");
     }
 
+    /// An index of version 1 keeps its documents, and gets the tables of names
+    /// that version 2 has.
+    #[test]
+    fn an_index_of_version_1_gets_the_new_tables_of_names() {
+        let path = folder("v1").join("i.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(MIGRATE_V1_SQL).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        db.execute_batch(
+            "INSERT INTO entities VALUES ('urn:mif:entity:a:b', 'a', 'B', 'd');
+             INSERT INTO aliases (alias, target, kind) VALUES ('B', 'urn:mif:entity:a:b', 'name');",
+        )
+        .unwrap();
+        add_passage(&db, "d", 0, "rowing");
+        drop(db);
+        let mut index = Index::open(&path).unwrap();
+        assert_eq!(index.schema_version(), SCHEMA_VERSION);
+        let writer = index.writer().unwrap();
+        assert!(writer.entities().unwrap().is_empty());
+        assert!(writer.aliases().unwrap().is_empty());
+        assert!(writer.entity_types().unwrap().is_empty());
+        drop(writer);
+        assert_eq!(matches(&Connection::open(&path).unwrap(), "rowing"), ["d"]);
+    }
+
     #[test]
     fn a_newer_index_is_refused_naming_both_versions() {
         let path = folder("newer").join("i.db");

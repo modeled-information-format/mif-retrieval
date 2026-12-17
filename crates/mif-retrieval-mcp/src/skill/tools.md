@@ -1,7 +1,8 @@
 # One call of each tool
 
 The documents in these calls are invented. A document is named by its
-identifier (`urn:mif:...`), its path, or its title.
+identifier (`urn:mif:...`), its path, or its title where the argument is
+`concept`, `path_to`, or `similar_to`, and by its identifier everywhere else.
 
 ## mif_retrieval_search
 
@@ -52,7 +53,7 @@ Lines elsewhere that repeat a figure about to change:
 ## mif_retrieval_check_claims
 
 ```json
-{"answer": "The rule allows 12 litres a day.", "cited": ["rules/watering.md"]}
+{"answer": "The rule allows 12 litres a day.", "cited": ["urn:mif:00000000-0000-4000-8000-000000000001"]}
 ```
 
 ## mif_retrieval_list_changes

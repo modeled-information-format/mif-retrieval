@@ -2,11 +2,14 @@
 
 #[cfg(test)]
 mod graph {
+    use std::cell::RefCell;
     use std::path::Path;
 
-    use mif_retrieval_core::{DocId, Instant, Principal};
-    use mif_retrieval_models::{Embedder, ModelError, ModelId};
-    use mif_retrieval_pipeline::{Found, Mode, Query, Route, Routing, Searcher, Walk};
+    use mif_retrieval_core::{DocId, Instant, Principal, Stage};
+    use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
+    use mif_retrieval_pipeline::{
+        Found, Mode, PipelineError, Query, Reranking, Route, Routing, Searcher, Walk,
+    };
     use mif_retrieval_store::Index;
     use rusqlite::{Connection, params};
 
@@ -27,6 +30,20 @@ mod graph {
         }
         fn embed_query(&self, _: &str) -> Result<Vec<f32>, ModelError> {
             Ok(vec![1.0, 0.0])
+        }
+    }
+
+    /// Finds that the last passage is worth this much, and the others nothing.
+    struct Rising(ModelId, f32);
+
+    impl Reranker for Rising {
+        fn id(&self) -> &ModelId {
+            &self.0
+        }
+        fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+            let last = passages.len();
+            let worth = |n| if n == last { self.1 } else { 0.0 };
+            Ok((1..=last).map(worth).collect())
         }
     }
 
@@ -172,6 +189,65 @@ mod graph {
         assert!(unsupported("What uses Document 1?"));
         assert!(!unsupported("What uses Document 60 and uses Document 60?"));
         assert!(unsupported("What uses Document 59 and uses Document 60?"));
+    }
+
+    /// The threshold is for the best score, wherever the best one was before.
+    #[test]
+    fn a_question_is_answered_when_any_reranked_document_scores_enough() {
+        let index = index("threshold", &EDGES);
+        let embedder = Fixed(model());
+        let routing = format!("abstain_threshold = 0.5\n{ROUTING}");
+        let unsupported = |best: f32| {
+            let reranking = Reranking::new(Box::new(Rising(model(), best)), 3);
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let searcher = searcher
+                .with_routing(Routing::parse(&routing).unwrap())
+                .with_reranking(Some(&reranking));
+            let query = Query {
+                text: "What uses Document 60?".to_string(),
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            found.unwrap().unsupported
+        };
+        assert!(!unsupported(0.9));
+        assert!(unsupported(0.4));
+    }
+
+    #[test]
+    fn a_search_tells_its_stages_and_can_be_stopped() {
+        let index = index("watched", &EDGES);
+        let embedder = Fixed(model());
+        let told = |last: Option<Stage>| {
+            let stages = RefCell::new(Vec::new());
+            let watch = |stage| {
+                stages.borrow_mut().push(stage);
+                Some(stage) != last
+            };
+            let searcher = Searcher::new(&index, &embedder).unwrap().with_watch(&watch);
+            let query = Query {
+                text: "What uses Document 60?".to_string(),
+                mode: Mode::Graph,
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            (found.map(|_| ()), stages.take())
+        };
+        let all = [
+            Stage::Embed,
+            Stage::Understand,
+            Stage::Dense,
+            Stage::Lexical,
+            Stage::Graph,
+        ];
+        let (found, stages) = told(None);
+        assert!(found.is_ok());
+        assert_eq!(stages, all);
+        let (stopped, stages) = told(Some(Stage::Dense));
+        assert!(matches!(stopped, Err(PipelineError::Stopped(Stage::Dense))));
+        assert_eq!(stages, all[..3]);
     }
 
     /// The date in a name is no date of the question.

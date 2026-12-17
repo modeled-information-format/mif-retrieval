@@ -166,7 +166,7 @@ impl Engine {
 
     /// The document `name`, inside a message.
     fn embedded(&self, name: &str, work: &mut Work<'_>) -> Result<PromptMessage, ToolError> {
-        let graph = self.graph(work, Instant::now())?;
+        let graph = self.graph(work, self.now())?;
         let id = resolve(&graph, name)?;
         let document = self.document(&graph, &id, id.as_str(), work)?;
         let document = document.ok_or_else(|| ToolError::NoConcept(name.to_string()))?;

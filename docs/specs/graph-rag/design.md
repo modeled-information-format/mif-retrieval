@@ -726,15 +726,10 @@ CREATE TABLE edges (origin_doc TEXT NOT NULL, origin TEXT NOT NULL, ord INTEGER 
 CREATE INDEX edges_src_type ON edges (src_id, type);
 CREATE INDEX edges_dst_type ON edges (dst_id, type);
 CREATE INDEX edges_dangling ON edges (dst_raw) WHERE dst_id IS NULL;
-CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
-  name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
-  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));
-CREATE INDEX entities_source ON entities (source_doc);
-CREATE TABLE entity_types (ontology_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
-  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (ontology_id, name));
+CREATE TABLE entities (urn TEXT PRIMARY KEY, entity_type TEXT NOT NULL, name TEXT NOT NULL,
+  source_doc TEXT);
 CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
-  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target, source_doc));
-CREATE INDEX aliases_source ON aliases (source_doc);
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target));
 CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
   tokenize = 'unicode61');
 CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
@@ -1159,6 +1154,8 @@ pub struct Settings {
     pub who: Principal,
     pub embedder: Box<dyn Embedder>,
     pub reranking: Result<Option<Reranking>, String>,
+    /// The clock, unless a run is to be repeated (`serve --now`, for the harness).
+    pub now: Option<Instant>,
     pub log: Box<dyn Fn(&Event) + Send + Sync>,
 }
 impl Engine {
@@ -1220,8 +1217,8 @@ be opened as it stands.
 | `skill://mif-retrieval/...` | The skill | Yes |
 | `ui://mif-retrieval/neighborhood.html` | The view | Yes |
 
-A listed document has its title, summary, size, and the time it was last
-modified; the envelope's replacement applies to names and summaries. `_meta`
+A listed document has its title, summary, and the time it was last modified,
+but no size, which would need the text of each to be read; the envelope's replacement applies to names and summaries. `_meta`
 has its freshness and, when it was replaced, the current version. A page has 100
 documents in path order, and a cursor is the path it ends with; since each page
 is read for the principal, a cursor that a client made up shows nothing more.
@@ -1278,9 +1275,33 @@ removed, `title`, `path`, and `entity_type`. An index does not keep what it knew
 of a removed document, so a removal has only the identifier and passes every
 filter but `change`.
 
-Events come from schema version 2, which adds:
+Events come from schema version 2. It also makes the tables of entities and of
+their names anew, with a row for each document that names an entity, and with
+vectors; they are empty until the next build, which finds every document's names
+changed and writes them:
 
 ```sql
+DROP TABLE alias_fts;
+DROP TABLE aliases;
+DROP TABLE entities;
+CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
+  name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));
+CREATE INDEX entities_source ON entities (source_doc);
+CREATE TABLE entity_types (ontology_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (ontology_id, name));
+CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target, source_doc));
+CREATE INDEX aliases_source ON aliases (source_doc);
+CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
+  tokenize = 'unicode61');
+CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
+CREATE TRIGGER aliases_ad AFTER DELETE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias); END;
+CREATE TRIGGER aliases_au AFTER UPDATE ON aliases BEGIN
+  INSERT INTO alias_fts (alias_fts, rowid, alias) VALUES ('delete', old.id, old.alias);
+  INSERT INTO alias_fts (rowid, alias) VALUES (new.id, new.alias); END;
 CREATE TABLE doc_changes (build INTEGER NOT NULL, ord INTEGER NOT NULL, at TEXT NOT NULL,
   doc_id TEXT NOT NULL, acl_scope TEXT NOT NULL, change TEXT NOT NULL, PRIMARY KEY (build, ord));
 CREATE INDEX doc_changes_scope ON doc_changes (acl_scope, build, ord);
@@ -1640,7 +1661,7 @@ set gets a server of its own. Each served index is held to:
 | Share of the gold documents among the results of `mif_retrieval_search` | At least 0.8 |
 | Questions without an answer for which `supported` is false, and questions with one | At least 0.8, at most 0.02 |
 | Questions whose every gold edge is shown by `mif_retrieval_find_path` and by `mif_retrieval_expand_neighborhood` | At least 0.8 |
-| Lines with a figure, quoted from a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
+| Lines of prose with a figure, quoted from a whole section of a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
 | 95th percentile of `mif_retrieval_search`, as the client measures it | At most 800 ms |
 
 A document may itself name one that its reader may not read, as the address of a

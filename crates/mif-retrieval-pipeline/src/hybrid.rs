@@ -140,7 +140,11 @@ pub struct Searcher<'a> {
     routing: Routing,
     walk: Walk,
     calibration: CalibrationConfig,
+    watch: Option<Watch<'a>>,
 }
+
+/// Is told of each stage that begins, and says whether to go on.
+type Watch<'a> = &'a dyn Fn(Stage) -> bool;
 
 /// The documents before any is reranked, and the graph that was walked.
 struct Ranked {
@@ -181,7 +185,21 @@ impl<'a> Searcher<'a> {
             routing: Routing::built_in()?,
             walk: Walk::Rank,
             calibration: CalibrationConfig::default(),
+            watch: None,
         })
+    }
+
+    /// This searcher with `watch` told of each stage that begins. The search
+    /// ends with [`PipelineError::Stopped`] when it returns false.
+    #[must_use]
+    pub const fn with_watch(mut self, watch: &'a dyn Fn(Stage) -> bool) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+
+    fn begins(&self, stage: Stage) -> Result<(), PipelineError> {
+        let goes_on = self.watch.is_none_or(|watch| watch(stage));
+        goes_on.then_some(()).ok_or(PipelineError::Stopped(stage))
     }
 
     /// This searcher with `routing` in place of the built-in one.
@@ -234,6 +252,7 @@ impl<'a> Searcher<'a> {
         now: Instant,
     ) -> Result<Found, PipelineError> {
         let mut stages = StageTimes::default();
+        self.begins(Stage::Embed)?;
         let vector = stages.time(Stage::Embed, || self.embedder.embed_query(&query.text))?;
         let mut found = self.search_with(query, &vector, who, now)?;
         found.stages.0.extend(stages.0);
@@ -254,6 +273,7 @@ impl<'a> Searcher<'a> {
     ) -> Result<Found, PipelineError> {
         let mut stages = StageTimes::default();
         let failed = |stage| move |error| PipelineError::Store { stage, error };
+        self.begins(Stage::Understand)?;
         let understood = stages
             .time(Stage::Understand, || {
                 self.understand(query, vector, who, now)
@@ -273,22 +293,24 @@ impl<'a> Searcher<'a> {
         } = self.candidates(query, vector, &understood, &filter, who, &mut stages)?;
         let reranked = match self.reranking {
             None => Reranked::Off,
-            Some(reranking) => stages
-                .time(Stage::Rerank, || {
-                    self.rerank(reranking, &query.text, &mut documents, who)
-                })
-                .map_err(failed(Stage::Rerank))?,
+            Some(reranking) => {
+                self.begins(Stage::Rerank)?;
+                stages
+                    .time(Stage::Rerank, || {
+                        self.rerank(reranking, &query.text, &mut documents, who)
+                    })
+                    .map_err(failed(Stage::Rerank))?
+            },
         };
-        let best = documents.first().map(|found| found.score);
-        let below = |least: f64| best.is_none_or(|best| best < least);
-        let unsupported = unsupported
-            || (graph.is_some()
-                && reranked == Reranked::Yes
-                && self.routing.abstain_threshold.is_some_and(below));
         let first = match (&reranked, self.reranking) {
             (Reranked::Yes, Some(reranking)) => reranking.candidates().min(documents.len()),
             _ => 0,
         };
+        let below = |least: f64| documents[..first].iter().all(|found| found.score < least);
+        let unsupported = unsupported
+            || (graph.is_some()
+                && reranked == Reranked::Yes
+                && self.routing.abstain_threshold.is_some_and(below));
         // A reranked document stays ahead of those that were not.
         let (best, rest) = documents.split_at_mut(first);
         let factors = understood.plan.factors();
@@ -321,6 +343,7 @@ impl<'a> Searcher<'a> {
         stages: &mut StageTimes,
     ) -> Result<Ranked, PipelineError> {
         let failed = |stage| move |error| PipelineError::Store { stage, error };
+        self.begins(Stage::Dense)?;
         let dense = stages
             .time(Stage::Dense, || self.index.dense(vector, filter, who))
             .map_err(failed(Stage::Dense))?;
@@ -331,6 +354,7 @@ impl<'a> Searcher<'a> {
                 unsupported: false,
             });
         }
+        self.begins(Stage::Lexical)?;
         let lexical = stages
             .time(Stage::Lexical, || {
                 self.index.lexical(&query.text, filter, who)
@@ -344,6 +368,7 @@ impl<'a> Searcher<'a> {
                 unsupported: false,
             });
         };
+        self.begins(Stage::Graph)?;
         stages
             .time(Stage::Graph, || {
                 self.walk(walk, understood, &lists, filter.at, who)

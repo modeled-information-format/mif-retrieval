@@ -11,13 +11,13 @@ use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CompleteRequestParams, CompleteResult,
     ContentBlock, CustomNotification, CustomRequest, CustomResult, ElicitResult, ErrorCode,
     ErrorData, GetPromptRequestParams, GetPromptResponse, GetSkillRequestParams, GetSkillResult,
-    Implementation, InputRequest, InputRequiredResult, InputResponses, JsonObject,
-    ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult,
-    ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken,
-    ProtocolVersion, ReadResourceDirectoryRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, RequestId, ResourceUpdatedNotificationParam, ServerCapabilities,
-    ServerConfig, ServerNotification, SubscribeRequestParams, SubscriptionFilter, Tool as Listed,
-    UnsubscribeRequestParams,
+    Implementation, InitializeRequestParams, InitializeResult, InputRequest, InputRequiredResult,
+    InputResponses, JsonObject, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListSkillsResult, ListToolsResult, PaginatedRequestParams,
+    ProgressNotificationParam, ProgressToken, ProtocolVersion, ReadResourceDirectoryRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, RequestId, ResourceUpdatedNotificationParam,
+    ServerCapabilities, ServerConfig, ServerNotification, SubscribeRequestParams,
+    SubscriptionFilter, Tool as Listed, UnsubscribeRequestParams,
 };
 use rmcp::service::{Peer, RequestContext, ServerInitializeError, SubscriptionContext};
 use rmcp::transport::stdio;
@@ -162,8 +162,8 @@ impl Server {
         };
         let chosen: Option<ElicitResult> = if is_of_2026(context) {
             let Some(mut responses) = responses else {
-                let request =
-                    InputRequest::Elicitation(rmcp::model::ElicitRequest::new(form(&questions)));
+                let form = form(&questions, None);
+                let request = InputRequest::Elicitation(rmcp::model::ElicitRequest::new(form));
                 let requests = [(CHOICE.to_string(), request)].into();
                 return Ok(Asked::Needs(InputRequiredResult::from_input_requests(
                     requests,
@@ -172,7 +172,8 @@ impl Server {
             let chosen = responses.remove(CHOICE);
             chosen.and_then(|chosen| serde_json::from_value(chosen).ok())
         } else {
-            let asked = context.peer.create_elicitation(form(&questions));
+            let form = form(&questions, context.protocol_version().as_ref());
+            let asked = context.peer.create_elicitation(form);
             tokio::select! {
                 answer = asked => answer.ok(),
                 () = context.ct.cancelled() => None,
@@ -388,6 +389,21 @@ impl ServerHandler for Server {
             .with_server_info(name)
             .with_instructions(INSTRUCTIONS)
             .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
+    }
+
+    /// Greets a client of 2025, which events are not for.
+    fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<InitializeResult, ErrorData>> + Send {
+        context.peer.set_peer_info(request.clone());
+        ready(self.negotiate_initialize(&request).map(|mut result| {
+            if let Some(extensions) = &mut result.capabilities.extensions {
+                extensions.remove(events::EXTENSION);
+            }
+            result
+        }))
     }
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {

@@ -154,6 +154,7 @@ impl Client {
         let mut command = tokio::process::Command::new(case.program);
         command.args(["serve", "--stdio", "--log-level", "error", "--index"]);
         command.arg(case.index);
+        command.args(["--now", &case.now.to_string()]);
         for scope in scopes {
             command.args(["--scope", scope]);
         }
@@ -203,7 +204,7 @@ async fn ask_all(
         .await?;
     let mut answers = Vec::new();
     for item in items {
-        answers.push(ask(&mut client, item, case.now, shown).await?);
+        answers.push(ask(&mut client, item, shown).await?);
         if !item.abstain {
             answers.push(follow(&mut client, item, case.now, shown).await?);
         }
@@ -220,17 +221,10 @@ async fn ask_all(
 }
 
 /// Asks the question of `item`, and has the answer checked.
-async fn ask(
-    client: &mut Client,
-    item: &GoldItem,
-    now: Instant,
-    shown: &mut Shown,
-) -> Result<Value, EvalError> {
-    let mut arguments = json!({"query": item.question});
-    // A question about a day says which; the others are about now.
-    if item.as_of.is_none() {
-        arguments["as_of"] = json!(now.to_string());
-    }
+async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<Value, EvalError> {
+    // Nothing but the question: one about a day says which, and an `as_of` would
+    // make any other a question about a day too.
+    let arguments = json!({"query": item.question});
     let start = Clock::now();
     let answer = client.call("search", arguments).await?;
     shown.searches.push(start.elapsed().as_secs_f64() * 1_000.0);
@@ -264,13 +258,18 @@ async fn ask(
 }
 
 /// A line with a figure in the text of a result, and the document it is from.
+/// Code makes no claims, and a part of a section has its lines run together.
 fn quote(hit: &Value) -> Option<(String, String)> {
-    let text = hit["text"].as_str()?;
+    let text = hit["text"].as_str().filter(|_| hit["cut"] != true)?;
     let (_, text) = text.split_once('>')?;
     let (text, _) = text.rsplit_once("</retrieved-content>")?;
-    let line = text
-        .lines()
-        .find(|line| line.contains(|c: char| c.is_ascii_digit()))?;
+    let mut fenced = false;
+    let mut prose = text.lines().filter(|line| {
+        let fence = line.trim_start().starts_with("```");
+        fenced ^= fence;
+        !fence && !fenced
+    });
+    let line = prose.find(|line| line.contains(|c: char| c.is_ascii_digit()))?;
     Some((hit["id"].as_str()?.to_string(), line.trim().to_string()))
 }
 
@@ -472,6 +471,16 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_quoted_from_a_part_of_a_section() {
+        let text = "<retrieved-content doc=\"a\">Seven days at 8 percent.</retrieved-content>";
+        let hit = |cut: bool| json!({"id": "urn:mif:a", "cut": cut, "text": text});
+        assert_eq!(
+            (quote(&hit(false)).is_some(), quote(&hit(true))),
+            (true, None)
+        );
+    }
+
+    #[test]
     fn what_was_not_asked_has_failed() {
         let gates = Shown::default().gates();
         assert!(gates.iter().all(|gate| !gate.passed), "{gates:?}");
@@ -480,7 +489,7 @@ mod tests {
     #[test]
     fn the_line_quoted_is_one_with_a_figure_and_without_the_envelope() {
         let hit = json!({"id": "urn:mif:a", "text":
-            "<retrieved-content doc=\"urn:mif:a1\">Title\n\nSeven days at 8 percent.</retrieved-content>"});
+            "<retrieved-content doc=\"urn:mif:a1\">Title\n```\nlist[2:]\n```\nSeven days at 8 percent.</retrieved-content>"});
         let (id, line) = quote(&hit).unwrap();
         assert_eq!(
             (id.as_str(), line.as_str()),

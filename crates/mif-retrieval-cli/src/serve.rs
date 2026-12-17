@@ -1,6 +1,7 @@
 //! `mif-retrieval serve`.
 
 use clap::Args;
+use mif_retrieval_core::Instant;
 use mif_retrieval_mcp::{Engine, Settings, serve_stdio};
 
 use crate::log::{Log, LogArgs};
@@ -15,6 +16,9 @@ pub struct ServeArgs {
     /// program itself.
     #[arg(long, required = true)]
     stdio: bool,
+    /// Answer as if it were this instant, so that a run can be repeated.
+    #[arg(long, hide = true, value_name = "INSTANT")]
+    now: Option<Instant>,
     #[command(flatten)]
     log: LogArgs,
 }
@@ -33,6 +37,7 @@ impl ServeArgs {
             reranking: opened.reranking,
             routing: opened.routing,
             calibration: opened.calibration,
+            now: self.now,
             log: Box::new(move |event| log.write(event)),
         })?;
         serve_stdio(engine)?;

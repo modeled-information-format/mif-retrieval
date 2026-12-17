@@ -90,7 +90,10 @@ fn named(reference: &Value) -> Option<(Entity, Mention)> {
     let last = parts.next().unwrap_or_default().replace('-', " ");
     let name = text(reference, "name").unwrap_or(last);
     let entity = Entity {
-        entity_type: text(reference, "entityType").or_else(|| parts.next().map(str::to_string)),
+        entity_type: text(reference, "entityType").or_else(|| {
+            let typed = parts.next().filter(|_| urn.starts_with(ENTITY_URN));
+            typed.map(str::to_string)
+        }),
         defined: false,
         text: name.clone(),
         name,

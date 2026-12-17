@@ -1,7 +1,7 @@
 //! What each edge type is called when it is read the other way round (design,
 //! "Edge-type registry").
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use mif_ontology::OntologyDefinition;
@@ -113,10 +113,14 @@ impl EdgeTypes {
         // The inverse of each type, or `None` for one said to have none.
         let mut said: BTreeMap<String, Option<String>> = BTreeMap::new();
         let mut weights = BTreeMap::new();
+        let mut declared_before = BTreeSet::new();
         for declared in config.relationship_types {
             let name = declared.token(&declared.name);
+            if !declared_before.insert(name.clone()) {
+                continue;
+            }
             if let Some(weight) = declared.weight {
-                weights.entry(name.clone()).or_insert(weight);
+                weights.insert(name.clone(), weight);
             }
             let inverse = match (declared.symmetric, &declared.inverse) {
                 (Some(true), _) => Some(name.clone()),
@@ -278,6 +282,15 @@ mod tests {
         assert_eq!(inverse(&types, "grown-in"), None);
         let weights: Vec<_> = types.weights().iter().collect();
         assert_eq!(weights, [(&"seedlib:grown-in".to_string(), &0.6)]);
+    }
+
+    #[test]
+    fn the_first_declaration_of_a_type_holds_as_a_whole() {
+        let config = "relationship_types:\n  - {name: uses}\n  \
+                      - {name: Uses, inverse: serves, weight: 0.2}\n";
+        let types = types(config, &[]);
+        assert_eq!(inverse(&types, "uses"), Some("used-by"));
+        assert!(types.weights().is_empty());
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub struct Settings {
     pub routing: Routing,
     /// How alike a question must be to an entity to be about it.
     pub calibration: CalibrationConfig,
+    /// When it is, for a run that is to be repeated; the clock says otherwise.
+    pub now: Option<Instant>,
     /// Where events go.
     pub log: Log,
 }
@@ -131,6 +133,11 @@ impl Engine {
     /// The index, as it is now.
     pub(crate) fn index(&self) -> Result<Index, ToolError> {
         Ok(Index::open_read_only(&self.settings.file)?)
+    }
+
+    /// When it is.
+    pub(crate) fn now(&self) -> Instant {
+        self.settings.now.unwrap_or_else(Instant::now)
     }
 
     /// When the index was built.
@@ -257,7 +264,7 @@ impl Engine {
         arguments: Map<String, Value>,
         work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
-        let now = Instant::now();
+        let now = self.now();
         match tool {
             Tool::Search => self.search(arguments, now, work),
             Tool::GetConcept => self.concept(arguments, now, work),

@@ -104,7 +104,7 @@ pub fn links(
     calibration: &CalibrationConfig,
 ) -> Result<(Vec<Link>, Vec<Range<usize>>), StoreError> {
     let names = index.called(who)?;
-    let merged = index.merged()?;
+    let merged = index.merged(who)?;
     let link = |mention: Option<&str>, urn: &str, tier| -> Result<Link, StoreError> {
         let entity = kept(&merged, urn);
         let id = DocId::parse(entity).ok();

@@ -131,6 +131,16 @@ impl AdoptArgs {
             }
             corpora.push(Scored { items, scores });
         }
+        // Without it, the rule that nothing gets worse there would not be held to.
+        if corpora
+            .iter()
+            .all(|c| c.scores.source.corpus != self.pinned)
+        {
+            return Err(EvalError::Config(format!(
+                "none of the scores is of the pinned corpus '{}'",
+                self.pinned
+            )));
+        }
         Ok(adoptions_to_markdown(&adoptions(&corpora, &self.pinned)))
     }
 }

@@ -1,6 +1,6 @@
 //! The graph and how it is loaded.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mif_retrieval_core::{DocId, Edge, EdgeOrigin, Instant, Principal, Window, cmp_utf16, kebab};
 use mif_retrieval_store::{GraphDoc, Index};
@@ -12,6 +12,8 @@ use crate::GraphError;
 
 /// The type of a relationship that replaces its target.
 pub const SUPERSEDES: &str = "supersedes";
+/// The same, said by the document that was replaced.
+pub const SUPERSEDED_BY: &str = "superseded-by";
 
 /// Which end of a relationship a document is: one it declares goes out of it,
 /// one that another document declares to it comes in.
@@ -167,6 +169,15 @@ impl Graph {
     pub fn types(&self) -> BTreeSet<&str> {
         let relations = self.nodes.edge_weights().filter(|r| r.authored);
         relations.map(|r| r.edge_type.as_str()).collect()
+    }
+
+    /// How many relationships of each type documents declare.
+    pub fn type_counts(&self) -> BTreeMap<&str, usize> {
+        let mut counts = BTreeMap::new();
+        for relation in self.nodes.edge_weights().filter(|r| r.authored) {
+            *counts.entry(relation.edge_type.as_str()).or_default() += 1;
+        }
+        counts
     }
 
     /// The node of the document `id`.

@@ -50,7 +50,7 @@ struct Kinds {
     namespaces: BTreeMap<Name, usize>,
     concept_types: BTreeMap<Name, usize>,
     entity_types: BTreeMap<Name, usize>,
-    relationship_types: Vec<Name>,
+    relationship_types: BTreeMap<Name, usize>,
 }
 
 /// The templates of addresses.
@@ -76,7 +76,7 @@ impl Engine {
         watch: &dyn Watch,
     ) -> Result<ListResourcesResult, Refusal> {
         self.logged("resources/list", watch, |work| {
-            let graph = self.graph(work, Instant::now())?;
+            let graph = self.graph(work, self.now())?;
             let mut resources = Vec::new();
             if cursor.is_none() {
                 resources.push(contents_of_the_index());
@@ -112,7 +112,7 @@ impl Engine {
                     .with_cache_scope(CacheScope::Public);
                 return Ok((result, 1));
             }
-            let graph = self.graph(work, Instant::now())?;
+            let graph = self.graph(work, self.now())?;
             let contents = if address == INDEX {
                 index_contents(&graph, work)?
             } else {
@@ -154,8 +154,9 @@ impl Engine {
 /// What the index holds, as a resource.
 fn index_contents(graph: &Graph, work: &mut Work<'_>) -> Result<ResourceContents, ToolError> {
     let meta = work.step(Stage::Assemble, mif_retrieval_store::Index::index_meta)?;
+    let types = graph.type_counts().into_iter();
     let mut kinds = Kinds {
-        relationship_types: graph.types().into_iter().map(Name::from).collect(),
+        relationship_types: types.map(|(name, n)| (Name::from(name), n)).collect(),
         ..Kinds::default()
     };
     let mut current = 0;

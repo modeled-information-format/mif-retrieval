@@ -152,6 +152,14 @@ fn capabilities(bundle: &Bundle, revision: &str) -> Tried<()> {
         );
     } else {
         assert_eq!(client.refusal("events/list", &json!({}))?.0, -32601);
+        let hello = json!({"protocolVersion": revision, "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}});
+        let mut other = Client::start(&bundle.file, &SCOPES)?;
+        let hello = other.get("initialize", &hello)?;
+        let extensions = hello["capabilities"]["extensions"].as_object();
+        let events = "io.modelcontextprotocol/events";
+        assert!(!extensions.is_some_and(|all| all.contains_key(events)));
+        other.stop()?;
     }
     client.end()?;
     Ok(())
@@ -360,7 +368,15 @@ fn names_that_fit_several(bundle: &Bundle, revision: &str) -> Tried<()> {
             .notes
             .iter()
             .filter(|m| m["method"] == "elicitation/create");
-        assert_eq!(asked.count(), 7);
+        let asked: Vec<&Value> = asked.collect();
+        assert_eq!(asked.len(), 7);
+        // Choices had no titles of their own before November 2025.
+        let schema = &asked[0]["params"]["requestedSchema"]["properties"]["concept"];
+        let ids = json!([id(200), id(201)]);
+        let old = revision < "2025-11";
+        assert_eq!(schema["enum"] == ids, old, "{schema}");
+        assert_eq!(schema["enumNames"].is_array(), old, "{schema}");
+        assert_eq!(schema["oneOf"].is_array(), !old, "{schema}");
     }
     client.end()?;
 
@@ -445,7 +461,10 @@ fn progress(bundle: &Bundle, revision: &str) -> Tried<()> {
     });
     client.get("tools/call", &search)?;
     let notes: Vec<&Value> = client.notes.iter().map(|note| &note["params"]).collect();
-    assert!(notes.len() > 2, "{notes:?}");
+    let stages: Vec<&str> = notes.iter().filter_map(|n| n["message"].as_str()).collect();
+    for stage in ["embed", "understand", "dense", "lexical", "assemble"] {
+        assert!(stages.contains(&stage), "{stage} in {stages:?}");
+    }
     for (n, note) in (1..).zip(&notes) {
         assert_eq!(
             (&note["progress"], &note["progressToken"]),
@@ -584,10 +603,15 @@ fn like_one_that_is_not_there(client: &mut Client, hidden: &str, path: &str) -> 
     for (name, template, value) in [("uuid", BY_ID, uuid), ("path", BY_PATH, path)] {
         let asked = json!({"ref": {"type": "ref/resource", "uri": template},
             "argument": {"name": name, "value": value}});
-        let found = client.ask("completion/complete", &asked)?;
-        // One that comes too soon after the others is refused.
-        let values = &found["result"]["completion"]["values"];
-        assert!(values.is_null() || *values == json!([]), "{found}");
+        let values = loop {
+            let mut found = client.ask("completion/complete", &asked)?;
+            if found.get("error").is_none() {
+                break found["result"]["completion"]["values"].take();
+            }
+            // It came too soon after the others.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert_eq!(values, json!([]));
     }
     Ok(())
 }

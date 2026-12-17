@@ -114,6 +114,7 @@ pub fn engine(
         reranking: Ok(None),
         routing: Routing::built_in()?,
         calibration: CalibrationConfig::default(),
+        now: None,
         log: Box::new(log),
     })?)
 }
