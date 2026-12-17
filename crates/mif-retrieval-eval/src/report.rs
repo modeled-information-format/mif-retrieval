@@ -1,6 +1,7 @@
 //! Running the arms over a gold set, the report, and the stored baseline.
 
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::arms::Arm;
 use crate::config::CorpusRules;
 use crate::gold::{EntityLink, GoldItem, QuestionType, Review, Split, digest, to_jsonl};
-use crate::metrics::{Scores, score};
+use crate::metrics::{Scores, better, score};
 use crate::review::ReviewRecord;
 use crate::stats::{Interval, bootstrap, holm, mcnemar};
 use crate::vectors::Embedded;
@@ -25,8 +26,11 @@ pub struct RunSource {
     pub corpus: String,
     /// The pinned commit, for a corpus kept in another repository.
     pub commit: Option<String>,
-    /// A digest of the gold set.
+    /// A digest of the gold set, without the verdicts and splits, which no
+    /// score depends on.
     pub gold: String,
+    /// A digest of the corpus's documents.
+    pub documents: String,
     /// The embedding model.
     pub model: String,
     /// The model files' commit.
@@ -38,13 +42,23 @@ impl RunSource {
     pub fn new(
         corpus: &str,
         commit: Option<String>,
+        documents: &Corpus,
         items: &[GoldItem],
         embedded: &Embedded,
     ) -> Result<Self, EvalError> {
+        let scored: Vec<GoldItem> = items
+            .iter()
+            .map(|item| GoldItem {
+                review: None,
+                split: Split::Tuning,
+                ..item.clone()
+            })
+            .collect();
         Ok(Self {
             corpus: corpus.to_string(),
             commit,
-            gold: digest(&to_jsonl(items)?, 64),
+            gold: digest(&to_jsonl(&scored)?, 64),
+            documents: Embedded::source_digest(documents, &[]),
             model: embedded.model.clone(),
             revision: embedded.revision.clone(),
         })
@@ -77,7 +91,7 @@ impl Group {
             value.map_or_else(|| "-".to_string(), |v| format!("{:.3}", v.mean))
         };
         Some(format!(
-            "| {} | {} | {} | {metric} | {:.3} | {:.3} to {:.3} | {} | {} |",
+            "| {} | {} | {} | {metric} | {:.3} | {:.3} to {:.3} | {} | {} | {} | {} |",
             type_name(self.question_type),
             self.questions,
             self.arm,
@@ -86,6 +100,10 @@ impl Group {
             value.high,
             mean("evidence-recall"),
             mean("leakage@10"),
+            mean("leakage@50"),
+            self.metrics
+                .get("context-tokens")
+                .map_or_else(|| "-".to_string(), |v| format!("{:.0}", v.mean)),
         ))
     }
 }
@@ -127,9 +145,11 @@ pub struct Latency {
     pub warm_p50: f64,
     /// The 95th percentile of the same.
     pub warm_p95: f64,
-    /// Loading the model, when the arm uses it, and answering the first
-    /// question.
-    pub cold: f64,
+    /// The median time of a new process that opens the index, loads the model
+    /// when the arm uses it, and answers one question.
+    pub cold_p50: f64,
+    /// The 95th percentile of the same.
+    pub cold_p95: f64,
 }
 
 /// What building took.
@@ -289,8 +309,11 @@ pub struct Baseline {
     /// The owner decision that set or last changed this baseline
     /// (Requirement 14.4).
     pub decision: String,
-    /// Each item's score on its question type's primary metric, by arm.
-    pub scores: BTreeMap<String, BTreeMap<String, f64>>,
+    /// The items, in the order of the scores.
+    pub items: Vec<String>,
+    /// By arm and metric, each item's score, or `None` where the metric does
+    /// not apply.
+    pub scores: BTreeMap<String, BTreeMap<String, Vec<Option<f64>>>>,
 }
 
 impl Baseline {
@@ -309,9 +332,10 @@ impl Baseline {
         Ok(Self {
             source,
             decision: decision.to_string(),
+            items: items.iter().map(|item| item.id.clone()).collect(),
             scores: scores
                 .iter()
-                .map(|(arm, by_item)| (arm.clone(), primary(items, by_item)))
+                .map(|(arm, by_item)| (arm.clone(), by_metric(items, by_item)))
                 .collect(),
         })
     }
@@ -328,71 +352,104 @@ impl Baseline {
 
     /// Writes the baseline file at `path`.
     pub fn write(&self, path: &Path) -> Result<(), EvalError> {
-        let mut text =
-            serde_json::to_string_pretty(self).map_err(|e| EvalError::Config(e.to_string()))?;
+        let mut text = serde_json::to_string(self).map_err(|e| EvalError::Config(e.to_string()))?;
         text.push('\n');
         crate::write_file(path, text.as_bytes())
     }
 
-    /// The regression gate: `(passed, failed)`, one line for each arm and
-    /// question type. An arm and type fails when the 95% interval of the
-    /// paired difference from the baseline lies wholly below zero.
+    /// The regression gate: `(passed, failed)`. A metric of an arm and question
+    /// type fails when the 95% interval of the paired difference from the
+    /// baseline lies wholly on the worse side of zero (Requirement 14.3).
     ///
-    /// Fails outright when the run and the baseline cover different questions,
-    /// since a difference would then mean nothing.
+    /// Fails outright when the run and the baseline cover different documents
+    /// or questions, since a difference would then mean nothing.
     pub fn check(
         &self,
         source: &RunSource,
         items: &[GoldItem],
         scores: &ArmScores,
     ) -> Result<(Vec<String>, Vec<String>), EvalError> {
-        if self.source.gold != source.gold || self.source.commit != source.commit {
+        if self.source != *source {
             return Err(EvalError::Gate(format!(
-                "the baseline of '{}' was recorded for another gold set or commit; \
-                 a new one needs an owner decision",
+                "the baseline of '{}' was recorded for other documents, questions, or model \
+                 files; a new one needs an owner decision",
                 source.corpus
             )));
         }
-        let mut lines = Vec::new();
+        let at: BTreeMap<&str, usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let grouped = grouped(items);
+        let (mut passed, mut failed) = (Vec::new(), Vec::new());
         for (arm, before) in &self.scores {
             let now = scores
                 .get(arm)
-                .map(|by_item| primary(items, by_item))
                 .ok_or_else(|| EvalError::Gate(format!("arm '{arm}' did not run")))?;
-            for ((question_type, _), members) in grouped(items)
-                .iter()
-                .filter(|((_, split), _)| split.is_none())
-            {
-                let differences: Vec<f64> = members
-                    .iter()
-                    .filter_map(|i| Some(now.get(&i.id)? - before.get(&i.id)?))
-                    .collect();
-                let change = bootstrap(&differences);
-                let line = format!(
-                    "{arm}, {}: {} changed by {:+.3} [{:+.3}, {:+.3}] from the baseline",
-                    type_name(*question_type),
-                    question_type.primary_metric(),
-                    change.mean,
-                    change.low,
-                    change.high
-                );
-                lines.push((change.high < 0.0, line));
+            for ((question_type, _), members) in grouped.iter().filter(|((_, s), _)| s.is_none()) {
+                let name = format!("{arm}, {}", type_name(*question_type));
+                let worse = fallen(before, now, members, &at)
+                    .map_err(|metric| EvalError::Gate(format!("{name}: no {metric} score")))?;
+                let held = format!("{name}: no metric is worse than the baseline");
+                passed.extend(worse.is_empty().then_some(held));
+                failed.extend(worse.into_iter().map(|line| format!("{name}: {line}")));
             }
         }
-        let (failed, passed): (Vec<_>, Vec<_>) = lines.into_iter().partition(|(fell, _)| *fell);
-        let text = |lines: Vec<(bool, String)>| lines.into_iter().map(|(_, line)| line).collect();
-        Ok((text(passed), text(failed)))
+        Ok((passed, failed))
     }
 }
 
-/// Each item's score on its primary metric.
-fn primary(items: &[GoldItem], by_item: &BTreeMap<String, Scores>) -> BTreeMap<String, f64> {
-    items
-        .iter()
-        .filter_map(|item| {
-            let metric = item.question_type.primary_metric();
-            let value = by_item.get(&item.id)?.get(metric)?;
-            Some((item.id.clone(), *value))
+/// The metrics of one arm that are worse than `before` on `members`. Fails with
+/// the name of a metric the baseline has for an item and the run does not.
+fn fallen(
+    before: &BTreeMap<String, Vec<Option<f64>>>,
+    now: &BTreeMap<String, Scores>,
+    members: &[&GoldItem],
+    at: &BTreeMap<&str, usize>,
+) -> Result<Vec<String>, String> {
+    let mut lines = Vec::new();
+    for (metric, old) in before {
+        let Some(direction) = better(metric) else {
+            continue;
+        };
+        let mut differences = Vec::new();
+        for item in members {
+            let index = at.get(item.id.as_str());
+            let Some(old) = index.and_then(|i| old.get(*i).copied().flatten()) else {
+                continue;
+            };
+            let new = now.get(&item.id).and_then(|scores| scores.get(metric));
+            differences.push(new.ok_or_else(|| metric.clone())? - old);
+        }
+        let change = bootstrap(&differences);
+        let worse = match direction {
+            Ordering::Less => change.low > 0.0,
+            _ => change.high < 0.0,
+        };
+        if worse {
+            lines.push(format!(
+                "{metric} changed by {:+.3} [{:+.3}, {:+.3}] from the baseline",
+                change.mean, change.low, change.high
+            ));
+        }
+    }
+    Ok(lines)
+}
+
+/// Each metric's scores in the order of `items`.
+fn by_metric(
+    items: &[GoldItem],
+    by_item: &BTreeMap<String, Scores>,
+) -> BTreeMap<String, Vec<Option<f64>>> {
+    let names: BTreeSet<&String> = by_item.values().flat_map(BTreeMap::keys).collect();
+    let score = |item: &GoldItem, metric: &String| by_item.get(&item.id)?.get(metric).copied();
+    names
+        .into_iter()
+        .map(|metric| {
+            let scores = items.iter().map(|item| score(item, metric)).collect();
+            (metric.clone(), scores)
         })
         .collect()
 }
@@ -430,7 +487,8 @@ impl RunReport {
             let _ = writeln!(
                 out,
                 "\n## {title}\n\n| Type | Questions | Arm | Primary metric | Mean | 95% interval | \
-                 Evidence recall | Leakage@10 |\n| --- | --- | --- | --- | --- | --- | --- | --- |"
+                 Evidence recall | Leakage@10 | Leakage@50 | Context tokens |\n\
+                 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
             );
             let mut rows: Vec<&Group> = self.groups.iter().filter(|g| g.split == split).collect();
             rows.sort_by_key(|g| g.question_type);
@@ -442,15 +500,15 @@ impl RunReport {
             let machine = self.machine.as_deref().unwrap_or("unknown machine");
             let _ = writeln!(
                 out,
-                "\n## Latency on {machine}\n\n| Arm | Warm median | Warm p95 | Cold |\n\
-                 | --- | --- | --- | --- |"
+                "\n## Latency on {machine}\n\n| Arm | Warm median | Warm p95 | Cold median | Cold p95 |\n\
+                 | --- | --- | --- | --- | --- |"
             );
         }
         for l in &self.latency {
             let _ = writeln!(
                 out,
-                "| {} | {:.0} ms | {:.0} ms | {:.0} ms |",
-                l.arm, l.warm_p50, l.warm_p95, l.cold
+                "| {} | {:.0} ms | {:.0} ms | {:.0} ms | {:.0} ms |",
+                l.arm, l.warm_p50, l.warm_p95, l.cold_p50, l.cold_p95
             );
         }
         for (title, lines) in [

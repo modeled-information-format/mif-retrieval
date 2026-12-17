@@ -61,7 +61,7 @@ def dataset_files(pins):
     cache.mkdir(parents=True, exist_ok=True)
     out = {}
     for name, (repo, revision) in FILES.items():
-        path = cache / name
+        path = cache / f"{revision[:12]}-{name}"
         if not path.exists():
             url = f"https://huggingface.co/datasets/{repo}/resolve/{revision}/{name}"
             path.write_bytes(get(url))
@@ -108,7 +108,20 @@ def write_gold(name, items):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_doc(name, url, title, text):
+def doc_path(name, url, revision=""):
+    """Where a document is kept; the name changes with its revision."""
+    suffix = f"-{revision}" if revision else ""
+    return HERE / "corpus" / name / f"{doc_id(url)}{suffix}.md"
+
+
+def keep_only(name, paths):
+    """Remove the documents of `name` that are no longer pinned."""
+    for path in (HERE / "corpus" / name).glob("*.md"):
+        if path not in paths:
+            path.unlink()
+
+
+def write_doc(path, url, title, text):
     head = [
         "---",
         f"id: {doc_id(url)}",
@@ -117,7 +130,6 @@ def write_doc(name, url, title, text):
         f"title: {json.dumps(title, ensure_ascii=False)}",
         "---",
     ]
-    path = HERE / "corpus" / name / f"{doc_id(url)}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(head) + f"\n\n# {title}\n\n{text}\n", encoding="utf-8")
 
@@ -148,7 +160,12 @@ def wiki_title(url):
 
 def wiki(**params):
     params.update(action="query", format="json", formatversion="2", maxlag="5")
-    reply = json.loads(get(WIKI, urllib.parse.urlencode(params).encode()))
+    for _ in range(6):
+        reply = json.loads(get(WIKI, urllib.parse.urlencode(params).encode()))
+        # A lagging server answers with an error in a successful reply.
+        if reply.get("error", {}).get("code") != "maxlag":
+            break
+        time.sleep(15)
     if "error" in reply:
         sys.exit(f"Wikipedia: {reply['error']}")
     time.sleep(3)
@@ -243,26 +260,31 @@ def plain(text):
 def fetch():
     pins = json.loads(PINS.read_text(encoding="utf-8"))
     files = dataset_files(pins)
+    articles = {}
     for article in json.loads(files["corpus.json"]):
-        write_doc("multihop-rag", article["url"], article["title"], article["body"])
-    revisions = pins["wikipedia"]["revisions"]
-    url = "https://en.wikipedia.org/wiki/{}".format
-    missing = {
-        revision: title
-        for title, revision in revisions.items()
-        if not (HERE / "corpus" / "frames" / f"{doc_id(url(title))}.md").exists()
+        path = doc_path("multihop-rag", article["url"])
+        articles[path] = article
+        write_doc(path, article["url"], article["title"], article["body"])
+    keep_only("multihop-rag", articles)
+    pages = {
+        revision: (f"https://en.wikipedia.org/wiki/{title}", title)
+        for title, revision in pins["wikipedia"]["revisions"].items()
     }
+    paths = {revision: doc_path("frames", url, revision) for revision, (url, _) in pages.items()}
+    missing = {revision for revision, path in paths.items() if not path.exists()}
     for batch in batches(sorted(missing), 20):
         reply = wiki(
             revids="|".join(map(str, batch)), prop="revisions", rvprop="ids|content", rvslots="main"
         )
         for page in reply["pages"]:
-            for revision in page["revisions"]:
-                title = missing.pop(revision["revid"])
-                text = plain(revision["slots"]["main"]["content"])
-                write_doc("frames", url(title), title, text)
+            for found in page["revisions"]:
+                revision = found["revid"]
+                url, title = pages[revision]
+                write_doc(paths[revision], url, title, plain(found["slots"]["main"]["content"]))
+                missing.discard(revision)
     if missing:
-        sys.exit(f"Wikipedia no longer serves: {sorted(missing.values())}")
+        sys.exit(f"Wikipedia no longer serves: {sorted(pages[r][1] for r in missing)}")
+    keep_only("frames", set(paths.values()))
 
 
 if __name__ == "__main__":

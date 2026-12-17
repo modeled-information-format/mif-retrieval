@@ -14,8 +14,8 @@ and never used to adopt a stage. `just eval-sanity` runs them, and
 documents by an identifier made from the address. `sources.json` pins the
 dataset files by revision and SHA-256, and each Wikipedia page by revision.
 `fetch.py` downloads the documents into `corpus/`, which is not committed,
-because the text is not ours to publish. Delete `corpus/*.bin` after changing
-how passages are split or embedded.
+because the text is not ours to publish. The vectors beside them are
+computed again when the documents, the questions, or `mif-embed` change.
 
 The questions were chosen by the order of their SHA-256, so nobody picked them.
 A FRAMES question was passed over when one of its pages no longer exists.

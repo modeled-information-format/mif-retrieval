@@ -1,11 +1,13 @@
 //! The BM25 check that removes questions plain keyword search answers.
 
 use mif_retrieval_core::DocId;
-use rusqlite::{Connection, params};
+use std::path::Path;
+
+use rusqlite::{Connection, OpenFlags, params};
 
 use crate::{Corpus, EvalError};
 
-/// An in-memory SQLite FTS5 table over the `mif_embed` passages of a corpus.
+/// A SQLite FTS5 table over the `mif_embed` passages of a corpus.
 #[derive(Debug)]
 pub struct Bm25 {
     db: Connection,
@@ -29,21 +31,29 @@ pub fn estimate_tokens(text: &str) -> usize {
 }
 
 impl Bm25 {
-    /// Indexes every passage of `corpus`.
+    /// Indexes every passage of `corpus`, in memory.
     pub fn build(corpus: &Corpus) -> Result<Self, EvalError> {
         let passages = corpus.docs().iter().flat_map(|doc| {
             mif_embed::passages::passages(&doc.projection, &estimate_tokens)
                 .into_iter()
                 .map(|passage| (doc.id.as_str(), passage.text))
         });
-        Self::of_passages(passages)
+        Self::create(Path::new(":memory:"), passages)
     }
 
-    /// Indexes `(document, text)` pairs.
-    pub fn of_passages<'a>(
+    /// Opens the index that [`Bm25::create`] wrote at `path`.
+    pub fn open(path: &Path) -> Result<Self, EvalError> {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(Self { db })
+    }
+
+    /// Indexes `(document, text)` pairs in a new database at `path`, which may
+    /// be `:memory:`.
+    pub fn create<'a>(
+        path: &Path,
         passages: impl IntoIterator<Item = (&'a str, impl AsRef<str>)>,
     ) -> Result<Self, EvalError> {
-        let mut db = Connection::open_in_memory()?;
+        let mut db = Connection::open(path)?;
         db.execute_batch(
             "CREATE VIRTUAL TABLE passages USING fts5(doc UNINDEXED, text, tokenize = 'unicode61')",
         )?;

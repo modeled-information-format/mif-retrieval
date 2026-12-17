@@ -46,10 +46,15 @@ pub struct Embedded {
     pub questions: BTreeMap<String, Vec<f32>>,
 }
 
+/// What splits and embeds: its version decides the passages and the model. A
+/// test holds this to the version in `Cargo.lock`.
+pub const EMBEDDER: &str = "mif-embed 0.15.0";
+
 /// The first line of a cache file. The vectors follow it as little-endian
 /// `f32`: one for each passage, then one for each question.
 #[derive(Debug, Serialize, Deserialize)]
 struct Header {
+    embedder: String,
     model: String,
     revision: Option<String>,
     source: String,
@@ -131,6 +136,7 @@ impl Embedded {
     /// Writes the cache file at `path`.
     pub fn write(&self, path: &Path) -> Result<(), EvalError> {
         let header = Header {
+            embedder: EMBEDDER.to_string(),
             model: self.model.clone(),
             revision: self.revision.clone(),
             source: self.source.clone(),
@@ -178,8 +184,17 @@ impl Embedded {
         if header.source != expected {
             return Err(bad(&format!(
                 "out of date: computed from {}, not from this corpus and gold set ({expected}); \
-                 run `just eval-cache`",
+                 compute it again (`just eval-cache` for the fixture's)",
                 header.source
+            )));
+        }
+        if header.embedder != EMBEDDER || header.model != mif_embed::MODEL_ID {
+            return Err(bad(&format!(
+                "out of date: made by {} with {}, not by {EMBEDDER} with {}; \
+                 compute it again (`just eval-cache` for the fixture's)",
+                header.embedder,
+                header.model,
+                mif_embed::MODEL_ID
             )));
         }
         let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();

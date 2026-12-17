@@ -35,7 +35,7 @@ pub use gold::{
     EntityLink, GoldItem, PathEdge, QuestionType, Review, Split, Template, read_gold, to_jsonl,
 };
 pub use judge::{Judge, Reader};
-pub use metrics::{Scores, score};
+pub use metrics::{Scores, better, score};
 pub use mif_embed::Embedder;
 pub use mif_store::SearchMode;
 pub use report::{
@@ -48,7 +48,7 @@ pub use review::{
 };
 pub use split::assign_splits;
 pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean};
-pub use vectors::{Embedded, IndexedPassage, embed_corpus};
+pub use vectors::{EMBEDDER, Embedded, IndexedPassage, embed_corpus};
 
 /// Writes `bytes` to `path`, creating its folder.
 pub fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), EvalError> {

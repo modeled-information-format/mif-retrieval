@@ -47,18 +47,18 @@ eval-ci:
 # Write the fixture's cached vectors
 eval-cache:
     cargo run -q --release -p mif-retrieval-cli -- eval run --name fixture \
-        --corpus fixtures/corpus --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
+        --corpus fixtures/corpus --no-baseline \
+        --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
 # Score the outside question sets (reported, never gated). The first run downloads their
-# documents and embeds them, which takes about 20 minutes; later runs reuse both.
+# documents and embeds them, which takes about 15 minutes; later runs reuse both.
 eval-sanity:
     python3 -I eval/sanity/fetch.py
     cargo build -q --release -p mif-retrieval-cli
     for name in multihop-rag frames; do \
-        vectors="eval/sanity/corpus/$name.bin"; \
-        if [ -f "$vectors" ]; then how=--vectors; else how=--write-vectors; fi; \
         target/release/mif-retrieval eval run --name "$name" --eval-dir eval/sanity \
-            --corpus "eval/sanity/corpus/$name" "$how" "$vectors" --no-baseline \
+            --corpus "eval/sanity/corpus/$name" --no-baseline \
+            --reuse-vectors "eval/sanity/corpus/$name.bin" \
             --report "eval/reports/sanity-$name.json"; \
     done
 

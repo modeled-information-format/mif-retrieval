@@ -1,5 +1,6 @@
 //! The deterministic metrics of one question (design, "Metrics").
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mif_retrieval_core::DocId;
@@ -13,6 +14,15 @@ use crate::stats::count;
 /// The scores of one question, by metric name. A metric that does not apply to
 /// the question or the arm is absent.
 pub type Scores = BTreeMap<String, f64>;
+
+/// Which way a metric is better, or `None` for one that is only reported.
+pub fn better(metric: &str) -> Option<Ordering> {
+    match metric {
+        "context-tokens" => None,
+        "leakage@10" | "leakage@50" | "pivot-depth" | "amplification" => Some(Ordering::Less),
+        _ => Some(Ordering::Greater),
+    }
+}
 
 /// Scores `ranking` as the answer to `item`.
 ///
@@ -32,8 +42,14 @@ pub fn score(
     };
     let mut scores = Scores::new();
     let mut add = |name: &str, value: f64| scores.insert(name.to_string(), value);
-    let leaked = ranked.iter().take(10).any(|id| forbidden(id));
-    add("leakage@10", f64::from(u8::from(leaked)));
+    for (name, k) in [("leakage@10", 10), ("leakage@50", 50)] {
+        let leaked = ranked.iter().take(k).any(|id| forbidden(id));
+        add(name, f64::from(u8::from(leaked)));
+    }
+    let context = ranking.context();
+    let tokens: usize = context.iter().map(|found| found.tokens).sum();
+    add("context-tokens", count(tokens));
+    let context: Vec<&DocId> = context.iter().map(|found| &found.doc).collect();
     if item.abstain {
         add(
             "abstention-accuracy",
@@ -41,7 +57,7 @@ pub fn score(
         );
     } else {
         let gold: BTreeSet<&DocId> = item.hops.iter().flatten().collect();
-        for (name, value) in evidence(&gold, &ranked, &ranking.context()) {
+        for (name, value) in evidence(&gold, &ranked, &context) {
             add(name, value);
         }
     }

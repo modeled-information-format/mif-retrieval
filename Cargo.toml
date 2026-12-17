@@ -37,7 +37,8 @@ regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.150", features = ["preserve_order"] }
+# Scores read back from a baseline must equal the scores written to it.
+serde_json = { version = "1.0.150", features = ["float_roundtrip", "preserve_order"] }
 serde_norway = "0.9.42"
 sha2 = "0.11.3"
 toml = "1.0"

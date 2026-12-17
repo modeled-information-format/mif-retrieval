@@ -8,9 +8,9 @@ mod harness {
 
     use mif_retrieval_core::DocId;
     use mif_retrieval_eval::{
-        AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, Embedded, EntityLink,
-        EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, RunSource, SearchMode,
-        StoreIndex, read_gold, run_arm, score, summarize,
+        AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER, Embedded,
+        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, Review,
+        RunSource, SearchMode, StoreIndex, read_gold, run_arm, score, summarize,
     };
 
     fn repo() -> PathBuf {
@@ -51,7 +51,7 @@ mod harness {
                 vector: axis(i),
             });
         Embedded {
-            model: "one-hot".to_string(),
+            model: "sentence-transformers/all-MiniLM-L6-v2".to_string(),
             revision: None,
             source: Embedded::source_digest(corpus, items),
             passages: passages.collect(),
@@ -111,6 +111,7 @@ mod harness {
         close(&scores, "ndcg@10", gain(2.0) / (gain(1.0) + gain(2.0)));
         close(&scores, "evidence-recall", 0.5);
         close(&scores, "evidence-precision", 0.5);
+        close(&scores, "context-tokens", 2_000.0);
         assert!(!scores.contains_key("path-correctness"));
         assert!(!scores.contains_key("entity-linking"));
         assert!(!scores.contains_key("abstention-accuracy"));
@@ -172,6 +173,14 @@ mod harness {
         close(&scores, "path-correctness", 1.0);
         close(&scores, "entity-linking", 1.0);
 
+        // A forbidden document below the tenth place still counts.
+        let mut low = ranking.clone();
+        low.found = vec![found(&seed, 1); 10];
+        low.found.push(found(&secret, 1));
+        let scores = score(item, &links, &low, &corpus, &rules);
+        close(&scores, "leakage@10", 0.0);
+        close(&scores, "leakage@50", 1.0);
+
         ranking.found.pop();
         if let Some(graph) = &mut ranking.graph {
             graph.edges.pop();
@@ -208,7 +217,7 @@ mod harness {
             StoreIndex::build(&folder("arms").join("i.db"), &corpus, &embedded.passages).unwrap();
         assert!(index.bytes() > 0);
         let near = &corpus.docs()[3];
-        let lexical = top(&Bm25Arm::build(&embedded).unwrap());
+        let lexical = top(&Bm25Arm::build(Path::new(":memory:"), &embedded).unwrap());
         let dense = top(&index.arm(SearchMode::Semantic));
         let hybrid = top(&index.arm(SearchMode::Hybrid));
         assert_eq!(lexical[0], words.id);
@@ -237,9 +246,29 @@ mod harness {
         );
 
         items[0].question.pop();
+        let current = std::fs::read(&path).unwrap();
+        let line = current.iter().position(|b| *b == b'\n').unwrap();
+        let head = String::from_utf8(current[..line].to_vec()).unwrap();
+        let old = head.replacen(EMBEDDER, "mif-embed 0.0.1", 1);
+        assert_ne!(old, head);
+        std::fs::write(&path, [old.as_bytes(), &current[line..]].concat()).unwrap();
+        let error = Embedded::read(&path, &corpus, &items)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("made by mif-embed 0.0.1"), "{error}");
+        std::fs::write(&path, &current).unwrap();
+
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
         assert!(Embedded::read(&path, &corpus, &items).is_err());
+    }
+
+    #[test]
+    fn the_cache_names_the_embedder_in_use() {
+        let lock = std::fs::read_to_string(repo().join("Cargo.lock")).unwrap();
+        let (name, version) = EMBEDDER.split_once(' ').unwrap();
+        let entry = format!("name = \"{name}\"\nversion = \"{version}\"\n");
+        assert!(lock.contains(&entry), "EMBEDDER is not what Cargo.lock has");
     }
 
     #[test]
@@ -253,10 +282,10 @@ mod harness {
     fn the_gate_fails_on_a_clear_drop_and_on_another_gold_set() {
         let (corpus, items, rules) = fixture();
         let embedded = one_hot(&corpus, &items);
-        let arm = Bm25Arm::build(&embedded).unwrap();
+        let arm = Bm25Arm::build(Path::new(":memory:"), &embedded).unwrap();
         let by_item = run_arm(&arm, &corpus, &rules, &items, &[], &embedded).unwrap();
         let scores = ArmScores::from([("bm25".to_string(), by_item)]);
-        let source = RunSource::new("fixture", None, &items, &embedded).unwrap();
+        let source = RunSource::new("fixture", None, &corpus, &items, &embedded).unwrap();
         assert!(Baseline::new(source.clone(), " ", &items, &scores).is_err());
         let baseline = Baseline::new(source.clone(), "a test", &items, &scores).unwrap();
         let path = folder("baseline").join("b.json");
@@ -270,11 +299,41 @@ mod harness {
             value.insert("recall@10".to_string(), 0.0);
         }
         let (_, failed) = baseline.check(&source, &items, &worse).unwrap();
-        assert_eq!(failed.len(), 1);
+        // Every type that has the metric fails: all but the negatives.
+        assert_eq!(failed.len(), 4, "{failed:?}");
+        assert!(failed.iter().all(|line| line.contains(": recall@10 ")));
+
+        // Metrics that are not the primary one count too, and leaking more is
+        // worse while returning more tokens is neither.
+        let mut worse = scores.clone();
+        for value in worse.values_mut().flat_map(BTreeMap::values_mut) {
+            value.insert("leakage@50".to_string(), 2.0);
+            value.insert("context-tokens".to_string(), 0.0);
+            value.entry("mrr".to_string()).and_modify(|v| *v = 0.0);
+        }
+        let (passed, failed) = baseline.check(&source, &items, &worse).unwrap();
+        assert!(passed.is_empty());
         assert!(
-            failed[0].starts_with("bm25, single-hop: recall@10"),
-            "{failed:?}"
+            failed
+                .iter()
+                .all(|l| l.contains("leakage@50") || l.contains("mrr"))
         );
+        assert_eq!(
+            failed.iter().filter(|l| l.contains("leakage@50")).count(),
+            5
+        );
+        assert_eq!(failed.iter().filter(|l| l.contains("mrr")).count(), 4);
+
+        // An owner verdict changes no score; another document might.
+        let mut reviewed = items.clone();
+        reviewed[0].review = Some(Review::Accept);
+        let same = RunSource::new("fixture", None, &corpus, &reviewed, &embedded).unwrap();
+        assert_eq!(same, source);
+        let moved = RunSource {
+            documents: "another".to_string(),
+            ..source.clone()
+        };
+        assert!(baseline.check(&moved, &items, &scores).is_err());
 
         let other = RunSource {
             gold: "another".to_string(),
@@ -289,7 +348,7 @@ mod harness {
     fn comparisons_count_wins_and_correct_for_how_many_there_are() {
         let (corpus, items, rules) = fixture();
         let embedded = one_hot(&corpus, &items);
-        let arm = Bm25Arm::build(&embedded).unwrap();
+        let arm = Bm25Arm::build(Path::new(":memory:"), &embedded).unwrap();
         let by_item = run_arm(&arm, &corpus, &rules, &items, &[], &embedded).unwrap();
         let mut zero = by_item.clone();
         for value in zero.values_mut().flat_map(BTreeMap::values_mut) {

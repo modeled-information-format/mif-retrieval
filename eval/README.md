@@ -24,8 +24,10 @@ export MIF_RETRIEVAL_PLUGIN_REPO=/path/to/obsidian-plugin
 just eval-full
 ```
 
-A run fails when an arm scores clearly lower than its baseline on a question
-type: when the 95% interval of the paired difference is wholly below zero. A
+A run fails when any metric of an arm is clearly worse than its baseline on a
+question type: when the 95% interval of the paired difference is wholly on the
+worse side of zero. It also fails when the documents, questions, or model files
+are not those of the baseline; owner verdicts do not count as a change. A
 new baseline is recorded with `eval run --record-baseline "<owner decision>"`,
 and only for a decision the owner has made.
 

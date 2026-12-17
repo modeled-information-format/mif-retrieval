@@ -55,18 +55,15 @@ pub struct GraphTrace {
 }
 
 impl Ranking {
-    /// The documents of the assembled context: the passages, best first, up to
-    /// the first that would pass [`CONTEXT_TOKENS`].
-    pub fn context(&self) -> Vec<&DocId> {
+    /// The passages of the assembled context: the best first, up to the first
+    /// that would pass [`CONTEXT_TOKENS`].
+    pub fn context(&self) -> &[Found] {
         let mut used = 0;
-        self.found
-            .iter()
-            .take_while(|found| {
-                used += found.tokens;
-                used <= CONTEXT_TOKENS
-            })
-            .map(|found| &found.doc)
-            .collect()
+        let fits = self.found.iter().take_while(|found| {
+            used += found.tokens;
+            used <= CONTEXT_TOKENS
+        });
+        self.found.get(..fits.count()).unwrap_or_default()
     }
 }
 
@@ -95,11 +92,24 @@ pub struct Bm25Arm {
 
 impl Bm25Arm {
     /// Indexes the passages of `embedded`.
-    pub fn build(embedded: &Embedded) -> Result<Self, EvalError> {
+    ///
+    /// The index is a new database at `path`, which may be `:memory:`.
+    pub fn build(path: &Path, embedded: &Embedded) -> Result<Self, EvalError> {
         let passages = embedded.passages.iter();
         Ok(Self {
-            index: Bm25::of_passages(passages.map(|p| (p.doc.as_str(), p.text.as_str())))?,
+            index: Bm25::create(path, passages.map(|p| (p.doc.as_str(), p.text.as_str())))?,
             tokens: Tokens::new(&embedded.passages, |p| &p.text),
+        })
+    }
+}
+
+impl Bm25Arm {
+    /// Opens the index at `path` for timing: its passages have no token
+    /// counts.
+    pub fn open(path: &Path) -> Result<Self, EvalError> {
+        Ok(Self {
+            index: Bm25::open(path)?,
+            tokens: Tokens::default(),
         })
     }
 }
@@ -171,6 +181,16 @@ impl StoreIndex {
         })
     }
 
+    /// Opens the database at `path` for timing: its passages have no token
+    /// counts.
+    pub fn open(path: &Path) -> Result<Self, EvalError> {
+        Ok(Self {
+            store: VectorStore::open(path)?,
+            tokens: Tokens::default(),
+            bytes: 0,
+        })
+    }
+
     /// The database file's size.
     pub const fn bytes(&self) -> u64 {
         self.bytes
@@ -232,7 +252,7 @@ impl Arm for StoreArm<'_> {
 }
 
 /// Token counts of the passages an arm can return, by document and text.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Tokens(BTreeMap<DocId, BTreeMap<String, usize>>);
 
 impl Tokens {

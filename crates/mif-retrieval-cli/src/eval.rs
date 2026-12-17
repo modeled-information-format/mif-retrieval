@@ -3,16 +3,15 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use clap::{Args, Subcommand};
 use mif_retrieval_eval::{
-    AllowList, Arm, ArmScores, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, Embedder, EvalError,
-    Generated, GoldItem, GoldLock, Latency, LockedCorpus, PluginLock, Review, ReviewRecord,
-    ReviewStatus, RunReport, RunSource, SearchMode, Split, StoreIndex, apply_reviews, count,
-    embed_corpus, generate, mark_stale, read_gold, read_reviews, require_checkout,
-    reviews_to_jsonl, run_arm, summarize, to_jsonl, write_file,
+    AllowList, Corpus, EvalError, Generated, GoldItem, GoldLock, LockedCorpus, Review,
+    ReviewRecord, ReviewStatus, Split, apply_reviews, generate, mark_stale, read_gold,
+    read_reviews, reviews_to_jsonl, to_jsonl, write_file,
 };
+
+use crate::run::{ColdArgs, RunArgs};
 
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
@@ -22,6 +21,9 @@ pub enum EvalCommand {
     Review(ReviewArgs),
     /// Run the retrieval arms over a gold set, report, and check the baseline.
     Run(RunArgs),
+    /// Answer one question from a written index, for `run` to time.
+    #[command(hide = true)]
+    Cold(ColdArgs),
 }
 
 #[derive(Debug, Args)]
@@ -46,6 +48,7 @@ impl EvalCommand {
             Self::Generate(args) => args.run(),
             Self::Review(args) => args.run(),
             Self::Run(args) => args.run(),
+            Self::Cold(args) => args.run(),
         }
     }
 }
@@ -189,227 +192,8 @@ impl ReviewArgs {
     }
 }
 
-#[derive(Debug, Args)]
-pub struct RunArgs {
-    /// The corpus: a folder, or a Git checkout when a commit is pinned.
-    #[arg(long, env = "MIF_RETRIEVAL_GOLD_CORPUS")]
-    corpus: PathBuf,
-    /// The corpus's name in the allow-list and the lock.
-    #[arg(long)]
-    name: String,
-    /// A clone of the Obsidian plugin, which must be at the commit in
-    /// `plugin.lock`.
-    #[arg(long)]
-    plugin_repo: Option<PathBuf>,
-    /// Read the vectors from this cache file instead of running the model.
-    #[arg(long, conflicts_with = "write_vectors")]
-    vectors: Option<PathBuf>,
-    /// Write the computed vectors to this cache file.
-    #[arg(long)]
-    write_vectors: Option<PathBuf>,
-    /// Record this run as the baseline, citing the owner decision behind it.
-    #[arg(long, value_name = "DECISION")]
-    record_baseline: Option<String>,
-    /// Report the scores without a baseline to hold them to.
-    #[arg(long, conflicts_with = "record_baseline")]
-    no_baseline: bool,
-    /// Time this many questions on each arm; needs the model.
-    #[arg(long, default_value_t = 0, conflicts_with = "vectors")]
-    time: usize,
-    /// Write the report here, as JSON and, beside it, as Markdown.
-    #[arg(long)]
-    report: Option<PathBuf>,
-    /// The folder holding the gold sets and `baselines/`.
-    #[arg(long, default_value = "eval")]
-    eval_dir: PathBuf,
-}
-
-/// The arms and what each is compared with.
-const PAIRS: [(&str, &str); 2] = [("hybrid", "bm25"), ("hybrid", "dense")];
-
-impl RunArgs {
-    fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
-        let locked = lock.corpus(&self.name)?;
-        let allow_list = AllowList::load(&self.eval_dir.join("allow-list.toml"))?;
-        let rules = allow_list.rules(&self.name)?;
-        let corpus = match &locked.commit {
-            Some(commit) => Corpus::from_git(&self.corpus, commit)?,
-            None => Corpus::from_dir(&self.corpus)?,
-        };
-        let items = read_gold(&gold_file(&self.eval_dir, &self.name, locked))?;
-        let reviews = read_reviews(&review_file(&self.eval_dir, &self.name))?;
-        let plugin = match &self.plugin_repo {
-            Some(repo) => {
-                let pinned = PluginLock::load(&self.eval_dir.join("plugin.lock"))?;
-                Some(require_checkout(repo, &pinned.commit)?)
-            },
-            None => None,
-        };
-
-        let start = Instant::now();
-        let model = self.vectors.is_none().then(Embedder::load).transpose()?;
-        let load = millis(start);
-        let start = Instant::now();
-        let passages = match &model {
-            Some(model) => embed_corpus(&corpus, model)?,
-            None => Vec::new(),
-        };
-        let embedding = millis(start);
-        let embedded = match (&self.vectors, &model) {
-            (Some(path), _) => Embedded::read(path, &corpus, &items)?,
-            (None, Some(model)) => Embedded::compute(&corpus, &items, passages, model)?,
-            (None, None) => return Err(EvalError::Config("no vectors and no model".to_string())),
-        };
-        if let Some(path) = &self.write_vectors {
-            embedded.write(path)?;
-        }
-        let start = Instant::now();
-        let scratch = Scratch::new()?;
-        let index = StoreIndex::build(&scratch.0.join("index.db"), &corpus, &embedded.passages)?;
-        let indexing = millis(start);
-        let arms: [Box<dyn Arm + '_>; 3] = [
-            Box::new(Bm25Arm::build(&embedded)?),
-            Box::new(index.arm(SearchMode::Semantic)),
-            Box::new(index.arm(SearchMode::Hybrid)),
-        ];
-        let thousands = count(corpus.docs().len().max(1)) / 1_000.0;
-        let build = model.as_ref().map(|_| BuildCost {
-            documents: corpus.docs().len(),
-            passages: embedded.passages.len(),
-            seconds_per_1000: (embedding + indexing) / 1_000.0 / thousands,
-            mebibytes_per_1000: mebibytes(index.bytes()) / thousands,
-        });
-
-        let mut scores = ArmScores::new();
-        for arm in &arms {
-            let by_item = run_arm(arm.as_ref(), &corpus, rules, &items, &reviews, &embedded)?;
-            scores.insert(arm.name().to_string(), by_item);
-        }
-        let source = RunSource::new(&self.name, locked.commit.clone(), &items, &embedded)?;
-        let file = self
-            .eval_dir
-            .join("baselines")
-            .join(format!("{}.json", self.name));
-        let (passed, failed) = if let Some(decision) = &self.record_baseline {
-            Baseline::new(source.clone(), decision, &items, &scores)?.write(&file)?;
-            (Vec::new(), Vec::new())
-        } else if self.no_baseline {
-            (Vec::new(), Vec::new())
-        } else {
-            Baseline::read(&file)?.check(&source, &items, &scores)?
-        };
-        let (groups, comparisons) = summarize(&items, &scores, &PAIRS);
-        let mut latency = Vec::new();
-        if let Some(model) = model.as_ref().filter(|_| self.time > 0) {
-            for arm in &arms {
-                latency.push(time(arm.as_ref(), model, &items, self.time, load)?);
-            }
-        }
-        let report = RunReport {
-            source,
-            plugin,
-            machine: (!latency.is_empty())
-                .then(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
-            groups,
-            comparisons,
-            latency,
-            build,
-            passed,
-            failed,
-        };
-        let text = report.to_markdown();
-        if let Some(path) = &self.report {
-            let json =
-                serde_json::to_vec_pretty(&report).map_err(|e| EvalError::Config(e.to_string()))?;
-            write_file(path, &json)?;
-            write_file(&path.with_extension("md"), text.as_bytes())?;
-        }
-        if report.failed.is_empty() {
-            return Ok(text);
-        }
-        Err(EvalError::Gate(report.failed.join("; ")))
-    }
-}
-
-/// Times `arm` on `questions` questions spread over the gold set. A question's
-/// time includes embedding it when the arm needs that, as a caller would wait
-/// for that too.
-fn time(
-    arm: &dyn Arm,
-    embedder: &Embedder,
-    items: &[GoldItem],
-    questions: usize,
-    load: f64,
-) -> Result<Latency, EvalError> {
-    let step = (items.len() / questions).max(1);
-    let once = |question: &str| -> Result<f64, EvalError> {
-        let start = Instant::now();
-        let vector = if arm.uses_vector() {
-            embedder.embed(question)?
-        } else {
-            Vec::new()
-        };
-        arm.rank(question, &vector)?;
-        Ok(millis(start))
-    };
-    let mut first = None;
-    let mut warm = Vec::new();
-    for item in items.iter().step_by(step).take(questions) {
-        let discarded = once(&item.question)?;
-        first.get_or_insert(discarded);
-        let mut runs = (0..5)
-            .map(|_| once(&item.question))
-            .collect::<Result<Vec<_>, _>>()?;
-        warm.push(percentile(&mut runs, 50));
-    }
-    Ok(Latency {
-        arm: arm.name().to_string(),
-        questions: warm.len(),
-        warm_p50: percentile(&mut warm, 50),
-        warm_p95: percentile(&mut warm, 95),
-        cold: first.unwrap_or(0.0) + if arm.uses_vector() { load } else { 0.0 },
-    })
-}
-
-/// The value at `percent` of the sorted `values`, by nearest rank.
-fn percentile(values: &mut [f64], percent: usize) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let rank = (values.len() * percent).div_ceil(100).max(1);
-    values.get(rank - 1).copied().unwrap_or(0.0)
-}
-
-fn mebibytes(bytes: u64) -> f64 {
-    count(usize::try_from(bytes / 1_024).unwrap_or(usize::MAX)) / 1_024.0
-}
-
-/// A folder of this process's own, removed when dropped.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Result<Self, EvalError> {
-        let path = std::env::temp_dir().join(format!("mif-retrieval-eval-{}", std::process::id()));
-        std::fs::create_dir(&path).map_err(|source| EvalError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        // A leftover temporary folder is harmless, and drop cannot report it.
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn millis(start: Instant) -> f64 {
-    start.elapsed().as_secs_f64() * 1_000.0
-}
-
 /// The gold file of the corpus `name`.
-fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
+pub fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
     let file = locked.commit.as_ref().map_or_else(
         || format!("{name}.jsonl"),
         |commit| format!("{name}-{}.jsonl", commit.get(..12).unwrap_or(commit)),
@@ -417,7 +201,7 @@ fn gold_file(eval_dir: &Path, name: &str, locked: &LockedCorpus) -> PathBuf {
     eval_dir.join("gold").join(file)
 }
 
-fn review_file(eval_dir: &Path, name: &str) -> PathBuf {
+pub fn review_file(eval_dir: &Path, name: &str) -> PathBuf {
     eval_dir.join("reviews").join(format!("{name}.jsonl"))
 }
 
