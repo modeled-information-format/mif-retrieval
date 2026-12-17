@@ -155,7 +155,9 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
 | D45 | The baseline of the proving vault is recorded again. On dated questions the share of the context that is evidence fell by 0.008, because a result now gives its whole section; over all questions the context holds more of the evidence, 0.888 from 0.848. It now holds every arm, where it held the four of phase 1. The other baselines stay | Owner, 2026-12-17 |
 | D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. (D46 to D51 are about the abstention check and are on the branch `feat/no-answer`) | Owner, 2026-12-17 |
-| D53 | Trial, on the branch `try/relationship-signal`: the relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Dropped if it falls short on new questions | Owner, 2026-12-17 (the trial; not yet its result) |
+| D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
+| D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
+| D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
 
 ## Architecture
 
