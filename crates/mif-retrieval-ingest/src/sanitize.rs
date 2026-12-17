@@ -28,7 +28,7 @@ pub fn sanitize(text: &str) -> String {
     let mut text = strip_invisible(text);
     // A removed comment can change what the text after it is, such as when it
     // held the start of a code block, so look again until none is left.
-    while text.contains("<!--") || text.contains("%%") {
+    while text.contains('<') || text.contains("%%") {
         let found = comments(&text);
         if found.is_empty() {
             break;
@@ -53,27 +53,30 @@ fn without(text: &str, comments: &[Range<usize>]) -> String {
 /// The comments of `text`, in order.
 fn comments(text: &str) -> Vec<Range<usize>> {
     let layout = Layout::of(text);
+    let mut openers = layout.html_openers(text).into_iter().peekable();
+    let next_percent = |at: usize| text[at..].find("%%").map(|i| at + i);
+    let mut percent = next_percent(0);
     let mut found = Vec::new();
     let mut at = 0;
-    while let Some(start) = next_opener(text, at) {
-        let end = if text[start..].starts_with("<!--") {
-            layout.html_comment_end(text, start)
-        } else {
-            layout.percent_comment_end(text, start)
-        };
-        at = end.unwrap_or(start + 2);
-        if end.is_some() {
-            found.push(start..at);
+    loop {
+        // A comment that opens inside another is part of it.
+        while openers.next_if(|start| *start < at).is_some() {}
+        if percent.is_some_and(|start| start < at) {
+            percent = next_percent(at);
+        }
+        match (openers.peek(), percent) {
+            (Some(&start), _) if percent.is_none_or(|other| start < other) => {
+                at = layout.html_comment_end(text, start);
+                found.push(start..at);
+            },
+            (_, Some(start)) => {
+                let end = layout.percent_comment_end(text, start);
+                at = end.unwrap_or(start + "%%".len());
+                found.extend(end.map(|end| start..end));
+            },
+            _ => return found,
         }
     }
-    found
-}
-
-/// The next `<!--` or `%%` at or after `at`.
-fn next_opener(text: &str, at: usize) -> Option<usize> {
-    let rest = text.get(at..)?;
-    let next = [rest.find("<!--"), rest.find("%%")];
-    next.into_iter().flatten().min().map(|i| at + i)
 }
 
 /// Where a Markdown text holds code and raw HTML.
@@ -81,8 +84,6 @@ struct Layout {
     code: Vec<Range<usize>>,
     mermaid: Vec<Range<usize>>,
     html: Vec<Range<usize>>,
-    /// Where an HTML comment opens.
-    openers: Vec<usize>,
 }
 
 impl Layout {
@@ -91,7 +92,6 @@ impl Layout {
             code: Vec::new(),
             mermaid: Vec::new(),
             html: Vec::new(),
-            openers: Vec::new(),
         };
         for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
             match event {
@@ -101,33 +101,41 @@ impl Layout {
                     layout.mermaid.extend(diagram);
                     layout.code.push(range);
                 },
-                Event::InlineHtml(_) | Event::Start(Tag::HtmlBlock) => {
-                    layout.openers.extend(html_openers(text, &range));
-                    layout.html.push(range);
-                },
+                Event::InlineHtml(_) | Event::Start(Tag::HtmlBlock) => layout.html.push(range),
                 _ => {},
             }
         }
         layout
     }
 
-    /// The end of the HTML comment that opens at `start`; `None` when the
-    /// characters there are shown as text.
-    fn html_comment_end(&self, text: &str, start: usize) -> Option<usize> {
-        self.openers.binary_search(&start).ok()?;
-        let inside = start + "<!--".len();
-        for empty in [">", "->"] {
-            if text[inside..].starts_with(empty) {
-                return Some(inside + empty.len());
+    /// Where comments open in raw HTML, and what browsers treat as one: a
+    /// declaration, a processing instruction, and a nameless end tag.
+    fn html_openers(&self, text: &str) -> Vec<usize> {
+        let ranges = self.html.iter();
+        ranges.flat_map(|range| html_openers(text, range)).collect()
+    }
+
+    /// The end of the comment that opens at `start`; the end of the text when
+    /// it is never closed.
+    fn html_comment_end(&self, text: &str, start: usize) -> usize {
+        let rest = &text[start..];
+        for empty in ["<!-->", "<!--->"] {
+            if rest.starts_with(empty) {
+                return start + empty.len();
             }
         }
-        // `-->` in text or code is shown as text, and closes nothing.
-        let end = text[inside..]
-            .match_indices("-->")
-            .map(|(i, close)| (inside + i, close.len()))
-            .find(|(i, _)| within(&self.html, *i))
-            .map_or(text.len(), |(i, len)| i + len);
-        Some(end)
+        let (open, close) = if rest.starts_with("<!--") {
+            ("<!--", "-->")
+        } else {
+            ("<", ">")
+        };
+        // The same characters in text or code are shown, and close nothing.
+        let inside = start + open.len();
+        text[inside..]
+            .match_indices(close)
+            .map(|(i, _)| inside + i)
+            .find(|i| within(&self.html, *i))
+            .map_or(text.len(), |i| i + close.len())
     }
 
     /// The end of the Obsidian or Mermaid comment that opens at `start`.
@@ -155,38 +163,76 @@ fn html_openers(text: &str, range: &Range<usize>) -> Vec<usize> {
     let mut openers = Vec::new();
     let mut at = range.start;
     while let Some(i) = text[at..range.end].find('<') {
-        let rest = &text[at + i..range.end];
-        if rest.starts_with("<!--") {
-            openers.push(at + i);
-            at += i + rest.find("-->").map_or(rest.len(), |end| end + "-->".len());
+        let start = at + i;
+        let rest = &text[start..range.end];
+        let length = if rest.starts_with("<!--") {
+            rest.find("-->").map(|end| end + "-->".len())
         } else {
-            at += i + tag_length(rest);
-        }
+            rest.find('>').map(|end| end + 1)
+        };
+        let mut next = rest[1..].chars();
+        let (first, second) = (next.next(), next.next());
+        at = start
+            + match (first, second) {
+                (Some('!' | '?'), _) => {
+                    openers.push(start);
+                    length.unwrap_or(rest.len())
+                },
+                (Some('/'), Some(c)) if !c.is_ascii_alphabetic() => {
+                    // `</>` is nothing at all.
+                    openers.extend((c != '>').then_some(start));
+                    length.unwrap_or(rest.len())
+                },
+                (Some(c), _) if c.is_ascii_alphabetic() || c == '/' => tag_length(rest),
+                _ => 1,
+            };
     }
     openers
 }
 
-/// The length of the tag that `html` starts with, or 1 when it is not a tag.
+/// Where in a tag a character is, as the HTML standard reads one.
+#[derive(Clone, Copy)]
+enum InTag {
+    Name,
+    BetweenAttributes,
+    AttributeName,
+    AfterAttributeName,
+    BeforeValue,
+    Unquoted,
+    Quoted(char),
+}
+
+/// The length of the tag that `html` starts with.
 fn tag_length(html: &str) -> usize {
-    let named = |c: char| c.is_ascii_alphabetic() || c == '/';
-    if !html[1..].starts_with(named) {
-        return 1;
-    }
-    let mut quote = None;
-    let mut last = ' ';
-    for (i, c) in html.char_indices() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            None if c == '>' => return i + 1,
-            // Only after an equals sign does a quote mark open a value.
-            None if last == '=' && matches!(c, '"' | '\'') => quote = Some(c),
-            _ => {},
+    let mut place = InTag::Name;
+    for (i, c) in html.char_indices().skip("</".len()) {
+        if c == '>' && !matches!(place, InTag::Quoted(_)) {
+            return i + 1;
         }
-        if !c.is_whitespace() {
-            last = c;
-        }
+        place = place.after(c);
     }
     html.len()
+}
+
+impl InTag {
+    /// The place after `c`, which does not end the tag.
+    const fn after(self, c: char) -> Self {
+        let space = c.is_ascii_whitespace();
+        match self {
+            Self::Quoted(quote) if c as u32 == quote as u32 => Self::BetweenAttributes,
+            Self::BeforeValue if matches!(c, '"' | '\'') => Self::Quoted(c),
+            Self::BeforeValue if !space => Self::Unquoted,
+            Self::Quoted(_) | Self::BeforeValue => self,
+            Self::Unquoted if !space => self,
+            Self::Unquoted => Self::BetweenAttributes,
+            _ if c == '/' => Self::BetweenAttributes,
+            Self::Name if !space => self,
+            Self::AttributeName | Self::AfterAttributeName if c == '=' => Self::BeforeValue,
+            Self::AttributeName | Self::AfterAttributeName if space => Self::AfterAttributeName,
+            Self::Name | Self::BetweenAttributes if space => Self::BetweenAttributes,
+            _ => Self::AttributeName,
+        }
+    }
 }
 
 fn is_mermaid(kind: &CodeBlockKind<'_>) -> bool {
@@ -227,6 +273,12 @@ mod tests {
             // A removed comment changes what the rest of the text is.
             ("%%\n```\n%%\n\n<!-- x -->\nb", "\n\n\n\n\nb"),
             ("<p '><!-- x -->\n</p>", "<p '>\n</p>"),
+            ("<p a=b=\"><!-- x --></p>", "<p a=b=\"></p>"),
+            ("<p =\"><!-- x --></p>", "<p =\"></p>"),
+            // A browser hides these as it does a comment.
+            ("a <?x y?> b", "a  b"),
+            ("a <!X y> b", "a  b"),
+            ("<div>\n</ x>\n</div>", "<div>\n\n</div>"),
             // A comment may hold a fence.
             ("%%\n```\nx\n```\n%%\nb", "\n\n\n\n\nb"),
         ] {
@@ -249,6 +301,21 @@ mod tests {
         ] {
             assert_eq!(sanitize(text), text);
         }
+    }
+
+    #[test]
+    fn many_comments_take_little_time() {
+        let start = std::time::Instant::now();
+        for text in [
+            "<div>\n<!-- x\n\n",
+            "<?x ",
+            "a %% b ",
+            "a <!-- x --> ",
+            "<a b='",
+        ] {
+            sanitize(&text.repeat(50_000));
+        }
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
     }
 
     #[test]

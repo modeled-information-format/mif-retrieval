@@ -1,5 +1,7 @@
 //! Reading one document: parse, validate, scan, and sanitize.
 
+use std::collections::BTreeMap;
+
 use mif_problem::ToProblem;
 use mif_retrieval_core::{CoreError, ReadDocument, read_document, read_edges};
 use serde::{Deserialize, Serialize};
@@ -94,16 +96,17 @@ impl Reader {
 fn find(file: &str, document: Option<&ReadDocument>) -> Vec<Finding> {
     let mut findings = scan_personal_data(file);
     if let Some(document) = document {
-        add_missing(&mut findings, scan_document(file, document));
+        // The body is the end of the file, and sanitizing keeps its lines.
+        let lines = |text: &str| text.matches('\n').count();
+        let before_body = lines(file).saturating_sub(lines(&document.body));
+        let indexed = scan_document(document, before_body);
+        add_missing(&mut findings, indexed, before_body);
     }
     findings
 }
 
 /// The personal data in a sanitized document, by the lines of its file.
-fn scan_document(file: &str, document: &ReadDocument) -> Vec<Finding> {
-    let lines = |text: &str| text.matches('\n').count();
-    // The body is the end of the file, and sanitizing keeps its lines.
-    let before_body = lines(file).saturating_sub(lines(&document.body));
+fn scan_document(document: &ReadDocument, before_body: usize) -> Vec<Finding> {
     let body = scan_personal_data(&document.body)
         .into_iter()
         .map(|finding| Finding {
@@ -141,16 +144,24 @@ fn scan_strings(value: &Value, found: &mut Vec<Finding>) {
 }
 
 /// Adds to `known` what `more` has beyond it. A finding of the frontmatter's
-/// strings (line 1) is known when the file shows as many of its kind.
-fn add_missing(known: &mut Vec<Finding>, more: Vec<Finding>) {
-    let mut unmatched = known.clone();
-    for finding in more {
-        let same =
-            |k: &Finding| k.kind == finding.kind && (finding.line == 1 || k.line == finding.line);
-        if let Some(i) = unmatched.iter().position(same) {
-            unmatched.remove(i);
+/// strings (line 1) is known when the frontmatter shows as many of its kind.
+fn add_missing(known: &mut Vec<Finding>, more: Vec<Finding>, before_body: usize) {
+    let place = |finding: &Finding| {
+        let line = if finding.line <= before_body {
+            1
         } else {
-            known.push(finding);
+            finding.line
+        };
+        (line, finding.kind)
+    };
+    let mut unmatched: BTreeMap<_, usize> = BTreeMap::new();
+    for finding in known.iter() {
+        *unmatched.entry(place(finding)).or_default() += 1;
+    }
+    for finding in more {
+        match unmatched.get_mut(&place(&finding)) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => known.push(finding),
         }
     }
     known.sort_unstable();

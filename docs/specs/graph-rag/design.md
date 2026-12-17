@@ -378,6 +378,8 @@ sanitized text. What is a comment is decided from the parsed Markdown
 
 - Code shows its text, so a marker in it opens no comment, except a Mermaid
   comment line (a line starting with two percent signs), which is removed.
+- What browsers treat as a comment is one: also `<? >`, `<! >`, and `</ >`.
+  A marker inside an attribute value is part of the value.
 - An HTML comment that is never closed hides the rest of the document, so the
   rest is removed. A double-percent marker that is never closed is text.
 - A removed comment leaves its line breaks, so line numbers still match the

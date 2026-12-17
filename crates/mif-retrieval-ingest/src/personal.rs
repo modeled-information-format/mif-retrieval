@@ -1,9 +1,10 @@
 //! Finding personal data in a document (Requirement 16.2).
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde::Serialize;
 
 /// The kinds of personal data that are looked for.
@@ -83,7 +84,7 @@ static DETECTORS: [Detector; 5] = [
         FindingKind::Email,
         LazyLock::new(|| {
             Regex::new(
-                r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,}",
+                r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,63}",
             )
             .ok()
         }),
@@ -107,72 +108,87 @@ pub fn scan_personal_data(text: &str) -> Vec<Finding> {
         .collect()
 }
 
-/// `text` with any personal data in it replaced by its kind.
-pub fn mask_personal_data(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+/// `message` with any personal data in it replaced by its kind.
+///
+/// A message quotes a value with its line breaks and others escaped, and the
+/// letter of an escape is not part of the word or number after it.
+pub fn mask_personal_data(message: &str) -> String {
+    let blank = |m: &Captures<'_>| " ".repeat(m[0].len());
+    let plain = ESCAPE.as_ref().map_or_else(
+        || message.into(),
+        |escape| escape.replace_all(message, blank),
+    );
+    let mut out = String::with_capacity(message.len());
     let mut kept = 0;
-    for (range, kind) in locate(text) {
-        out.push_str(&text[kept..range.start]);
+    for (range, kind) in locate(&plain) {
+        out.push_str(&message[kept..range.start]);
         out.push_str(kind.mask());
         kept = range.end;
     }
-    out + &text[kept..]
+    out + &message[kept..]
 }
+
+/// An escape of a JSON or Rust string.
+static ESCAPE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"\\(?:u[0-9A-Fa-f]{4}|u\{[0-9A-Fa-f]{1,6}\}|[a-z0"'/\\])"#).ok());
+
+/// The personal data found so far: from its start, its end and kind.
+type Taken = BTreeMap<usize, (usize, FindingKind)>;
 
 /// Where the personal data in `text` is, in order.
 fn locate(text: &str) -> Vec<(Range<usize>, FindingKind)> {
-    let mut taken: Vec<(Range<usize>, FindingKind)> = Vec::new();
-    for (kind, pattern, accepts) in &DETECTORS {
-        let Some(pattern) = LazyLock::force(pattern) else {
-            continue;
-        };
-        for range in matches(text, pattern, *accepts) {
-            let free = |(t, _): &(Range<usize>, _)| range.end <= t.start || t.end <= range.start;
-            if taken.iter().all(free) {
-                taken.push((range, *kind));
-            }
-        }
+    let mut taken = Taken::new();
+    for detector in &DETECTORS {
+        detect(text, detector, &mut taken);
     }
-    taken.sort_by_key(|(range, _)| range.start);
-    taken
+    let range = |(start, (end, kind))| (start..end, kind);
+    taken.into_iter().map(range).collect()
 }
 
-/// The matches of `pattern` that stand alone and that `accepts` takes.
-fn matches(text: &str, pattern: &Regex, accepts: fn(&str) -> bool) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
+/// Adds to `taken` the matches of `detector` that stand alone, that it
+/// accepts, and that take nothing already taken.
+fn detect(text: &str, (kind, pattern, accepts): &Detector, taken: &mut Taken) {
+    let Some(pattern) = LazyLock::force(pattern) else {
+        return;
+    };
     let mut at = 0;
     while let Some(m) = pattern.find_at(text, at) {
         // Every match starts with an ASCII character.
         at = m.start() + 1;
-        if let Some(range) = longest(text, pattern, m.range(), accepts) {
+        let good = |range: &Range<usize>| {
+            let before = taken.range(..range.end).next_back();
+            before.is_none_or(|(_, (end, _))| *end <= range.start)
+                && stands_alone(text, range)
+                && accepts(&text[range.clone()])
+        };
+        if let Some(range) = longest(text, pattern, m.range(), good) {
             at = range.end;
-            found.push(range);
+            taken.insert(range.start, (range.end, *kind));
         }
     }
-    found
 }
 
-/// How much of the match to take: all of it, or, when that is no finding,
-/// the longest beginning of it that is one. A card number may be followed by
-/// its expiry date, which reads as more of the number.
+/// How much of the match to take: all of it, or, when that is not `good`, the
+/// longest beginning of it that is. A card number may be followed by its
+/// expiry date, which reads as more of the number.
 fn longest(
     text: &str,
     pattern: &Regex,
     mut range: Range<usize>,
-    accepts: fn(&str) -> bool,
+    good: impl Fn(&Range<usize>) -> bool,
 ) -> Option<Range<usize>> {
     let start = range.start;
-    loop {
-        if stands_alone(text, &range) && accepts(&text[range.clone()]) {
-            return Some(range);
-        }
-        // Nothing shorter begins elsewhere, so a bad beginning ends it.
-        let shorter = pattern.find_at(&text[..range.end - 1], start)?;
-        if shorter.start() != start || !begins_alone(text, start) {
+    while !good(&range) {
+        // What begins badly is no better for being shorter.
+        if !begins_alone(text, start) {
             return None;
         }
-        range = shorter.range();
+        range = pattern.find_at(&text[..range.end - 1], start)?.range();
+        if range.start != start {
+            return None;
+        }
     }
+    Some(range)
 }
 
 /// Whether the match is not part of a longer word, number, or identifier.
@@ -303,6 +319,37 @@ mod tests {
             [FindingKind::Telephone]
         );
         assert_eq!(mask_personal_data("é 212-555-0143 é"), "é [telephone] é");
+    }
+
+    #[test]
+    fn a_number_beside_another_is_found_too() {
+        let text = "+33 1 23 45 67 89 4111 1111 1111 1111";
+        assert_eq!(
+            kinds(text),
+            [FindingKind::Telephone, FindingKind::PaymentCard]
+        );
+        assert_eq!(mask_personal_data(text), "[telephone] [payment-card]");
+    }
+
+    #[test]
+    fn an_escape_in_a_quoted_value_does_not_hide_what_follows() {
+        let text = r#""a\n212-555-0143\t123-45-6789\u{a0}212-555-0144\u00a0ana@example.com""#;
+        let masked = r#""a\n[telephone]\t[social-security-number]\u{a0}[telephone]\u00a0[email]""#;
+        assert_eq!(mask_personal_data(text), masked);
+    }
+
+    #[test]
+    fn long_runs_take_little_time() {
+        let start = std::time::Instant::now();
+        for text in [
+            format!("a@b.{}1", "c".repeat(1_000_000)),
+            "1".repeat(1_000_000),
+            "a@b.cc1 ".repeat(100_000),
+            "212-555-0143 ".repeat(100_000),
+        ] {
+            scan_personal_data(&text);
+        }
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
     }
 
     #[test]

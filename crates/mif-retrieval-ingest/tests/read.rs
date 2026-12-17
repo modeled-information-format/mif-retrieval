@@ -254,4 +254,18 @@ mod read {
         ];
         assert!(contacts.iter().all(|c| document.body.contains(c)));
     }
+    #[test]
+    fn a_finding_in_the_frontmatter_is_not_taken_for_one_in_the_body() {
+        let text = document(
+            "title: \"Ask ana\\u0040example.com\"\n",
+            "One\nben@example.com\n<!-- cat@example.com -->",
+        );
+        let (_, report) = read(&text);
+        let lines: Vec<_> = report.personal_data[0]
+            .findings
+            .iter()
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(lines, [1, 9, 10]);
+    }
 }
