@@ -33,6 +33,7 @@ mif-schema = "0.15.0"
 mif-store = "0.15.0"
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2.0.18"

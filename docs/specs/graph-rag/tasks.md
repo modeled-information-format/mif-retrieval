@@ -160,12 +160,12 @@ Its acceptance, task 4.5, is the entry condition of the
         consistency after insert, update, delete, and `VACUUM`
   - _Requirements: 3.1, 3.2, 3.3, 2.6; Design: Store schema, version 1_
 
-- [ ] 1.2 Implement reading, sanitizing, and the personal-data scan
-  - [ ] 1.2.1 Read Markdown with `mif-frontmatter`, validate with `mif-schema`, skip and report
+- [x] 1.2 Implement reading, sanitizing, and the personal-data scan
+  - [x] 1.2.1 Read Markdown with `mif-frontmatter`, validate with `mif-schema`, skip and report
         invalid documents
-  - [ ] 1.2.2 Sanitizer for HTML comments, Obsidian comments, zero-width and tag characters, with
+  - [x] 1.2.2 Sanitizer for HTML comments, Obsidian comments, zero-width and tag characters, with
         removed-byte counts
-  - [ ] 1.2.3 Personal-data detectors (email, telephone, Social Security number, Luhn card) and
+  - [x] 1.2.3 Personal-data detectors (email, telephone, Social Security number, Luhn card) and
         `pii.block`
   - _Requirements: 1.8, 16.1, 16.2, 16.3; Design: Ingest, Sanitizing, Personal-data scan_
 

@@ -359,8 +359,9 @@ test per form; a query that names two instants uses the first.
 ### Ingest (satisfies Requirements 1, 2, 16, 17.1, 18)
 
 **Reading.** Markdown is read with `mif-frontmatter` into the canonical
-JSON-LD projection and validated with `mif-schema` at the document's declared
-level. A release record from `graph/records.jsonld` is converted to Markdown
+JSON-LD projection and validated with `mif-schema` at Level 1, the floor every
+MIF document must meet; a document has no field that declares a higher level.
+A release record from `graph/records.jsonld` is converted to Markdown
 with `mif-frontmatter`'s lossless emitter and then follows the same path.
 
 **Scope.** Each document's scope is assigned from `scopes.toml` before any row
@@ -370,12 +371,25 @@ is written (D20).
 Obsidian comments (text between two double-percent markers), zero-width
 characters (U+200B to U+200D, U+2060, U+FEFF), and Unicode tag characters
 (U+E0000 to U+E007F). The removed byte count is recorded per document.
+Frontmatter strings are sanitized as the body is, and edges are read from the
+sanitized text. What is a comment is decided from the parsed Markdown
+(`pulldown-cmark`), as a renderer decides it:
+
+- Code shows its text, so a marker in it opens no comment, except a Mermaid
+  comment line (a line starting with two percent signs), which is removed.
+- An HTML comment that is never closed hides the rest of the document, so the
+  rest is removed. A double-percent marker that is never closed is text.
+- A removed comment leaves its line breaks, so line numbers still match the
+  source file.
 
 **Personal-data scan** (Requirements 16.2, 16.3): Rust regular expressions
 for email addresses, North American and E.164 telephone numbers, United States
 Social Security numbers (`\b\d{3}-\d{2}-\d{4}\b` excluding 000, 666, and 9xx
 areas), and 13 to 19 digit card numbers that pass the Luhn check. Findings go
-to the build report with document, line, and kind, never the matched text.
+to the build report with document, line, and kind, never the matched text. The
+scan covers the whole file, frontmatter and comments included, after
+zero-width characters are removed. Ten digits with no separator are not taken
+for a telephone number, because identifiers and timestamps look the same.
 
 **Extraction**:
 
