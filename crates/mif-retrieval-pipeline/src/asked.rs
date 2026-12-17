@@ -9,7 +9,7 @@ use mif_retrieval_core::{DocId, Instant, Principal};
 use mif_retrieval_store::{Index, Meanings, StoreError, kept};
 
 use crate::links::{Word, cosine, words};
-use crate::support::stems;
+use crate::support::stems_and_of;
 use crate::{Candidate, Link};
 
 /// How close in meaning a question must be to a relationship type to be about
@@ -20,12 +20,66 @@ const ALIKE: f32 = 0.02;
 /// The type that says only that there is a relationship.
 const GENERAL: &str = "relates-to";
 
+/// The words of a question that say no relationship: "can you tell me what it is".
+const SAYS_NOTHING: [&str; 50] = [
+    "a",
+    "about",
+    "all",
+    "and",
+    "any",
+    "are",
+    "be",
+    "can",
+    "could",
+    "describe",
+    "did",
+    "do",
+    "does",
+    "everything",
+    "explain",
+    "find",
+    "for",
+    "give",
+    "had",
+    "has",
+    "have",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "its",
+    "know",
+    "list",
+    "me",
+    "of",
+    "on",
+    "or",
+    "our",
+    "please",
+    "s",
+    "show",
+    "tell",
+    "that",
+    "the",
+    "there",
+    "this",
+    "to",
+    "us",
+    "was",
+    "we",
+    "what",
+    "which",
+    "who",
+    "you",
+];
+
 /// What a question names, and what it says of it.
 pub struct Asked {
     /// The documents that each name in it may mean.
     named: Vec<BTreeSet<DocId>>,
     /// The question with "it" for each name, and without the kind asked for.
-    pub rest: String,
+    rest: String,
     /// The documents of the kind that it asks for.
     of_kind: BTreeSet<DocId>,
 }
@@ -65,8 +119,16 @@ impl Asked {
         })
     }
 
+    /// What the question says of what it names; none when it says nothing that
+    /// could be a relationship.
+    pub fn says(&self) -> Option<&str> {
+        let said = words(&self.rest);
+        let all_small = said.iter().all(|word| is_in(&SAYS_NOTHING, word));
+        (!all_small).then_some(self.rest.as_str())
+    }
+
     /// Which documents come first, by the relationships that hold at `at`.
-    /// `vector` is that of [`Self::rest`].
+    /// `vector` is that of what [`Self::says`] gives, and empty for none.
     pub fn order(
         &self,
         vector: &[f32],
@@ -76,7 +138,7 @@ impl Asked {
     ) -> Result<Order, StoreError> {
         let merged = index.merged(who)?;
         let meanings = index.meanings()?;
-        let said = stems(&self.rest);
+        let said = stems_and_of(&self.rest);
         let mut linked: BTreeMap<DocId, usize> = BTreeMap::new();
         let mut of_kind: BTreeMap<DocId, usize> = BTreeMap::new();
         for named in &self.named {
@@ -131,7 +193,7 @@ fn meant<'t>(
 ) -> BTreeSet<&'t String> {
     let types: BTreeSet<&String> = types.collect();
     let is_said = |name: &str| {
-        let stems = stems(name.rsplit(':').next().unwrap_or(name));
+        let stems = stems_and_of(name.rsplit(':').next().unwrap_or(name));
         !stems.is_empty() && said.windows(stems.len()).any(|part| part == stems)
     };
     let own: BTreeSet<&String> = types.iter().copied().filter(|name| is_said(name)).collect();
@@ -139,7 +201,8 @@ fn meant<'t>(
         return own;
     }
     let close = |name: &String| {
-        let each = meanings.get(name)?.iter().map(|text| cosine(vector, text));
+        let each = meanings.get(name)?.values();
+        let each = each.map(|text| cosine(vector, text));
         each.max_by(f32::total_cmp)
     };
     let close: Vec<(&String, f32)> = types

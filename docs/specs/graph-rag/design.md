@@ -1050,11 +1050,14 @@ this order:
 - **The relationship.** For each name, the types considered are those that the
   named document has, in either direction. The question is read with "it" for
   each name and without the kind asked for. It says a type when the type's own
-  words are in it, whatever their endings ("constrains" for `constrained-by`).
+  words are in it, whatever their endings ("constrains" for `constrained-by`),
+  though "us" is not `uses` and only a "part of" it is `part-of`.
   When it says none, it means the types closest to it: the cosine of its vector
   with that of the type's words, or of these and the type's description in the
   ontology, whichever is more, must be at least 0.30, and every type within 0.02
-  of the closest counts. `relates-to` is meant only when it is said.
+  of the closest counts. `relates-to` is meant only when it is said. A question
+  with nothing but small words beside the name ("what is A", "tell me about A")
+  says none.
 - No list of wordings is built in: what a type means comes from the bundle's
   ontologies. The direction is not read, because questions say it loosely.
 - **The kind** only refines: without one, (2) holds alone. With one, types that
@@ -1074,10 +1077,12 @@ this order:
   either search found can come up from below the cut. Nothing that neither found
   is added. Scores do not change, so they may fall and rise along the results.
 - A reranker gets the best of this order, and what it reranked is in its order.
-- The vectors of the types are in `index_meta.meanings` (JSON: by type, the
-  vector of its words and that of its words and description), written by every
-  index run. An index without it has only the types' own words.
-- A question with a name costs one more embedding.
+- The vectors of the types are in `index_meta.meanings` (JSON: by type, its texts
+  and their vectors). An index run embeds only those that it does not have. An
+  index without it has only the types' own words.
+- A question with a name that says something of it costs one more embedding,
+  which is announced and timed as the `embed` stage. If it fails the search
+  fails, as when the question itself cannot be embedded.
 
 **Context assembly**: each result carries its best section, up to six
 relationship lines, its authored citations with roles, its freshness and

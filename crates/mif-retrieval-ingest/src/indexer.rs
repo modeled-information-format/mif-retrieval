@@ -16,7 +16,7 @@ use mif_retrieval_core::{
     Target, TypeText, kebab, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
-use mif_retrieval_store::{DocRows, Index, Writer};
+use mif_retrieval_store::{DocRows, Index, Meanings, Writer};
 use serde::Serialize;
 
 use crate::merges::{Similar, called, compare, proposals};
@@ -309,8 +309,11 @@ impl Indexer<'_> {
         update.flush()?;
         update.entity_types(&ontologies)?;
         self.merges(writer, build)?;
+        let held = writer.meanings()?;
+        let meanings = update.meanings(&ontologies, &held)?;
+        build.index_changed |= meanings != held;
         writer.put_index_meta(&meta)?;
-        update.meanings(&ontologies)
+        Ok(writer.put_meanings(&meanings)?)
     }
 
     /// Compares the entities, and proposes which two may be one.
@@ -724,12 +727,14 @@ impl Update<'_> {
         Ok(())
     }
 
-    /// Writes the vectors of what each relationship type in use means: of the
-    /// words of its name, and of those with its description in `ontologies`.
+    /// The vectors of what each relationship type in use means: of the words of
+    /// its name, and of those with its description in `ontologies`. Those that
+    /// `before` has are not made again.
     fn meanings(
         &self,
         ontologies: &HashMap<String, OntologyDefinition>,
-    ) -> Result<(), IngestError> {
+        before: &Meanings,
+    ) -> Result<Meanings, IngestError> {
         let mut described: BTreeMap<String, &str> = BTreeMap::new();
         let definitions: BTreeMap<_, _> = ontologies.iter().collect();
         for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
@@ -737,25 +742,34 @@ impl Update<'_> {
                 described.entry(kebab(name)).or_insert(text);
             }
         }
-        let types = self.writer.edge_types()?;
-        let words = |name: &str| {
-            let name = name.rsplit(':').next().unwrap_or(name);
-            (name.replace('-', " "), described.get(name).copied())
+        let texts = |name: &str| {
+            // An ontology may leave the prefix out that a document writes.
+            let short = name.rsplit(':').next().unwrap_or(name);
+            let said = described.get(name).or_else(|| described.get(short));
+            let words = short.replace('-', " ");
+            let full = said.map(|said| format!("{words}: {said}"));
+            std::iter::once(words).chain(full)
         };
-        let texts: Vec<[String; 2]> = types
-            .iter()
-            .map(|name| {
-                let (name, text) = words(name);
-                let full = format!("{name}: {}", text.unwrap_or_default());
-                [name, full]
-            })
-            .collect();
-        let each: Vec<&str> = texts.iter().flatten().map(String::as_str).collect();
-        let vectors = self.embedder.embed_passages(&each)?;
-        let pairs = vectors.chunks(2).map(<[Vec<f32>]>::to_vec);
-        Ok(self
-            .writer
-            .put_meanings(&types.into_iter().zip(pairs).collect())?)
+        let types = self.writer.edge_types()?;
+        let all: BTreeSet<String> = types.iter().flat_map(|name| texts(name)).collect();
+        let mut vectors: BTreeMap<&str, &Vec<f32>> = BTreeMap::new();
+        if self.comparable {
+            let before = before.values().flatten();
+            vectors.extend(before.map(|(text, vector)| (text.as_str(), vector)));
+        }
+        let missing = all.iter().map(String::as_str);
+        let missing: Vec<&str> = missing.filter(|text| !vectors.contains_key(text)).collect();
+        let made = self.embedder.embed_passages(&missing)?;
+        vectors.extend(missing.into_iter().zip(&made));
+        let of = |text: String| {
+            let vector = (*vectors.get(text.as_str())?).clone();
+            Some((text, vector))
+        };
+        let each = types.into_iter().map(|name| {
+            let vectors = texts(&name).filter_map(of).collect();
+            (name, vectors)
+        });
+        Ok(each.collect())
     }
 
     /// Writes the entity types of `ontologies`, if they are not the same.

@@ -2,6 +2,8 @@
 
 use chrono::{Datelike, SecondsFormat};
 use mif_retrieval_core::{DocId, DocMeta, IndexMeta, Instant, Principal, Scope};
+use std::collections::BTreeMap;
+
 use rusqlite::{
     Connection, OptionalExtension, Row, Transaction, TransactionBehavior, named_params,
 };
@@ -233,13 +235,18 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// The types of the edges, inverses included.
+    /// The types of the relationships, inverses included.
     pub fn edge_types(&self) -> Result<Vec<String>, StoreError> {
-        let mut query = self
-            .tx
-            .prepare_cached("SELECT DISTINCT type FROM edges ORDER BY 1")?;
+        let mut query = self.tx.prepare_cached(
+            "SELECT DISTINCT type FROM edges WHERE origin = 'relationship' ORDER BY 1",
+        )?;
         let rows = query.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The vectors of what each relationship type means, as they are now.
+    pub fn meanings(&self) -> Result<Meanings, StoreError> {
+        read_meanings(&self.tx)
     }
 
     /// Writes the vectors of what each relationship type means. Call it after
@@ -259,8 +266,8 @@ impl Writer<'_> {
     }
 }
 
-/// The vectors of the texts that say what a relationship type means, by type.
-pub type Meanings = std::collections::BTreeMap<String, Vec<Vec<f32>>>;
+/// The texts that say what each relationship type means, with their vectors.
+pub type Meanings = BTreeMap<String, BTreeMap<String, Vec<f32>>>;
 
 /// What the index says about how it was built.
 pub fn read_index_meta(conn: &Connection) -> Result<IndexMeta, StoreError> {
@@ -298,14 +305,16 @@ impl Index {
     /// The vectors of what each relationship type means; none in an index of
     /// before they were kept.
     pub fn meanings(&self) -> Result<Meanings, StoreError> {
-        let mut query = self
-            .conn
-            .prepare_cached("SELECT value FROM index_meta WHERE key = 'meanings'")?;
-        let held: Option<String> = query.query_row([], |row| row.get(0)).optional()?;
-        let read = held.map(|json| serde_json::from_str(&json));
-        let damaged = |_| StoreError::Damaged("index_meta.meanings is not readable".to_string());
-        Ok(read.transpose().map_err(damaged)?.unwrap_or_default())
+        read_meanings(&self.conn)
     }
+}
+
+fn read_meanings(conn: &Connection) -> Result<Meanings, StoreError> {
+    let mut query = conn.prepare_cached("SELECT value FROM index_meta WHERE key = 'meanings'")?;
+    let held: Option<String> = query.query_row([], |row| row.get(0)).optional()?;
+    let read = held.map(|json| serde_json::from_str(&json));
+    let damaged = |_| StoreError::Damaged("index_meta.meanings is not readable".to_string());
+    Ok(read.transpose().map_err(damaged)?.unwrap_or_default())
 }
 
 /// The principal's scopes as a JSON array, for `json_each`.

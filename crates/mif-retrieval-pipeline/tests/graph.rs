@@ -306,12 +306,18 @@ mod graph {
         // Or by what it means, where the index knows that.
         let meanings = |vector: &str| {
             let sql = "INSERT OR REPLACE INTO index_meta VALUES ('meanings', ?1)";
-            db.execute(sql, [format!("{{\"helps\": [{vector}]}}")])
+            db.execute(sql, [format!("{{\"helps\": {{\"helps\": {vector}}}}}")])
                 .unwrap();
         };
         meanings("[1.0, 0.0]");
-        let close = "Who is there for Document 21?";
+        let close = "Who stands by Document 21?";
         assert_eq!(first(close, Mode::Auto, true), [21, 31, 1, 2, 3].map(id));
+        // But not when the question says nothing of what it names.
+        let nothing = "Can you tell us about Document 21?";
+        assert_eq!(first(nothing, Mode::Auto, true), plain);
+        // "us" is not "uses", and a part is not a "part of".
+        let us = "Can you tell us about Document 20?";
+        assert_eq!(first(us, Mode::Auto, true), plain);
         meanings("[0.0, 1.0]");
         assert_eq!(first(close, Mode::Auto, true), plain);
         // Neither, no name, switched off, and another mode.
@@ -337,6 +343,70 @@ mod graph {
         )
         .unwrap();
         assert_eq!(first(asked, Mode::Auto, true), [30, 31, 1, 2, 3].map(id));
+    }
+
+    /// What is linked comes up from below the cut, whatever the route walks, and
+    /// a reranker gets it.
+    #[test]
+    fn what_is_linked_is_found_on_every_route() {
+        let index = index("deep", &[(55, "helps", 21)]);
+        let embedder = Fixed(model());
+        for graph in [
+            "",
+            "graph = \"rank\"",
+            "graph = \"names\"",
+            "graph = \"neighbors\"",
+        ] {
+            let routing = format!(
+                "linked_first = true\ndamping = 0.5\ntyped_weights = false\n[factual]\n{graph}\n\
+                 [relational]\n{graph}\n"
+            );
+            let reranking = Reranking::new(Box::new(Rising(model(), 0.9)), 2);
+            for reranking in [None, Some(&reranking)] {
+                let searcher = Searcher::new(&index, &embedder).unwrap();
+                let searcher = searcher
+                    .with_routing(Routing::parse(&routing).unwrap())
+                    .with_reranking(reranking);
+                let query = Query {
+                    text: "What helps Document 21?".to_string(),
+                    ..Query::default()
+                };
+                let now = Instant::parse("2026-06-01").unwrap();
+                let found = searcher.search(&query, &Principal::implicit_local(), now);
+                let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+                let mut first: Vec<DocId> = found.take(2).collect();
+                first.sort();
+                assert_eq!(first, [21, 55].map(id), "{graph} {}", reranking.is_some());
+            }
+        }
+    }
+
+    /// A relationship to or from what the principal may not see, or that such a
+    /// document states, moves nothing.
+    #[test]
+    fn a_hidden_relationship_moves_nothing() {
+        let index = index("hidden", &[(31, "helps", 21)]);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-hidden.db");
+        let db = Connection::open(path).unwrap();
+        let embedder = Fixed(model());
+        let first = || -> Vec<DocId> {
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let query = Query {
+                text: "What helps Document 21?".to_string(),
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+            found.take(2).collect()
+        };
+        assert_eq!(first(), [21, 31].map(id));
+        db.execute("UPDATE edges SET origin_doc = ?1", [id(40).as_str()])
+            .unwrap();
+        assert_eq!(first(), [21, 31].map(id));
+        let hide = "UPDATE doc_meta SET acl_scope = 'other/_x' WHERE id = ?1";
+        db.execute(hide, [id(40).as_str()]).unwrap();
+        assert!(!first().contains(&id(31)));
     }
 
     /// The date in a name is no date of the question.

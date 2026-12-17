@@ -20,6 +20,8 @@ const SMALL: [&str; 17] = [
     "a", "an", "and", "at", "both", "by", "for", "from", "in", "into", "of", "on", "or", "the",
     "to", "with", "as",
 ];
+/// Words that would be a type's without their endings: "us" is not "uses".
+const NOT_A_VERB: &str = "us";
 
 /// What a question says of a document that it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,8 +82,21 @@ pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str
 /// The words of `text` that say something, without their endings.
 pub fn stems(text: &str) -> Vec<String> {
     let words = words(text).into_iter().map(|word| word.text);
-    let words = words.filter(|word| !SMALL.contains(&word.as_str()));
+    let words = words.filter(|word| !SMALL.contains(&word.as_str()) && word != NOT_A_VERB);
     words.map(|word| stem(&word)).collect()
+}
+
+/// The [`stems`] of `text`, and its "of"s: a "part of" it is not any part.
+pub fn stems_and_of(text: &str) -> Vec<String> {
+    let all = words(text).into_iter().flat_map(|word| {
+        let of = word.text == "of";
+        if of {
+            vec![word.text]
+        } else {
+            stems(&word.text)
+        }
+    });
+    all.collect()
 }
 
 /// `word` without the ending of a verb's form, so that "serves" and "served"
