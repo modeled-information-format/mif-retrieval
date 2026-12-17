@@ -39,7 +39,7 @@ impl LogLevel {
 }
 
 /// The arguments of a command that logs.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub struct LogArgs {
     /// Write the log to this file, after what is in it [default: the
     /// configuration file's `log.file`, or else standard error].
@@ -101,12 +101,23 @@ impl Log {
         }
     }
 
-    /// Logs a panic from now on instead of printing it: its message may quote
-    /// a document.
+    /// Logs a panic from now on, when panics are logged.
     pub fn take_panics(&self) {
-        let log = self.clone();
-        std::panic::set_hook(Box::new(move |panic| log.write(&event_of(panic))));
+        if self.level.holds(Level::Error) {
+            let log = self.clone();
+            std::panic::set_hook(Box::new(move |panic| log.write(&event_of(panic))));
+        }
     }
+}
+
+/// Prints only where a panic happens from now on: its message may quote a
+/// question or a document.
+pub fn quiet_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let (file, line) = place(panic);
+        let text = format!("Error: a defect in this program, at {file}:{line}\n");
+        let _ = std::io::stderr().write_all(text.as_bytes());
+    }));
 }
 
 fn append(path: &Path) -> Result<File, CommandError> {
@@ -120,11 +131,14 @@ fn append(path: &Path) -> Result<File, CommandError> {
 }
 
 fn event_of(panic: &PanicHookInfo<'_>) -> Event {
-    let place = panic.location();
-    Event::Panic {
-        file: place.map_or_else(String::new, |place| in_crate(place.file())),
-        line: place.map_or(0, std::panic::Location::line),
-    }
+    let (file, line) = place(panic);
+    Event::Panic { file, line }
+}
+
+fn place(panic: &PanicHookInfo<'_>) -> (String, u32) {
+    panic
+        .location()
+        .map_or_else(Default::default, |at| (in_crate(at.file()), at.line()))
 }
 
 /// `file` without the folder that a dependency was built in, which names the

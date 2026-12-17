@@ -902,7 +902,13 @@ reads the events of libraries, which log content (rmcp 3.13 writes each whole
 request and response at trace level): the program installs no `tracing` or
 `log` subscriber, so whatever `RUST_LOG` says they go nowhere. The panic hook
 logs the source location, without the folder a dependency was built in, and
-not the message. Documents the indexer skips are named in the build
+not the message; a command that keeps no log prints the same location.
+
+**Beside the log.** A command that fails also tells its user why, in one line
+on standard error that starts with `Error:`. It is not part of the log, and may
+name a path or quote a setting, so an operator who collects the log names a
+file for it. A file that cannot be opened stops the command before it starts;
+once it is open, a failure to write to it stops nothing. Documents the indexer skips are named in the build
 report, not in the log.
 
 **Nothing leaves the machine** (Requirement 22.5). The concept has no exporter

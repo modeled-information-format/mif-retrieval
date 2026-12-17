@@ -1,5 +1,6 @@
 //! `mif-retrieval index`.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -71,13 +72,29 @@ impl From<PiiCheck> for PersonalDataCheck {
 }
 
 impl IndexArgs {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(mut self) -> Result<String, CommandError> {
         let folders = Folders::of_environment()?;
         let mut config = Config::load(self.config.as_deref(), &folders)?;
-        let log = Log::open(self.log, std::mem::take(&mut config.log))?;
+        let log = Log::open(
+            std::mem::take(&mut self.log),
+            std::mem::take(&mut config.log),
+        )?;
         log.take_panics();
+        let json = self.json;
+        let (build, file) = logged(&log, || self.index(config, &folders))?;
+        if json {
+            let text = serde_json::to_string_pretty(&build);
+            return text
+                .map(|text| text + "\n")
+                .map_err(|e| CommandError::Settings(e.to_string()));
+        }
+        Ok(describe(&build, &file))
+    }
+
+    /// Brings the index up to date, and returns where it is.
+    fn index(self, config: Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
-        let file = config.index_file(self.index, &folders, &root);
+        let file = config.index_file(self.index, folders, &root);
         let models = config.search_models(self.models.as_ref())?;
 
         let scopes = match self.scopes.or(config.scopes) {
@@ -112,37 +129,39 @@ impl IndexArgs {
             embedder: embedder.as_ref(),
             ignore,
         };
-        let build = logged(&log, || Ok(indexer.run(&root, &mut Index::open(&file)?)?))?;
-        if self.json {
-            let text = serde_json::to_string_pretty(&build);
-            return text
-                .map(|text| text + "\n")
-                .map_err(|e| CommandError::Settings(e.to_string()));
-        }
-        Ok(describe(&build, &file))
+        let build = indexer.run(&root, &mut Index::open(&file)?)?;
+        Ok((build, file))
     }
 }
 
-/// Runs the indexer and logs how that went.
+/// Does what `run` does, and logs how that went. With the build it gives the
+/// index file.
 fn logged(
     log: &Log,
-    run: impl FnOnce() -> Result<Build, CommandError>,
-) -> Result<Build, CommandError> {
+    run: impl FnOnce() -> Result<(Build, PathBuf), CommandError>,
+) -> Result<(Build, PathBuf), CommandError> {
     let run_id = EventId::new();
     let started = std::time::Instant::now();
     let result = run();
     let none = Build::default();
     let (build, outcome) = match &result {
-        Ok(build) => (build, Outcome::Ok),
+        Ok((build, _)) => (build, Outcome::Ok),
         Err(error) => (&none, Outcome::Failed((&error.to_problem()).into())),
     };
+    // A document may be listed for more than one reason.
+    let skipped: BTreeSet<&str> = build
+        .report
+        .skipped
+        .iter()
+        .map(|s| s.path.as_str())
+        .collect();
     log.write(&Event::Index {
         run_id,
         outcome,
         added: build.added,
         changed: build.updated,
         removed: build.removed,
-        skipped: build.report.skipped.len(),
+        skipped: skipped.len(),
         duration_ms: milliseconds(started.elapsed()),
         index_version: build.built_at,
     });
@@ -341,9 +360,11 @@ mod tests {
                 ignore: GlobSet::empty(),
             };
             let mut index = Index::open(&folder.join(format!("{broken}.db"))).unwrap();
-            logged(&log, || Ok(indexer.run(&root, &mut index)?))
+            logged(&log, || {
+                Ok((indexer.run(&root, &mut index)?, PathBuf::new()))
+            })
         };
-        let build = run(false).unwrap();
+        let (build, _) = run(false).unwrap();
         assert_eq!((build.added, build.report.skipped.len()), (1, 1));
         assert!(!build.report.personal_data.is_empty());
         let failure = run(true).unwrap_err().to_string();
