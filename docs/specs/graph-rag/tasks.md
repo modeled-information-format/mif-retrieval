@@ -321,6 +321,22 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,
     Read-only serving, Logging_
 
+- [ ] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
+  - [ ] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
+        held to its schema
+  - [ ] 2.8.2 Progress and cancellation between stages
+  - [ ] 2.8.3 Resources: documents by identifier and path, the index, templates, pages by cursor,
+        caching hints
+  - [ ] 2.8.4 The five prompts, and completion
+  - [ ] 2.8.5 Elicitation for a name that fits several documents, for clients of 2025 and 2026
+  - [ ] 2.8.6 Subscriptions, for clients of 2025 and 2026
+  - [ ] 2.8.7 The skill
+  - [ ] 2.8.8 Schema version 2 with `doc_changes`, and the event `document.changed` by poll and push
+  - [ ] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
+        dark and from the keyboard
+  - [ ] 2.8.10 Leak and canary tests over every feature, for every scope
+  - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
+
 - [ ] 2.6 Draft the specification proposals
   - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
         ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,

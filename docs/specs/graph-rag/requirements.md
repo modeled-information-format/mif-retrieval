@@ -563,3 +563,46 @@ was asked or found.
 5. The concept SHALL send no telemetry off the machine.
 6. WHEN the harness reports latency, the report SHALL break it down by
    pipeline stage.
+
+### 23. Use the whole of the Model Context Protocol
+
+**User Story:** As a user of an agent, I want documents, ready-made prompts,
+questions back to me, and news of changes from the same server as its tools,
+so that my client can offer all of them and not only tool calls.
+
+**Acceptance Criteria:**
+
+1. The server SHALL offer every feature of protocol revision 2026-07-28 that a
+   server can offer and that the revision does not deprecate, or the design
+   SHALL say why the server has no use for it.
+2. The server SHALL serve each document the principal may read as a resource,
+   under its identifier and under its path in the bundle, and SHALL list
+   resources page by page.
+3. WHEN a build changes a document that a client has subscribed to, the server
+   SHALL notify that client, and WHEN the list of documents changes, the server
+   SHALL notify the clients that asked for it.
+4. The server SHALL offer prompts for answering a question from the documents,
+   tracing what a change affects, comparing two documents, telling what
+   changed, and checking a draft answer.
+5. WHEN a client asks to complete an argument that names a document, the server
+   SHALL suggest only documents the principal may read.
+6. WHERE the client can put a question to its user, IF a name fits several
+   documents, THEN the server SHALL ask which one is meant, and SHALL answer as
+   without that ability when the user declines.
+7. WHEN a client asks for progress, the server SHALL report each stage of a
+   call as it starts, and WHEN a client cancels a call, the server SHALL stop
+   it before its next stage.
+8. Every tool SHALL declare the schema of its answer, and every answer SHALL
+   fit it.
+9. Every result that the protocol lets a client keep SHALL say for how long and
+   for whom, and a result that depends on the principal SHALL be marked private.
+10. The server SHALL serve, through the Skills extension, a skill that says how
+    to use its tools.
+11. The server SHALL offer, through the Events extension, the event that a
+    document was added, updated, or removed, by poll and by push, from any point
+    the index still remembers.
+12. The server SHALL offer, through the Apps extension, an interactive view of
+    the documents around one document, which loads nothing from the network.
+13. Everything that comes from a document SHALL be marked or neutralized in
+    each of these features as it is in a tool's answer, and a principal SHALL
+    learn nothing through them of a document outside their scopes.

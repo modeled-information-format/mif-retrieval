@@ -151,6 +151,8 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D39 | The creator of an index governs personal data in it: `pii.check` is `off`, `report`, or `block` per index, and `off` by default. Only `block` keeps a document out | Owner (2026-12-16) |
 | D41 | Phase 1 is accepted although its upgrade gate failed on certainty: single-hop recall@10 rose by 2.1 points on `design-patterns-for-ai`, 8 questions better and 3 worse of 120, p = 0.113 where the gate asks for p < 0.05. On the proving vault it rose by 1.2 points, p = 0.015, all of it on questions for which the arm of phase 0, which knows no scopes, had returned forbidden documents: on the other 257 it did not change (29 better, 19 worse). The gate itself stays as written | Owner, 2026-12-16 |
 | D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving vault were recorded again | Owner, 2026-12-16 |
+| D43 | The server uses the whole protocol, not only tools. Of what revision 2026-07-28 deprecates (sampling, roots, protocol logging, the HTTP+SSE transport), it uses nothing: new servers are told not to, and each can be removed from 2027-07-28 | Owner, 2026-12-17 |
+| D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -950,7 +952,7 @@ below `abstain_threshold`, the response is `supported: false` with reason
 to maximize abstention accuracy with at most 2% false abstentions on
 answerable questions.
 
-### MCP server (satisfies Requirement 12)
+### MCP server (satisfies Requirements 12 and 23)
 
 | Tool | Main inputs | Notes |
 | --- | --- | --- |
@@ -1015,6 +1017,150 @@ response is structured content with a fixed shape. The server uses rmcp 3.13
 revision a client asks for among 2025-06-18, 2025-11-25, and 2026-07-28
 (rmcp's `LATEST`), so clients that still send `initialize` work; the server
 keeps no state between calls under any of them (Requirement 12.5).
+
+### The protocol beyond tools (satisfies Requirement 23)
+
+What the server does with each feature of revision 2026-07-28. Pages are those
+of <https://modelcontextprotocol.io/specification/2026-07-28>; the extensions
+are pinned to `ext-skills` `c040fe2`, `ext-apps` `2026-01-26`, and `ext-events`
+`537c03d`, the last of which is in beta.
+
+| Feature | Here |
+| --- | --- |
+| Discovery, revisions | `server/discover`; `initialize` for clients of 2025 |
+| Tools | The eight, each with a title, annotations, and an output schema |
+| Resources, templates | Documents, the index itself, the skill, and the view |
+| Prompts | Five |
+| Completion | Arguments of prompts and templates that name a document |
+| Elicitation, form mode | Which of several documents a name means |
+| Elicitation, URL mode | None: the server never needs a credential |
+| Multi round-trip requests | How elicitation is done for clients of 2026 |
+| Subscriptions | Changed documents and the changed list, from each build |
+| Progress, cancellation | Each stage of a call; before the next stage |
+| Pagination | Resources, by cursor. The other lists fit one page |
+| Caching | On every result that can be kept |
+| Structured content | Every answer. Its text block is the same JSON, for older clients |
+| Resource links in answers | None: each `id` in an answer is already the address of a resource |
+| Images, audio, icons | None: the index holds text |
+| Sampling, roots, protocol logging | None (D43) |
+| Skills, Apps, Events | Below (D44) |
+| Tasks | None (D44) |
+| Streamable HTTP, authorization | The scale design |
+
+**Resources.** An identifier is itself an address, so what an answer cites can
+be opened as it stands.
+
+| Address | Holds | Listed |
+| --- | --- | --- |
+| `urn:mif:{uuid}` | The document's text as `text/markdown`, between the tags of the envelope | Each document, by path |
+| `mif-retrieval://doc/{+path}` | The same, by path in the bundle | As a template |
+| `mif-retrieval://index` | When and with which models the index was built, and what is in it for this principal: documents, namespaces, entity types, concept types, and relationship types with their numbers | Yes |
+| `skill://mif-retrieval/...` | The skill | Yes |
+| `ui://mif-retrieval/neighborhood.html` | The view | Yes |
+
+A listed document has its title, summary, size, and the time it was last
+modified; the envelope's replacement applies to names and summaries. `_meta`
+has its freshness and, when it was replaced, the current version. A page has 100
+documents in path order, and a cursor is the path it ends with; since each page
+is read for the principal, a cursor that a client made up shows nothing more.
+An address that leads to no document, or to one the principal may not read, is
+the protocol's `-32602` either way.
+
+**Prompts.** `answer` (`question`, `as_of`), `trace_impact` (`concept`),
+`compare` (`first`, `second`), `what_changed` (`since`, `until`), and
+`check_draft` (`draft`). Each is one user message that says which tools to
+call, in which order, and what to hold the answer to; those that name documents
+embed them as resources. An argument is put in as quoted data and cannot close
+its quotation.
+
+**Completion** (`concept`, `first`, `second`, `uuid`, `path`) suggests at most 100
+documents: those whose title or path starts with what was typed, then those
+with a word that starts with it, then those that contain it, each by path.
+Titles that several documents have are suggested as paths. At most 20
+completions a second are answered; one beyond that is refused.
+
+**Elicitation.** When `concept`, `path_to`, or `similar_to` is a title that
+several documents have and the client has declared form elicitation, the server
+asks with a list of the candidates: title, path, and identifier. A client of
+2026 gets an `input_required` result and calls again with the choices; the
+server keeps nothing and sends no `requestState`, since the repeated call has
+the same arguments and each choice is checked against the candidates of that
+moment. A client of 2025 is asked by a request during the call. All names of one
+call are asked about together. A refusal, a closed dialog, or a choice that is
+no candidate gives the `invalid-argument` problem with the identifiers.
+
+**Subscriptions.** While a client listens, and only then, the server looks every
+two seconds at which build the index is of. After a new one it sends
+`notifications/resources/updated` for each subscribed document whose content
+changed or that is gone, and `notifications/resources/list_changed` when
+documents came, went, or were renamed. Clients of 2025 use
+`resources/subscribe`. Tools, prompts, and skills change only with the program,
+so the server does not claim to notify of them.
+
+**Caching.** Tools, prompts, templates, skills, and the view are the same for
+everyone: one hour, `public`. Documents, their list, and `mif-retrieval://index`
+depend on the principal: ten seconds, `private`.
+
+**Skill.** `skill://mif-retrieval/SKILL.md` says which tool answers which kind
+of question, how to page, how to ask about a past day, and to hold a draft to
+the documents. `references/tools.md` has an example call per tool. Both are
+compiled in, with their digests, and `directoryRead` is declared.
+
+**Events.** One type, `document.changed`, by `poll` and `push`; a webhook needs
+callers that are known, so it waits for the shared server. Arguments:
+`namespace`, `entity_type`, `concept_type`, and `change` (`added`, `updated`,
+`removed`). Data: `change`, `id`, and, under `untrusted` and unless it was
+removed, `title`, `path`, and `entity_type`. An index does not keep what it knew
+of a removed document, so a removal has only the identifier and passes every
+filter but `change`.
+
+Events come from schema version 2, which adds:
+
+```sql
+CREATE TABLE doc_changes (build INTEGER NOT NULL, ord INTEGER NOT NULL, at TEXT NOT NULL,
+  doc_id TEXT NOT NULL, acl_scope TEXT NOT NULL, change TEXT NOT NULL, PRIMARY KEY (build, ord));
+CREATE INDEX doc_changes_scope ON doc_changes (acl_scope, build, ord);
+PRAGMA user_version = 2;
+```
+
+The indexer writes a row in the same transaction as the change: for a new
+document, for one whose content hash differs, and for a removed one. A document
+that moves to another scope is removed from the one and added to the other.
+`index_meta` has the key `change_log`, a random identifier made with the table,
+and the table keeps the last 10,000 rows. A server that reads a version 1 file
+does not declare Events.
+
+A cursor names the log, the build, and how many of the principal's changes of
+that build were delivered, so its value tells nothing of other scopes. A
+cursor of another log, or older than what is kept, starts from now with
+`truncated`. An event's identifier is the log, the build, and the document.
+A stream sends a heartbeat every 30 seconds, or as often as the client asks
+from 5 seconds to 5 minutes. A client may have 16 streams.
+
+**View.** `expand_neighborhood` and `find_path` name the view in `_meta.ui`. It
+is one HTML file without any address in it: the documents as nodes by hop, the
+relationships as arrows, filters by relationship type, and the text of the
+chosen document. Choosing a node reads it with `get_concept`; opening it calls
+`expand_neighborhood`. It takes the host's colors and fonts, and falls back on
+the organization's in light and dark. It works from the keyboard and is read by a
+screen reader as a list. Text from documents goes in as text and never as
+markup, and the tags of the envelope are taken off only there. A host without
+the extension shows the answer as before.
+
+```rust
+impl Engine {
+    pub fn call(&self, tool: &str, arguments: Map<String, Value>, watch: &dyn Watch)
+        -> Result<Value, Refusal>;
+}
+/// How a call is followed while it runs.
+pub trait Watch {
+    fn begins(&self, stage: Stage);
+    fn cancelled(&self) -> bool;
+}
+```
+
+Each of these requests is logged as a `request` event whose `tool` is the
+protocol's method, such as `resources/read`.
 
 ### Logging (satisfies Requirement 22)
 
