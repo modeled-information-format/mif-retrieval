@@ -605,7 +605,10 @@ A reranker's score is from 0 to 1, so that a factor below 1 lowers it:
 `MiniLmCrossEncoder` gives a logit, which may be negative, and the logistic
 function of it is the score. A reranker runs on a thread of its own, one
 question after another, since a model cannot be stopped halfway. A question
-that has waited 5 s gets the fused order, and is not read afterwards.
+that has waited 5 s gets the fused order, and is not read afterwards; one that
+would probably be read too late gets it at once. The limit is for scoring, not
+for loading the model, which downloads it the first time: the command line
+loads it before the search, and the server when it starts.
 
 **Speed on a processor.** Embedders and rerankers run one text on each
 processor core, not batches spread over all cores, so nothing is padded and no

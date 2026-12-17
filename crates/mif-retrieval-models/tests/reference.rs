@@ -46,7 +46,7 @@ mod reference {
     }
 
     /// Compares the scores with the reference, which `raw` turns them into.
-    fn check_scores(name: &str, raw: impl Fn(f32) -> f32, tolerance: f32) {
+    fn check_scores(name: &str, raw: impl Fn(f32) -> f32) {
         let reference = reference();
         let texts = texts(&reference);
         let question = reference["question"].as_str().unwrap();
@@ -62,7 +62,7 @@ mod reference {
             let score = raw(*score);
             println!("{score:9.5} {expected:9.5} {text:.40}");
             assert!(
-                (score - expected).abs() <= tolerance,
+                (score - expected).abs() <= 1e-3,
                 "{score} {expected} for {text}"
             );
         }
@@ -74,15 +74,15 @@ mod reference {
     #[test]
     #[ignore = "loads a model"]
     fn the_small_reranker_scores_as_the_reference() {
-        // The reference holds logits. A score near 1 has fewer digits left.
+        // The reference holds logits.
         let logit = |score: f32| (score / (1.0 - score)).ln();
-        check_scores("ms-marco-MiniLM-L-6-v2", logit, 1e-2);
+        check_scores("ms-marco-MiniLM-L-6-v2", logit);
     }
 
     #[test]
     #[ignore = "loads a model"]
     fn the_larger_reranker_scores_as_the_reference() {
-        check_scores("Qwen3-Reranker-0.6B", |score| score, 1e-3);
+        check_scores("Qwen3-Reranker-0.6B", |score| score);
     }
 
     #[test]

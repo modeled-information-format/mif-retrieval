@@ -151,6 +151,25 @@ mod search {
     }
 
     #[test]
+    fn a_candidate_of_no_worth_stays_ahead_of_what_was_not_reranked() {
+        /// Finds that nothing answers the question.
+        struct Nothing(ModelId);
+        impl Reranker for Nothing {
+            fn id(&self) -> &ModelId {
+                &self.0
+            }
+            fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+                Ok(vec![0.0; passages.len()])
+            }
+        }
+        let index = index("nothing");
+        let reranking = Reranking::new(Box::new(Nothing(model())), 3);
+        let found = search(&index, "what", Some(&reranking), Factors::default());
+        assert_eq!(order(&found), "1234");
+        assert!(found.documents[3].score > found.documents[2].score);
+    }
+
+    #[test]
     fn a_failing_reranker_costs_the_order_and_not_the_answer() {
         let index = index("failing");
         let reranking = Reranking::new(Box::new(Last(model())), 3);

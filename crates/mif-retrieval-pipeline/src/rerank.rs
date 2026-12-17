@@ -3,7 +3,7 @@
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
-use mif_retrieval_models::{ModelError, Reranker};
+use mif_retrieval_models::Reranker;
 
 /// How long a search waits for the reranker.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -26,7 +26,7 @@ struct Job {
     passages: Vec<String>,
     /// When nobody waits for the answer any longer.
     deadline: Instant,
-    answer: SyncSender<Result<Vec<f32>, ModelError>>,
+    answer: SyncSender<Result<Vec<f32>, String>>,
 }
 
 /// A reranker that answers in time or not at all.
@@ -50,7 +50,7 @@ impl Reranking {
 
     fn within(timeout: Duration, reranker: Box<dyn Reranker>, candidates: usize) -> Self {
         let (jobs, queue) = mpsc::channel();
-        std::thread::spawn(move || work(reranker.as_ref(), &queue));
+        std::thread::spawn(move || work(reranker.as_ref(), &queue, timeout));
         Self {
             jobs,
             candidates,
@@ -76,7 +76,7 @@ impl Reranking {
         };
         self.jobs.send(job).map_err(|_| stopped())?;
         let scores = match scores.recv_timeout(self.timeout) {
-            Ok(scores) => scores.map_err(|e| e.to_string())?,
+            Ok(scores) => scores?,
             Err(RecvTimeoutError::Timeout) => {
                 return Err(format!("the reranker took over {:?}", self.timeout));
             },
@@ -89,15 +89,23 @@ impl Reranking {
     }
 }
 
-/// Answers the jobs of `queue` until the [`Reranking`] is gone.
-fn work(reranker: &dyn Reranker, queue: &Receiver<Job>) {
+/// Answers the jobs of `queue` until the [`Reranking`] is gone. One that has
+/// waited so long that the model would probably answer too late is refused at
+/// once, so that the time is there for the next one.
+fn work(reranker: &dyn Reranker, queue: &Receiver<Job>, timeout: Duration) {
+    let mut last = Duration::ZERO;
     for job in queue {
-        if Instant::now() >= job.deadline {
+        let started = Instant::now();
+        // One that has not waited is always tried, however long the last took.
+        if job.deadline.saturating_duration_since(started) <= last.min(timeout / 2) {
+            let _ = job.answer.send(Err("the reranker is busy".to_string()));
             continue;
         }
         let passages: Vec<&str> = job.passages.iter().map(String::as_str).collect();
+        let scores = reranker.score(&job.question, &passages);
+        last = started.elapsed();
         // Nobody may be waiting for the answer any longer.
-        let _ = job.answer.send(reranker.score(&job.question, &passages));
+        let _ = job.answer.send(scores.map_err(|e| e.to_string()));
     }
 }
 
@@ -106,7 +114,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use mif_retrieval_models::ModelId;
+    use mif_retrieval_models::{ModelError, ModelId};
 
     use super::*;
 
@@ -136,15 +144,29 @@ mod tests {
             revision: "0".repeat(40),
         };
         let slow = Box::new(Slow(id, Arc::clone(&calls)));
-        let reranking = Reranking::within(Duration::from_millis(200), slow, 2);
+        let reranking = Reranking::within(Duration::from_millis(800), slow, 2);
         let ask = |question: &str| reranking.score(question, vec!["aa".into(), "a".into()]);
         assert_eq!(ask("0").unwrap().len(), 2);
         assert!(ask("x").unwrap_err().contains("no number"));
-        assert!(ask("1000").unwrap_err().contains("took over"));
+        assert!(ask("1800").unwrap_err().contains("took over"));
         // It is still busy with the last one, and this one is never read.
         assert!(ask("1").unwrap_err().contains("took over"));
         std::thread::sleep(Duration::from_millis(1000));
+        // However long that took, a new one is tried.
         assert_eq!(ask("2").unwrap().len(), 2);
         assert_eq!(calls.load(Ordering::SeqCst), 4);
+
+        // The second would be read too late, and the third has the time.
+        let late = |after: u64| {
+            std::thread::sleep(Duration::from_millis(after));
+            ask("500")
+        };
+        let [one, two, three] = std::thread::scope(|scope| {
+            [0, 50, 400]
+                .map(|after| scope.spawn(move || late(after)))
+                .map(|thread| thread.join().unwrap())
+        });
+        assert!(one.is_ok() && three.is_ok(), "{one:?} {three:?}");
+        assert!(two.unwrap_err().contains("busy"));
     }
 }

@@ -177,6 +177,8 @@ impl Passage {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     /// The strength on 2026-03-02 of a document recorded 60 days before.
@@ -229,6 +231,32 @@ mod tests {
             let decay = [("decay_model", "exponential"), ("half_life", "P30D")];
             let found = strength(&[decay[0], decay[1], (key, date)]);
             assert_eq!(found, Some(expected), "{key} {date}");
+        }
+    }
+
+    /// The plugin's golden curves (`tests/golden/decay.json` at the commit in
+    /// `eval/plugin.lock`), copied to `tests/data/decay.json`. Their half-life
+    /// is also the time that the linear and step models run for.
+    #[test]
+    fn the_curves_are_the_plugins() {
+        let golden: Value = serde_json::from_str(include_str!("../tests/data/decay.json")).unwrap();
+        let curves = golden["curves"].as_array().unwrap();
+        assert_eq!(curves.len(), 84);
+        let at = Instant::parse("2026-03-02").unwrap();
+        for curve in curves {
+            let seconds = curve["days"].as_f64().unwrap() * 86_400.0;
+            let age = Duration::from_secs_f64(seconds);
+            let recorded = Instant(at.0 - age).to_string();
+            let span = format!("P{}D", curve["halfLifeDays"]);
+            let temporal = [
+                ("decay_model", curve["model"].as_str().unwrap()),
+                ("half_life", &span),
+                ("ttl", &span),
+                ("recorded_at", &recorded),
+            ];
+            let found = strength(&temporal).unwrap_or(1.0);
+            let expected = curve["strength"].as_f64().unwrap();
+            assert!((found - expected).abs() < 1e-10, "{found} for {curve}");
         }
     }
 }

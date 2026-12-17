@@ -115,10 +115,10 @@ impl SearchArgs {
             concept_types: self.concept_type,
         };
         let mut models = config.search_models(self.models.as_ref())?;
-        if let Some(name) = self.reranker.or(config.reranker) {
+        let candidates = self.rerank_candidates.unwrap_or(config.rerank_candidates).0;
+        if let Some(name) = self.reranker.or(config.reranker).filter(|_| candidates > 0) {
             models = models.with_reranker(&name)?;
         }
-        let candidates = self.rerank_candidates.unwrap_or(config.rerank_candidates).0;
         let embedder = models.load_embedder()?;
         let index = Index::open_read_only(&file)?;
         let (reranking, problem) = match candidates {
