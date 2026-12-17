@@ -420,9 +420,9 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 
 - [ ] 4.4 Script and document the use case
-  - [ ] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
+  - [x] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
         `mif-retrieval-eval` driving `mif-retrieval serve --stdio`
-  - [ ] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
+  - [x] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
   - [ ] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
         needs nothing beyond the pinned models and the two local clones
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_

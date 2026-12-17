@@ -15,9 +15,10 @@ edges.
 
 ## Status
 
-In development: phase 1 of the working concept. The workspace, the core types,
-the edge reader, two invented test corpora, and the gold-set generator exist; so do
-indexing and hybrid search. The development plan is two Kiro spec sets. The first
+In development: phase 4 of the working concept. Indexing, hybrid and graph
+search, the MCP server, and the loader for releases exist and are measured;
+[Run the concept](docs/tutorials/run-the-concept.md) walks through them. What is
+left is the owner's acceptance. The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
@@ -51,6 +52,7 @@ cargo install --path crates/mif-retrieval-cli
 | `mif-retrieval serve <root> --stdio` | Serves that index to an agent over the Model Context Protocol |
 | `mif-retrieval entities merges <root>` | Lists the entities that may be one, for `entities accept` and `entities unmerge` to settle |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
+| `mif-retrieval eval acceptance` | Serves indexes, asks them the held-out questions over the Model Context Protocol, and reports; `just acceptance` does the whole run |
 | `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 
 `search`, `serve`, and `entities` take `--index <file>` in place of `<root>`,

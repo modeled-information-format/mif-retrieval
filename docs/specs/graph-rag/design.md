@@ -585,8 +585,8 @@ in the index file alone, and is lost with it.
 
 **Calibration.** The defaults are `mif-ontology`'s (0.85 floor and 0.05 margin
 for tier 1, 0.60 for tier 2). `mif-retrieval eval calibrate` recalibrates them
-per embedding model, from the gold items' entity links that the owner accepted
-in review (task 0.4.5), with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
+per embedding model, from the entity links of the tuning questions that the
+owner accepted in review (task 0.4.5), with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
 and its targets: 0.95 of the links at tier 1 right, and a right candidate for
 0.5 of the mentions at tier 2. It is written here because `mif-rh`'s
 `CalibrationSample` is non-exhaustive and built only from stamped findings.

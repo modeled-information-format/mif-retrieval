@@ -4,8 +4,8 @@
   "tier1_margin": 0.15,
   "tier2_floor": 0.43,
   "calibrated": true,
-  "calibrated_at": "2026-12-17T05:28:48.437087Z",
-  "sample_size": 396,
+  "calibrated_at": "2026-12-17T09:11:04.592021Z",
+  "sample_size": 316,
   "method": "accepted-links-v1",
   "negatives_active": false,
   "expansion": {
