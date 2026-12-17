@@ -2,28 +2,30 @@
 
 use mif_retrieval_core::{DocId, DocMeta, Freshness, Instant, Names, Section, Stage};
 use mif_retrieval_graph::{Counts, Graph, RelationshipQuery};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::answer::{Answer, DocRef};
+use crate::answer::{Answer, Body, DocRef};
 use crate::args::Part;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
-use crate::relations::named_counts;
+use crate::relations::NamedCounts;
 use crate::{ToolError, args};
 
 /// How much text is returned when the call does not say.
 const USUAL_CHARS: usize = 6_000;
 
-#[derive(Serialize)]
-struct Says {
+#[derive(Serialize, JsonSchema)]
+pub struct Says {
+    #[schemars(with = "String")]
     as_of: Instant,
     /// Whether the text was cut.
     truncated: bool,
 }
 
 /// A document, to read.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Concept {
     #[serde(flatten)]
     doc: DocRef,
@@ -35,7 +37,7 @@ struct Concept {
     time: Time,
     #[serde(skip_serializing_if = "Option::is_none")]
     replaced_by: Option<DocRef>,
-    relationship_counts: Value,
+    relationship_counts: NamedCounts,
     headings: Vec<Name>,
     text: Text,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,23 +49,28 @@ struct Concept {
 }
 
 /// When a document holds, and how fresh it is.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Time {
+    #[schemars(with = "String")]
     freshness: Freshness,
     #[serde(skip_serializing_if = "Option::is_none")]
     strength: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
     created: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
     modified: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
     valid_from: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
     valid_until: Option<Instant>,
 }
 
 /// What a document cites.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Source {
     url: Name,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,7 +83,7 @@ pub struct Source {
     relevance: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Provenance {
     #[serde(skip_serializing_if = "Option::is_none")]
     source_type: Option<Name>,
@@ -85,12 +92,13 @@ struct Provenance {
     #[serde(skip_serializing_if = "Option::is_none")]
     confidence: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
     recorded_at: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     release: Option<Name>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct EntityRef {
     urn: Name,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -99,12 +107,21 @@ struct EntityRef {
     role: Option<Name>,
 }
 
+/// The answer of the tool.
+pub type Output = Body<Says, One>;
+
+/// The document.
+#[derive(Serialize, JsonSchema)]
+pub struct One {
+    concept: Concept,
+}
+
 impl Engine {
     pub(crate) fn concept(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::GetConcept = args::read(arguments)?;
         let most = asked.max_chars.unwrap_or(USUAL_CHARS);
@@ -135,7 +152,7 @@ impl Engine {
             doc,
             time: time(&meta, at),
             replaced_by,
-            relationship_counts: named_counts(&counts(&graph, &id, work)?),
+            relationship_counts: counts(&graph, &id, work)?.into(),
             headings: headings(&rows.sections),
             text: of_doc(text),
             citations: has(Part::Citations).then(|| sources(&rows.names)),
@@ -154,7 +171,8 @@ impl Engine {
             as_of: at,
             truncated,
         };
-        Answer::new(1, &says, &serde_json::json!({ "concept": concept }))
+        let untrusted = One { concept };
+        Answer::of(1, &Output { says, untrusted })
     }
 }
 
@@ -164,7 +182,7 @@ fn doc_replacing(graph: &Graph, id: &DocId) -> Option<DocRef> {
     (current != id).then(|| DocRef::of(graph, current))?
 }
 
-fn counts(graph: &Graph, id: &DocId, work: &mut Work) -> Result<Counts, ToolError> {
+fn counts(graph: &Graph, id: &DocId, work: &mut Work<'_>) -> Result<Counts, ToolError> {
     let query = RelationshipQuery {
         counts_only: true,
         ..RelationshipQuery::of(vec![id.clone()])

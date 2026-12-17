@@ -7,6 +7,7 @@ use rusqlite::{
 };
 use serde_json::Value;
 
+use crate::changes::{Before, before};
 use crate::schema::SCHEMA_VERSION;
 use crate::{Index, StoreError};
 
@@ -15,6 +16,8 @@ use crate::{Index, StoreError};
 #[derive(Debug)]
 pub struct Writer<'a> {
     pub(crate) tx: Transaction<'a>,
+    /// What the documents were when the changes began.
+    pub(crate) before: Before,
 }
 
 impl Index {
@@ -23,7 +26,8 @@ impl Index {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        Ok(Writer { tx })
+        let before = before(&tx)?;
+        Ok(Writer { tx, before })
     }
 
     /// The metadata of the document `id`, when `who` may see it.
@@ -199,7 +203,10 @@ impl Writer<'_> {
     /// said.
     pub fn put_index_meta(&self, meta: &IndexMeta) -> Result<(), StoreError> {
         let ontologies = serde_json::json!(meta.ontologies).to_string();
-        self.tx.execute("DELETE FROM index_meta", [])?;
+        self.tx.execute(
+            "DELETE FROM index_meta WHERE key NOT IN ('change_log', 'build', 'dropped')",
+            [],
+        )?;
         let mut insert = self
             .tx
             .prepare_cached("INSERT INTO index_meta (key, value) VALUES (?1, ?2)")?;
@@ -224,8 +231,9 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Applies the changes.
+    /// Applies the changes, and logs which documents they changed.
     pub fn commit(self) -> Result<(), StoreError> {
+        self.log_changes()?;
         Ok(self.tx.commit()?)
     }
 }

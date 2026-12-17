@@ -1,6 +1,10 @@
 //! Marking what comes from documents as data (Requirement 10.5).
 
+use std::borrow::Cow;
+use std::fmt;
+
 use mif_retrieval_core::DocId;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
 
 /// The name of the tags around retrieved text.
@@ -12,7 +16,7 @@ pub struct Name(pub String);
 
 impl Serialize for Name {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&neutral(&self.0))
+        serializer.collect_str(self)
     }
 }
 
@@ -31,10 +35,49 @@ pub struct Text {
     pub text: String,
 }
 
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&neutral(&self.0))
+    }
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = neutral(&self.text);
+        write!(f, "<{TAG} doc=\"{}\">{text}</{TAG}>", self.doc)
+    }
+}
+
 impl Serialize for Text {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let text = neutral(&self.text);
-        serializer.collect_str(&format_args!("<{TAG} doc=\"{}\">{text}</{TAG}>", self.doc))
+        serializer.collect_str(self)
+    }
+}
+
+impl JsonSchema for Name {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "Name".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string"})
+    }
+}
+
+impl JsonSchema for Text {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "Text".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "description": "Text of a document, between <retrieved-content> tags.",
+        })
     }
 }
 

@@ -8,7 +8,7 @@ mod schema {
     use std::path::{Path, PathBuf};
 
     use mif_problem::ToProblem;
-    use mif_retrieval_store::{Index, MIGRATE_V1_SQL, SCHEMA_VERSION, StoreError};
+    use mif_retrieval_store::{Index, MIGRATE_V1_SQL, MIGRATE_V2_SQL, SCHEMA_VERSION, StoreError};
     use rusqlite::{Connection, params};
 
     /// A fresh folder for one test.
@@ -67,6 +67,9 @@ mod schema {
         assert!(design.contains(&format!(
             "```sql\nPRAGMA journal_mode = WAL;\n{MIGRATE_V1_SQL}PRAGMA user_version = 1;\n```"
         )));
+        assert!(design.contains(&format!(
+            "```sql\n{MIGRATE_V2_SQL}PRAGMA user_version = 2;\n```"
+        )));
     }
 
     #[test]
@@ -90,7 +93,7 @@ mod schema {
     fn processes_that_create_the_same_index_do_not_collide() {
         for round in 0..20 {
             let path = folder(&format!("race-{round}")).join("i.db");
-            assert_eq!(open_at_once(&path), [1; 8]);
+            assert_eq!(open_at_once(&path), [SCHEMA_VERSION; 8]);
         }
     }
 
@@ -175,7 +178,7 @@ mod schema {
             let text = serde_json::to_string(&problem).unwrap();
             assert!(text.contains("schema-too-new"), "{text}");
             assert!(
-                text.contains("version 7") && text.contains("version 1"),
+                text.contains("version 7") && text.contains("version 2"),
                 "{text}"
             );
         }

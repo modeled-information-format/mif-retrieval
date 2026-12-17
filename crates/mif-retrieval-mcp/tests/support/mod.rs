@@ -10,6 +10,7 @@ use mif_retrieval_ingest::{Extractor, Indexer, Ontologies, PersonalDataCheck, Re
 use mif_retrieval_mcp::{Engine, Settings};
 use mif_retrieval_models::{Embedder, ModelError, ModelId};
 use mif_retrieval_store::Index;
+use serde_json::{Value, json};
 
 /// Every scope of the corpus.
 pub const SCOPES: [&str; 3] = ["local/_shared", "local/board", "local/_local"];
@@ -56,10 +57,20 @@ pub fn index(name: &str) -> Result<PathBuf, Box<dyn Error>> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mcp-{name}"));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-    let scopes = std::fs::read_to_string(fixtures.join("scopes.toml"))?;
-    let embedder = Words::new();
     let file = folder.join("index.db");
+    build(&file, &fixtures().join("corpus"))?;
+    Ok(file)
+}
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+}
+
+/// Brings the index `file` up to date with the bundle at `root`, by the scope
+/// rules of the fixture corpus.
+pub fn build(file: &Path, root: &Path) -> Result<(), Box<dyn Error>> {
+    let scopes = std::fs::read_to_string(fixtures().join("scopes.toml"))?;
+    let embedder = Words::new();
     let indexer = Indexer {
         reader: Reader {
             personal_data: PersonalDataCheck::Off,
@@ -74,9 +85,19 @@ pub fn index(name: &str) -> Result<PathBuf, Box<dyn Error>> {
         ignore: GlobSet::empty(),
         calibration: CalibrationConfig::default(),
     };
-    let mut index = Index::open(&file)?;
-    indexer.run(&fixtures.join("corpus"), &mut index)?;
-    Ok(file)
+    indexer.run(root, &mut Index::open(file)?)?;
+    Ok(())
+}
+
+/// One who may read `scopes`.
+pub fn principal(scopes: &[&str]) -> Result<Principal, Box<dyn Error>> {
+    Ok(Principal {
+        subject: "test".to_string(),
+        scopes: scopes
+            .iter()
+            .map(|scope| scope.parse())
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 /// An engine for `file`, asked by one who may read `scopes`.
@@ -87,15 +108,53 @@ pub fn engine(
 ) -> Result<Engine, Box<dyn Error>> {
     Ok(Engine::new(Settings {
         file: file.to_path_buf(),
-        who: Principal {
-            subject: "test".to_string(),
-            scopes: scopes
-                .iter()
-                .map(|scope| scope.parse())
-                .collect::<Result<_, _>>()?,
-        },
+        who: principal(scopes)?,
         embedder: Box::new(Words::new()),
         reranking: Ok(None),
         log: Box::new(log),
     })?)
+}
+
+/// Calls of every tool about the document `id`.
+pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "search",
+            json!({"query": "seed water soil policy", "limit": 50, "include_expired": true}),
+        ),
+        ("search", json!({"similar_to": id, "limit": 50})),
+        (
+            "get_concept",
+            json!({"concept": id, "include": ["citations", "provenance", "entities"]}),
+        ),
+        (
+            "list_relationships",
+            json!({"concept": id, "depth": 3, "limit": 100, "neighbor_counts": true, "include_expired": true}),
+        ),
+        (
+            "list_relationships",
+            json!({"concept": [id, other], "combine": "union"}),
+        ),
+        (
+            "list_relationships",
+            json!({"concept": id, "path_to": other}),
+        ),
+        (
+            "expand_neighborhood",
+            json!({"id": id, "depth": 2, "limit": 60, "include_text": true, "include_expired": true}),
+        ),
+        (
+            "find_path",
+            json!({"from": id, "to": other, "max_hops": 6, "include_expired": true}),
+        ),
+        (
+            "list_dependents",
+            json!({"concept": id, "old_lines": ["Water 12 litres a day."], "include_expired": true}),
+        ),
+        (
+            "check_claims",
+            json!({"answer": "It was 12 litres on 2025-02-01.", "cited": [id, other]}),
+        ),
+        ("list_changes", json!({"since": "2000-01-01", "limit": 200})),
+    ]
 }

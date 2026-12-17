@@ -3,10 +3,11 @@
 use mif_retrieval_core::{DocId, Freshness, Instant, Stage};
 use mif_retrieval_graph::{FoldOptions, FoldRow, Graph};
 use mif_retrieval_pipeline::{Candidate, DEPTH, Found, Mode, Query, Reranked, Searcher};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::answer::{Answer, DocRef, Listed};
+use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
 use crate::{ToolError, args};
@@ -15,8 +16,8 @@ use crate::{ToolError, args};
 const MAX_QUERY: usize = 1_000;
 
 /// What the server says of the results.
-#[derive(Serialize)]
-struct Says {
+#[derive(Serialize, JsonSchema)]
+pub struct Says {
     #[serde(flatten)]
     listed: Listed,
     mode: &'static str,
@@ -25,12 +26,13 @@ struct Says {
 }
 
 /// A result.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Hit {
     #[serde(flatten)]
     doc: DocRef,
     /// Its own score, or that of the version it replaced.
     score: f64,
+    #[schemars(with = "String")]
     freshness: Freshness,
     #[serde(skip_serializing_if = "Option::is_none")]
     replaced_by: Option<DocRef>,
@@ -48,12 +50,21 @@ const fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// The answer of the tool.
+pub type Output = Body<Says, Results>;
+
+/// The results, best first.
+#[derive(Serialize, JsonSchema)]
+pub struct Results {
+    results: Vec<Hit>,
+}
+
 impl Engine {
     pub(crate) fn search(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::Search = args::read(arguments)?;
         check(&asked)?;
@@ -114,12 +125,13 @@ impl Engine {
             reranked: found.reranked == Reranked::Yes,
             folded_superseded: folded.folded,
         };
-        let count = results.len();
-        Answer::new(count, &says, &serde_json::json!({ "results": results }))
+        let untrusted = Results { results };
+        Answer::of(untrusted.results.len(), &Output { says, untrusted })
     }
 
     /// The documents for a question.
-    fn find(&self, query: &Query, now: Instant, work: &mut Work) -> Result<Found, ToolError> {
+    fn find(&self, query: &Query, now: Instant, work: &mut Work<'_>) -> Result<Found, ToolError> {
+        work.begins(Stage::Lexical)?;
         let settings = &self.settings;
         let reranks = query.mode == Mode::Hybrid;
         let reranking = settings.reranking.as_ref().ok().and_then(Option::as_ref);
@@ -139,10 +151,11 @@ impl Engine {
         query: &Query,
         anchor: &DocId,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Found, ToolError> {
         let rows = self.rows(work, anchor)?;
         let middle = middle(&rows.map(|rows| rows.vectors).unwrap_or_default());
+        work.begins(Stage::Dense)?;
         let settings = &self.settings;
         let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?;
         let found = searcher.search_with(query, &middle, &settings.who, now)?;
@@ -156,7 +169,7 @@ impl Engine {
         &self,
         graph: &Graph,
         row: FoldRow<Candidate>,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Option<Hit>, ToolError> {
         let Some((doc, rows)) = DocRef::of(graph, &row.id).zip(self.rows(work, &row.id)?) else {
             return Ok(None);

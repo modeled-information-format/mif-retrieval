@@ -53,6 +53,15 @@ pub enum ToolError {
     /// The answer could not be written.
     #[error("the answer cannot be written: {0}")]
     Json(#[from] serde_json::Error),
+    /// The resource's address leads nowhere, for this principal.
+    #[error("no resource has the address '{0}'")]
+    NoResource(String),
+    /// Too many requests came at once.
+    #[error("too many completions in a second")]
+    TooMany,
+    /// The client withdrew the request.
+    #[error("the request was cancelled")]
+    Cancelled,
     /// The server has a defect.
     #[error("the server has a defect; its log says where")]
     Internal,
@@ -73,7 +82,9 @@ impl ToProblem for ToolError {
             | Self::Ambiguous { .. }
             | Self::UnknownType { .. }
             | Self::NoSection { .. } => ("invalid-argument", "Invalid argument", 400),
-            Self::NoConcept(_) => ("no-document", "No such document", 404),
+            Self::NoConcept(_) | Self::NoResource(_) => ("no-document", "No such document", 404),
+            Self::TooMany => ("too-many-requests", "Too many requests", 429),
+            Self::Cancelled => ("cancelled", "Cancelled by the client", 499),
             Self::Json(_) | Self::Internal => ("internal-error", "Defect in the server", 500),
         };
         problem(slug, title, status, self.to_string())
@@ -106,6 +117,8 @@ pub struct Refusal {
     pub untrusted: Option<Value>,
     /// The stage that failed, when one did.
     pub(crate) stage: Option<Stage>,
+    /// Whether a name fits several documents.
+    pub(crate) ambiguous: bool,
 }
 
 /// Why the server stopped or could not start.

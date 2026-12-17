@@ -66,17 +66,19 @@ impl GraphDoc {
     }
 }
 
+/// Whether `namespace` is `space` or lies below it.
+pub fn is_below(namespace: Option<&str>, space: &str) -> bool {
+    let rest = namespace.and_then(|held| held.strip_prefix(space));
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 impl Filter {
     /// Whether the filter lets `doc` through, as it does in a search.
     pub fn lets(&self, doc: &GraphDoc) -> bool {
         let any = |wanted: &[String], value: &Option<String>| {
             wanted.is_empty() || value.as_ref().is_some_and(|value| wanted.contains(value))
         };
-        let below = |space: &String| {
-            let held = doc.namespace.as_deref().unwrap_or_default();
-            let rest = held.strip_prefix(space.as_str());
-            doc.namespace.is_some() && rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
-        };
+        let below = |space: &String| is_below(doc.namespace.as_deref(), space);
         self.at.is_none_or(|at| doc.window().contains(at))
             && (self.namespaces.is_empty() || self.namespaces.iter().any(below))
             && any(&self.entity_types, &doc.entity_type)

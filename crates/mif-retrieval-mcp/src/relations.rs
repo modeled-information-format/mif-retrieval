@@ -1,15 +1,18 @@
 //! The tools that follow relationships.
 
+use std::collections::BTreeMap;
+
 use mif_retrieval_core::{DocId, Instant, Stage};
 use mif_retrieval_graph::{
-    Counts, Direction, Graph, MAX_DEPTH, MAX_HOPS, MAX_NEIGHBORHOOD_DEPTH, MAX_PATH_STEPS, Omitted,
-    PathStep, Related, RelationshipQuery, Texts, Via,
+    ChangeKind, Counts, Direction, EndReason, Graph, MAX_DEPTH, MAX_HOPS, MAX_NEIGHBORHOOD_DEPTH,
+    MAX_PATH_STEPS, Omitted, PathStep, Related, RelationshipQuery, Texts, Via,
 };
 use mif_retrieval_store::Filter;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::answer::{Answer, DocRef, Listed};
+use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::engine::{Engine, Work, known_types, resolve};
 use crate::envelope::{Name, Text};
 use crate::{ToolError, args};
@@ -19,24 +22,39 @@ const MAX_CONCEPTS: usize = 10;
 /// How much of a document's text stands for it in a neighborhood.
 const BEGINNING: usize = 300;
 
-/// `counts` with the types as names.
-pub fn named_counts(counts: &Counts) -> Value {
-    let side = |counts: &std::collections::BTreeMap<String, usize>| {
-        let counts = counts
-            .iter()
-            .map(|(edge_type, n)| (edge_type.clone(), json!(n)));
-        counts.collect::<Map<String, Value>>()
-    };
-    json!({"outgoing": side(&counts.outgoing), "incoming": side(&counts.incoming)})
+/// Numbers of relationships by type.
+#[derive(Serialize, JsonSchema)]
+pub struct NamedCounts {
+    /// Those that the document declares.
+    #[schemars(with = "BTreeMap<String, usize>")]
+    outgoing: BTreeMap<Name, usize>,
+    /// Those declared to it.
+    #[schemars(with = "BTreeMap<String, usize>")]
+    incoming: BTreeMap<Name, usize>,
+}
+
+impl From<Counts> for NamedCounts {
+    fn from(counts: Counts) -> Self {
+        let named = |side: BTreeMap<String, usize>| {
+            let side = side.into_iter().map(|(name, n)| (Name(name), n));
+            side.collect()
+        };
+        Self {
+            outgoing: named(counts.outgoing),
+            incoming: named(counts.incoming),
+        }
+    }
 }
 
 /// A relationship of a listing.
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Row {
     hop: usize,
+    #[schemars(with = "String")]
     from: DocId,
     #[serde(rename = "type")]
     edge_type: Name,
+    #[schemars(with = "String")]
     direction: Direction,
     #[serde(skip_serializing_if = "Option::is_none")]
     to: Option<DocRef>,
@@ -45,7 +63,7 @@ struct Row {
     target: Option<Name>,
     strength: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    counts: Option<Value>,
+    counts: Option<NamedCounts>,
 }
 
 impl Row {
@@ -58,29 +76,46 @@ impl Row {
             to: related.to.and_then(|id| DocRef::of(graph, &id)),
             target: related.target.map(Name),
             strength: related.strength,
-            counts: related.counts.as_ref().map(named_counts),
+            counts: related.counts.map(Into::into),
         }
     }
 }
 
-#[derive(Serialize)]
-struct RelationshipsSay {
+#[derive(Serialize, JsonSchema)]
+pub struct RelationshipsSay {
     #[serde(flatten)]
     listed: Listed,
     /// With a second document: the hops to it; null when nothing leads there.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<usize>")]
     hops: Option<Value>,
 }
 
-#[derive(Serialize)]
-struct NeighborhoodSays {
+#[derive(Serialize, JsonSchema)]
+pub struct NeighborhoodSays {
+    #[schemars(with = "String")]
     as_of: Instant,
     total_nodes: usize,
     total_edges: usize,
+    #[schemars(with = "LeftOut")]
     omitted: Omitted,
 }
 
-#[derive(Serialize)]
+/// How [`Omitted`] is written.
+#[derive(JsonSchema)]
+#[expect(dead_code, reason = "only its schema is used")]
+struct LeftOut {
+    /// Documents beyond the limit.
+    nodes: usize,
+    /// Relationships beyond the most that are returned.
+    edges: usize,
+    /// Documents that do not hold then.
+    expired: usize,
+    /// Relationships that lead to no document.
+    unresolved: usize,
+}
+
+#[derive(Serialize, JsonSchema)]
 struct Neighbor {
     #[serde(flatten)]
     doc: DocRef,
@@ -89,23 +124,26 @@ struct Neighbor {
     text: Option<Text>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Between {
+    #[schemars(with = "String")]
     from: DocId,
     #[serde(rename = "type")]
     edge_type: Name,
+    #[schemars(with = "String")]
     to: DocId,
 }
 
-#[derive(Serialize)]
-struct PathsSay {
+#[derive(Serialize, JsonSchema)]
+pub struct PathsSay {
+    #[schemars(with = "String")]
     as_of: Instant,
     /// Null when there is no path.
     hops: Option<usize>,
     total: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct OnPath {
     #[serde(flatten)]
     doc: DocRef,
@@ -113,21 +151,22 @@ struct OnPath {
     to_next: Vec<WayOn>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct WayOn {
     #[serde(rename = "type")]
     edge_type: Name,
+    #[schemars(with = "String")]
     direction: Direction,
 }
 
-#[derive(Serialize)]
-struct DependentsSay {
+#[derive(Serialize, JsonSchema)]
+pub struct DependentsSay {
     #[serde(flatten)]
     listed: Listed,
     concepts: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Dependent {
     doc: DocRef,
     line: usize,
@@ -135,6 +174,7 @@ struct Dependent {
     /// The line of the call that it rests on. It is the caller's, but quotes
     /// the document that changed.
     rests_on: Name,
+    #[schemars(with = "String")]
     via: Via,
     shared_sources: Vec<DocRef>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -143,9 +183,11 @@ struct Dependent {
     declares: Vec<Name>,
 }
 
-#[derive(Serialize)]
-struct ChangesSay {
+#[derive(Serialize, JsonSchema)]
+pub struct ChangesSay {
+    #[schemars(with = "String")]
     since: Instant,
+    #[schemars(with = "String")]
     until: Instant,
     total: usize,
     superseded: usize,
@@ -154,12 +196,78 @@ struct ChangesSay {
     next_offset: Option<usize>,
 }
 
+/// The answer of `list_relationships`.
+pub type Relationships = Body<RelationshipsSay, Rows>;
+/// The answer of `expand_neighborhood`.
+pub type Neighborhood = Body<NeighborhoodSays, Nodes>;
+/// The answer of `find_path`.
+pub type Paths = Body<PathsSay, Ways>;
+/// The answer of `list_dependents`.
+pub type Dependents = Body<DependentsSay, Lines>;
+/// The answer of `list_changes`.
+pub type Changes = Body<ChangesSay, Changed>;
+
+#[derive(Serialize, JsonSchema)]
+pub struct Rows {
+    concepts: Vec<OfConcept>,
+    /// The relationship types in use.
+    types: Vec<Name>,
+    relationships: Vec<Row>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct OfConcept {
+    concept: Option<DocRef>,
+    relationship_counts: NamedCounts,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Nodes {
+    nodes: Vec<Neighbor>,
+    edges: Vec<Between>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Ways {
+    paths: Vec<Vec<OnPath>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Lines {
+    dependents: Vec<Dependent>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Changed {
+    changes: Vec<Change>,
+}
+
+/// A document that was replaced, or that stopped holding.
+#[derive(Serialize, JsonSchema)]
+struct Change {
+    /// "superseded" or "ended".
+    #[schemars(with = "String")]
+    kind: ChangeKind,
+    #[schemars(with = "String")]
+    at: Instant,
+    from: Option<DocRef>,
+    /// What replaced it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<DocRef>,
+    /// Why it ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    reason: Option<EndReason>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replaced_by: Vec<DocRef>,
+}
+
 impl Engine {
     pub(crate) fn relationships(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::ListRelationships = args::read(arguments)?;
         let names = asked.concept.list();
@@ -191,14 +299,11 @@ impl Engine {
             page: args::page(asked.limit, 50, asked.offset),
         };
         let found = work.step(Stage::Graph, |_| graph.relationships(&query))?;
-        let concepts: Vec<Value> = found
-            .concepts
-            .iter()
-            .map(|c| {
-                let counts = named_counts(&c.relationship_counts);
-                json!({"concept": DocRef::of(&graph, &c.id), "relationship_counts": counts})
-            })
-            .collect();
+        let concepts = found.concepts.into_iter().map(|c| OfConcept {
+            concept: DocRef::of(&graph, &c.id),
+            relationship_counts: c.relationship_counts.into(),
+        });
+        let concepts = concepts.collect();
         let says = RelationshipsSay {
             listed: Listed {
                 as_of: graph.at(),
@@ -208,21 +313,22 @@ impl Engine {
             },
             hops: query.path_to.is_some().then(|| json!(found.hops)),
         };
-        let types: Vec<Name> = found.types.into_iter().map(Name).collect();
+        let types = found.types.into_iter().map(Name).collect();
         let rows = found.relationships.into_iter();
-        let rows: Vec<Row> = rows.map(|row| Row::of(&graph, row)).collect();
-        Answer::new(
-            rows.len(),
-            &says,
-            &json!({"concepts": concepts, "types": types, "relationships": rows}),
-        )
+        let untrusted = Rows {
+            concepts,
+            types,
+            relationships: rows.map(|row| Row::of(&graph, row)).collect(),
+        };
+        let count = untrusted.relationships.len();
+        Answer::of(count, &Relationships { says, untrusted })
     }
 
     pub(crate) fn neighborhood(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::ExpandNeighborhood = args::read(arguments)?;
         let depth = asked.depth.unwrap_or(1);
@@ -260,11 +366,17 @@ impl Engine {
             total_edges: found.total_edges,
             omitted: found.omitted,
         };
-        Answer::new(nodes.len(), &says, &json!({"nodes": nodes, "edges": edges}))
+        Answer::of(
+            nodes.len(),
+            &Neighborhood {
+                says,
+                untrusted: Nodes { nodes, edges },
+            },
+        )
     }
 
     /// The summary of `id`, or else the beginning of its text.
-    fn beginning(&self, id: &DocId, work: &mut Work) -> Result<Option<Text>, ToolError> {
+    fn beginning(&self, id: &DocId, work: &mut Work<'_>) -> Result<Option<Text>, ToolError> {
         let rows = self.rows(work, id)?;
         let text = rows.and_then(|rows| {
             let first = rows.passages.into_iter().next().map(|p| p.body);
@@ -280,7 +392,7 @@ impl Engine {
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::FindPath = args::read(arguments)?;
         let hops = args::within("max_hops", asked.max_hops.unwrap_or(4), 1, MAX_HOPS)?;
@@ -308,14 +420,20 @@ impl Engine {
             hops: found.hops,
             total: found.total,
         };
-        Answer::new(paths.len(), &says, &json!({ "paths": paths }))
+        Answer::of(
+            paths.len(),
+            &Paths {
+                says,
+                untrusted: Ways { paths },
+            },
+        )
     }
 
     pub(crate) fn dependents(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::ListDependents = args::read(arguments)?;
         args::within("the number of old_lines", asked.old_lines.len(), 1, 50)?;
@@ -343,7 +461,7 @@ impl Engine {
                 declares: names(line.declares),
             })
         });
-        let lines: Vec<Dependent> = lines.collect();
+        let dependents: Vec<Dependent> = lines.collect();
         let says = DependentsSay {
             listed: Listed {
                 as_of: graph.at(),
@@ -353,14 +471,20 @@ impl Engine {
             },
             concepts: found.concepts,
         };
-        Answer::new(lines.len(), &says, &json!({ "dependents": lines }))
+        Answer::of(
+            dependents.len(),
+            &Dependents {
+                says,
+                untrusted: Lines { dependents },
+            },
+        )
     }
 
     pub(crate) fn changes(
         &self,
         arguments: Map<String, Value>,
         now: Instant,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::ListChanges = args::read(arguments)?;
         let until = asked.until.unwrap_or(now);
@@ -379,24 +503,15 @@ impl Engine {
         let found = work.stages.time(Stage::Graph, || {
             graph.changes(asked.since, until, &filter, page)
         });
-        let changes = found.changes.iter().map(|change| {
-            let mut row = json!({
-                "kind": change.kind,
-                "at": change.at,
-                "from": DocRef::of(&graph, &change.from),
-            });
-            if let Some(to) = &change.to {
-                row["to"] = json!(DocRef::of(&graph, to));
-            }
-            if let Some(reason) = &change.reason {
-                row["reason"] = json!(reason);
-            }
-            if !change.replaced_by.is_empty() {
-                row["replaced_by"] = json!(DocRef::all(&graph, &change.replaced_by));
-            }
-            row
+        let changes = found.changes.into_iter().map(|change| Change {
+            kind: change.kind,
+            at: change.at,
+            from: DocRef::of(&graph, &change.from),
+            to: change.to.and_then(|id| DocRef::of(&graph, &id)),
+            reason: change.reason,
+            replaced_by: DocRef::all(&graph, &change.replaced_by),
         });
-        let changes: Vec<Value> = changes.collect();
+        let changes: Vec<Change> = changes.collect();
         let says = ChangesSay {
             since: asked.since,
             until,
@@ -405,6 +520,12 @@ impl Engine {
             ended: found.ended,
             next_offset: found.next_offset,
         };
-        Answer::new(changes.len(), &says, &json!({ "changes": changes }))
+        Answer::of(
+            changes.len(),
+            &Changes {
+                says,
+                untrusted: Changed { changes },
+            },
+        )
     }
 }

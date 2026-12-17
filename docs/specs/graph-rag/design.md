@@ -986,8 +986,9 @@ documents is under its `untrusted` key:
    "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>"}]}}
 ```
 
-A refused or failed call is a tool result with `isError`, whose structured
-content is the problem document. Where it must quote documents, such as the
+A refused or failed call is a tool result with `isError` whose text block is the
+problem document as JSON. It has no structured content, which would have to fit
+the tool's output schema. Where a problem must quote documents, such as the
 relationship types in use, it has an `untrusted` key too. A call of a tool that
 does not exist is a protocol error.
 
@@ -1064,7 +1065,8 @@ has its freshness and, when it was replaced, the current version. A page has 100
 documents in path order, and a cursor is the path it ends with; since each page
 is read for the principal, a cursor that a client made up shows nothing more.
 An address that leads to no document, or to one the principal may not read, is
-the protocol's `-32602` either way.
+the protocol's error for a resource that is not found either way: `-32602`, or
+`-32002` for a client of 2025.
 
 **Prompts.** `answer` (`question`, `as_of`), `trace_impact` (`concept`),
 `compare` (`first`, `second`), `what_changed` (`since`, `until`), and
@@ -1079,8 +1081,8 @@ with a word that starts with it, then those that contain it, each by path.
 Titles that several documents have are suggested as paths. At most 20
 completions a second are answered; one beyond that is refused.
 
-**Elicitation.** When `concept`, `path_to`, or `similar_to` is a title that
-several documents have and the client has declared form elicitation, the server
+**Elicitation.** When an argument of a tool or a prompt that names a document
+is a title that several documents have and the client has declared form elicitation, the server
 asks with a list of the candidates: title, path, and identifier. A client of
 2026 gets an `input_required` result and calls again with the choices; the
 server keeps nothing and sends no `requestState`, since the repeated call has
@@ -1092,9 +1094,10 @@ no candidate gives the `invalid-argument` problem with the identifiers.
 **Subscriptions.** While a client listens, and only then, the server looks every
 two seconds at which build the index is of. After a new one it sends
 `notifications/resources/updated` for each subscribed document whose content
-changed or that is gone, and `notifications/resources/list_changed` when
-documents came, went, or were renamed. Clients of 2025 use
-`resources/subscribe`. Tools, prompts, and skills change only with the program,
+changed or that is gone, for `mif-retrieval://index` at each build, and
+`notifications/resources/list_changed` when documents came, went, or were
+renamed. A client of 2025 listens from its first `resources/subscribe` or
+`resources/list`. Tools, prompts, and skills change only with the program,
 so the server does not claim to notify of them.
 
 **Caching.** Tools, prompts, templates, skills, and the view are the same for
@@ -1120,20 +1123,26 @@ Events come from schema version 2, which adds:
 CREATE TABLE doc_changes (build INTEGER NOT NULL, ord INTEGER NOT NULL, at TEXT NOT NULL,
   doc_id TEXT NOT NULL, acl_scope TEXT NOT NULL, change TEXT NOT NULL, PRIMARY KEY (build, ord));
 CREATE INDEX doc_changes_scope ON doc_changes (acl_scope, build, ord);
+INSERT INTO index_meta (key, value) VALUES
+  ('change_log', lower(hex(randomblob(8)))), ('build', '0'), ('dropped', '0');
 PRAGMA user_version = 2;
 ```
 
-The indexer writes a row in the same transaction as the change: for a new
-document, for one whose content hash differs, and for a removed one. A document
-that moves to another scope is removed from the one and added to the other.
-`index_meta` has the key `change_log`, a random identifier made with the table,
-and the table keeps the last 10,000 rows. A server that reads a version 1 file
-does not declare Events.
+A build writes its rows in its own transaction, from the difference between the
+documents before and after it: a row for a new document, for one whose content
+hash differs, and for one that is gone. A document that moves to another scope
+is removed from the one and added to the other. `index_meta` has `change_log`, a
+random identifier of the log, `build`, the number of builds, and `dropped`, the
+last build whose rows are no longer kept. The table keeps the last 10,000 rows,
+and drops a build as a whole. A server that reads a version 1 file does not
+declare Events.
 
-A cursor names the log, the build, and how many of the principal's changes of
-that build were delivered, so its value tells nothing of other scopes. A
-cursor of another log, or older than what is kept, starts from now with
-`truncated`. An event's identifier is the log, the build, and the document.
+A cursor names the log and the build, and, when a page ended inside a build,
+how many of the principal's changes of it were delivered, so its value tells
+nothing of other scopes. A cursor of another log, or older than what is kept,
+starts from now with `truncated`. An event's identifier is the log, the build,
+the document, and the change. The data of an event is what the index holds when the event
+is read: a document that is gone by then is reported like a removed one.
 A stream sends a heartbeat every 30 seconds, or as often as the client asks
 from 5 seconds to 5 minutes. A client may have 16 streams.
 
@@ -1159,8 +1168,9 @@ pub trait Watch {
 }
 ```
 
-Each of these requests is logged as a `request` event whose `tool` is the
-protocol's method, such as `resources/read`.
+Each of these requests that reads the index is logged as a `request` event whose
+`tool` is the protocol's method, such as `resources/read`; a stream is logged
+when it opens.
 
 ### Logging (satisfies Requirement 22)
 

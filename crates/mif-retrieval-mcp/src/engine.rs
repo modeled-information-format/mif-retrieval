@@ -16,6 +16,7 @@ use mif_retrieval_store::{DocRows, Index};
 use serde_json::{Map, Value, json};
 
 use crate::answer::Answer;
+use crate::complete::Pace;
 use crate::envelope::Name;
 use crate::error::not_reranked;
 use crate::tool::Tool;
@@ -42,10 +43,30 @@ pub struct Settings {
 /// Answers the tools from an index.
 pub struct Engine {
     pub(crate) settings: Settings,
+    pub(crate) pace: Pace,
+    /// Whether the index logs its changes.
+    pub(crate) has_events: bool,
+}
+
+/// How a call is followed while it runs.
+pub trait Watch {
+    /// A stage begins.
+    fn begins(&self, stage: Stage);
+    /// Whether nobody waits for the answer any more.
+    fn cancelled(&self) -> bool;
+}
+
+/// Nobody follows the call.
+impl Watch for () {
+    fn begins(&self, _: Stage) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
 }
 
 /// The work on one call.
-pub struct Work {
+pub struct Work<'w> {
+    watch: &'w dyn Watch,
     /// The index, as it was when the call came.
     pub index: Index,
     /// How long each stage took.
@@ -56,13 +77,24 @@ pub struct Work {
     failed: Option<Stage>,
 }
 
-impl Work {
+impl Work<'_> {
+    /// Tells who follows the call that `stage` begins, and fails when they
+    /// have left.
+    pub fn begins(&self, stage: Stage) -> Result<(), ToolError> {
+        if self.watch.cancelled() {
+            return Err(ToolError::Cancelled);
+        }
+        self.watch.begins(stage);
+        Ok(())
+    }
+
     /// Runs `work` as a part of `stage`.
     pub fn step<T, E: Into<ToolError>>(
         &mut self,
         stage: Stage,
         work: impl FnOnce(&Index) -> Result<T, E>,
     ) -> Result<T, ToolError> {
+        self.begins(stage)?;
         let Self { index, stages, .. } = self;
         let done = stages.time(stage, || work(index));
         done.map_err(|error| {
@@ -81,13 +113,22 @@ impl Engine {
     pub fn new(settings: Settings) -> Result<Self, ToolError> {
         let index = Index::open_read_only(&settings.file)?;
         Searcher::new(&index, settings.embedder.as_ref())?;
-        Ok(Self { settings })
+        let has_events = index.change_log()?.is_some();
+        Ok(Self {
+            settings,
+            pace: Pace::new(),
+            has_events,
+        })
+    }
+
+    /// The index, as it is now.
+    pub(crate) fn index(&self) -> Result<Index, ToolError> {
+        Ok(Index::open_read_only(&self.settings.file)?)
     }
 
     /// When the index was built.
     pub(crate) fn version(&self) -> Option<Instant> {
-        let index = Index::open_read_only(&self.settings.file).ok()?;
-        index.index_meta().ok()?.built_at
+        self.index().ok()?.index_meta().ok()?.built_at
     }
 
     pub(crate) fn log(&self, event: &Event) {
@@ -99,103 +140,137 @@ impl Engine {
     /// # Errors
     ///
     /// Returns the problem to show to the client.
-    pub fn call(&self, tool: &str, arguments: Map<String, Value>) -> Result<Value, Refusal> {
+    pub fn call(
+        &self,
+        tool: &str,
+        arguments: Map<String, Value>,
+        watch: &dyn Watch,
+    ) -> Result<Value, Refusal> {
+        let Some(tool) = Tool::named(tool) else {
+            let error = ToolError::Argument(format!("there is no tool '{tool}'"));
+            return self.logged("unknown", watch, |_| Err(error));
+        };
+        let answer = self.logged(tool.name(), watch, |work| {
+            let answer = self.run(tool, arguments, work)?;
+            Ok((answer.body, answer.results))
+        });
+        answer.map(Value::Object)
+    }
+
+    /// Does `run` for the request `name`, which gives an answer and its number
+    /// of results, and logs it. A panic, whose place the log has, fails this
+    /// request alone.
+    pub(crate) fn logged<T>(
+        &self,
+        name: &'static str,
+        watch: &dyn Watch,
+        run: impl FnOnce(&mut Work<'_>) -> Result<(T, usize), ToolError>,
+    ) -> Result<T, Refusal> {
         let request_id = EventId::new();
         let started = Clock::now();
         let mut report = Report::default();
-        let known = Tool::named(tool);
-        let answer = known
-            .ok_or_else(|| ToolError::Argument(format!("there is no tool '{tool}'")))
-            .and_then(|tool| self.guarded(tool, arguments, &mut report));
-        let results = answer.as_ref().map_or(0, |answer| answer.results);
+        let guarded = AssertUnwindSafe(|| self.reported(watch, &mut report, run));
+        let answer = catch_unwind(guarded).unwrap_or(Err(ToolError::Internal));
+        let results = answer.as_ref().map_or(0, |(_, results)| *results);
         let answer = answer.map_err(|error| refusal(&error, &report));
+        let mut stages = Vec::new();
         if report.not_reranked {
-            self.log(&Event::Stage {
-                request_id,
-                stage: Stage::Rerank,
-                result: StageResult::Fallback,
-                problem_type: ProblemType::from(&not_reranked()),
-            });
+            let problem = ProblemType::from(&not_reranked());
+            stages.push((Stage::Rerank, StageResult::Fallback, problem));
         }
-        let outcome = match &answer {
-            Ok(_) => Outcome::Ok,
-            Err(refusal) => Outcome::Failed(ProblemType::from(refusal.problem.as_ref())),
+        let outcome = if let Err(refusal) = &answer {
+            let problem = ProblemType::from(refusal.problem.as_ref());
+            let failed = refusal.stage;
+            stages.extend(failed.map(|stage| (stage, StageResult::Failed, problem.clone())));
+            Outcome::Failed(problem)
+        } else {
+            Outcome::Ok
         };
-        if let Err(Refusal {
-            stage: Some(stage),
-            problem,
-            ..
-        }) = &answer
-        {
+        for (stage, result, problem_type) in stages {
             self.log(&Event::Stage {
                 request_id,
-                stage: *stage,
-                result: StageResult::Failed,
-                problem_type: ProblemType::from(problem.as_ref()),
+                stage,
+                result,
+                problem_type,
             });
         }
         self.log(&Event::Request {
             request_id,
-            tool: known.map_or("unknown", Tool::name),
+            tool: name,
             outcome,
             duration_ms: milliseconds(started.elapsed()),
             stages: report.stages,
             results,
             index_version: report.index_version,
         });
-        answer.map(|answer| Value::Object(answer.body))
+        answer.map(|(answer, _)| answer)
     }
 
-    /// Runs `tool`. A panic, whose place the log has, fails this call alone.
-    fn guarded(
+    /// Does `run` without a line in the log, unless it panics.
+    pub(crate) fn unlogged<T>(
         &self,
-        tool: Tool,
-        arguments: Map<String, Value>,
-        report: &mut Report,
-    ) -> Result<Answer, ToolError> {
-        let run = AssertUnwindSafe(|| self.run(tool, arguments, report));
-        catch_unwind(run).unwrap_or(Err(ToolError::Internal))
+        run: impl FnOnce(&mut Work<'_>) -> Result<T, ToolError>,
+    ) -> Result<T, ToolError> {
+        let mut report = Report::default();
+        let guarded =
+            AssertUnwindSafe(|| self.reported(&(), &mut report, |work| Ok((run(work)?, 0))));
+        let answer = catch_unwind(guarded).unwrap_or(Err(ToolError::Internal));
+        answer.map(|(answer, _)| answer)
     }
 
-    fn run(
+    fn reported<T>(
         &self,
-        tool: Tool,
-        arguments: Map<String, Value>,
+        watch: &dyn Watch,
         report: &mut Report,
-    ) -> Result<Answer, ToolError> {
-        let index = Index::open_read_only(&self.settings.file)?;
+        run: impl FnOnce(&mut Work<'_>) -> Result<(T, usize), ToolError>,
+    ) -> Result<(T, usize), ToolError> {
+        let index = self.index()?;
         report.index_version = index.index_meta()?.built_at;
         let mut work = Work {
+            watch,
             index,
             stages: StageTimes::default(),
             not_reranked: false,
             failed: None,
         };
-        let now = Instant::now();
-        let answer = match tool {
-            Tool::Search => self.search(arguments, now, &mut work),
-            Tool::GetConcept => self.concept(arguments, now, &mut work),
-            Tool::ListRelationships => self.relationships(arguments, now, &mut work),
-            Tool::ExpandNeighborhood => self.neighborhood(arguments, now, &mut work),
-            Tool::FindPath => self.paths(arguments, now, &mut work),
-            Tool::ListDependents => self.dependents(arguments, now, &mut work),
-            Tool::CheckClaims => self.claims(arguments, &mut work),
-            Tool::ListChanges => self.changes(arguments, now, &mut work),
-        };
+        let answer = run(&mut work);
         report.stages = work.stages;
         report.not_reranked = work.not_reranked;
         report.failed = work.failed;
         answer
     }
 
+    fn run(
+        &self,
+        tool: Tool,
+        arguments: Map<String, Value>,
+        work: &mut Work<'_>,
+    ) -> Result<Answer, ToolError> {
+        let now = Instant::now();
+        match tool {
+            Tool::Search => self.search(arguments, now, work),
+            Tool::GetConcept => self.concept(arguments, now, work),
+            Tool::ListRelationships => self.relationships(arguments, now, work),
+            Tool::ExpandNeighborhood => self.neighborhood(arguments, now, work),
+            Tool::FindPath => self.paths(arguments, now, work),
+            Tool::ListDependents => self.dependents(arguments, now, work),
+            Tool::CheckClaims => self.claims(arguments, work),
+            Tool::ListChanges => self.changes(arguments, now, work),
+        }
+    }
+
     /// The graph at `at`.
-    pub(crate) fn graph(&self, work: &mut Work, at: Instant) -> Result<Graph, ToolError> {
+    pub(crate) fn graph(&self, work: &mut Work<'_>, at: Instant) -> Result<Graph, ToolError> {
         let who = &self.settings.who;
         work.step(Stage::Graph, |index| Graph::load(index, who, at))
     }
 
     /// All that the index holds of the document `id`, but for its edges.
-    pub(crate) fn rows(&self, work: &mut Work, id: &DocId) -> Result<Option<DocRows>, ToolError> {
+    pub(crate) fn rows(
+        &self,
+        work: &mut Work<'_>,
+        id: &DocId,
+    ) -> Result<Option<DocRows>, ToolError> {
         let who = &self.settings.who;
         work.step(Stage::Assemble, |index| index.rows(id, who))
     }
@@ -229,6 +304,7 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
         problem: Box::new(error.to_problem()),
         untrusted,
         stage,
+        ambiguous: matches!(error, ToolError::Ambiguous { .. }),
     }
 }
 

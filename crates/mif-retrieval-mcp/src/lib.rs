@@ -2,21 +2,30 @@
 //! and output.
 //!
 //! An [`Engine`] answers the eight tools for one principal, from one index,
-//! and [`serve_stdio`] lets an MCP client call them. Everything that comes from
+//! and [`serve_stdio`] lets an MCP client call them. The server has resources,
+//! prompts, a skill, a view, and events beside the tools. Everything that comes from
 //! a document is under the `untrusted` key of an answer.
 
 mod answer;
 mod args;
+mod ask;
 mod claims;
+mod complete;
 mod concept;
 mod engine;
 mod envelope;
 mod error;
+mod events;
+mod prompts;
 mod relations;
+mod resources;
 mod search;
 mod server;
+mod skill;
+mod subscribe;
 mod tool;
+mod view;
 
-pub use engine::{Engine, Settings};
+pub use engine::{Engine, Settings, Watch};
 pub use error::{Refusal, ServeError, ToolError};
 pub use server::serve_stdio;

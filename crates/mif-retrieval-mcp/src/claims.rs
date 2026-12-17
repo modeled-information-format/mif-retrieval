@@ -3,6 +3,7 @@
 use mif_retrieval_core::{DocId, Instant, Stage};
 use mif_retrieval_graph::{CheckedSentence, Evidence, check_answer};
 use mif_retrieval_store::DocRows;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -15,8 +16,8 @@ const MAX_ANSWER: usize = 20_000;
 
 /// The result. All of it is from the caller or the server's own, so nothing is
 /// under `untrusted`.
-#[derive(Serialize)]
-struct Checked {
+#[derive(Serialize, JsonSchema)]
+pub struct Checked {
     /// What is checked, which is not whether the answer is true.
     checks: &'static str,
     supported: bool,
@@ -25,19 +26,36 @@ struct Checked {
     unresolved: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct Sentence {
     #[serde(flatten)]
+    #[schemars(with = "Verdict")]
     sentence: CheckedSentence,
     /// The cited documents that state its figures and dates.
+    #[schemars(with = "Vec<String>")]
     stated_by: Vec<DocId>,
+}
+
+/// How a [`CheckedSentence`] is written.
+#[derive(JsonSchema)]
+#[expect(dead_code, reason = "only its schema is used")]
+struct Verdict {
+    /// The sentence.
+    text: String,
+    /// Whether it has a figure or a date, and so was checked.
+    checked: bool,
+    /// Whether the documents state all of them.
+    supported: bool,
+    /// The figures and dates that no document states.
+    #[serde(default)]
+    missing: Vec<String>,
 }
 
 impl Engine {
     pub(crate) fn claims(
         &self,
         arguments: Map<String, Value>,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::CheckClaims = args::read(arguments)?;
         args::within(
@@ -78,7 +96,7 @@ impl Engine {
             sentences,
             unresolved,
         };
-        Answer::plain(checked.sentences.len(), &checked)
+        Answer::of(checked.sentences.len(), &checked)
     }
 }
 

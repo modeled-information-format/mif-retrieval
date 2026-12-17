@@ -61,7 +61,10 @@ mod remove {
             let left = count(format!(
                 "SELECT count(*) FROM {table} WHERE {column} = '{GONE}' OR {column} LIKE '%gone%'"
             ));
-            assert_eq!(left, 0, "{table}.{column}");
+            // The log of changes says that the document is gone, by its
+            // identifier alone.
+            let logged = i64::from(table == "doc_changes" && column == "doc_id");
+            assert_eq!(left, logged, "{table}.{column}");
         }
         for table in [
             "doc_meta",

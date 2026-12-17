@@ -1,6 +1,8 @@
 //! All that the index holds of one document, for the indexer: it compares this
 //! with what the index should hold, and writes it when they differ.
 
+use std::collections::BTreeMap;
+
 use mif_retrieval_core::{
     DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Names, Passage, Principal, Section,
 };
@@ -38,6 +40,7 @@ impl Index {
         // Nothing is written, and all that is read is of the same build.
         let reader = Writer {
             tx: self.conn.unchecked_transaction()?,
+            before: BTreeMap::new(),
         };
         if self.doc(id, who)?.is_none() {
             return Ok(None);

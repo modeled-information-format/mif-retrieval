@@ -14,7 +14,7 @@ mod tools {
     use mif_retrieval_store::Index;
     use serde_json::{Value, json};
 
-    use crate::support::{SCOPES, Words, engine, index};
+    use crate::support::{SCOPES, Words, calls, engine, index};
 
     const TOOLS: [&str; 8] = [
         "search",
@@ -31,7 +31,7 @@ mod tools {
         let Value::Object(arguments) = arguments else {
             unreachable!();
         };
-        engine.call(&format!("mif_retrieval_{tool}"), arguments)
+        engine.call(&format!("mif_retrieval_{tool}"), arguments, &())
     }
 
     fn quiet(file: &Path) -> Engine {
@@ -47,50 +47,6 @@ mod tools {
             (id.as_str().to_string(), (path, scope.to_string()))
         });
         all.collect()
-    }
-
-    /// Calls of every tool about the document `id`.
-    fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
-        vec![
-            (
-                "search",
-                json!({"query": "seed water soil policy", "limit": 50, "include_expired": true}),
-            ),
-            ("search", json!({"similar_to": id, "limit": 50})),
-            (
-                "get_concept",
-                json!({"concept": id, "include": ["citations", "provenance", "entities"]}),
-            ),
-            (
-                "list_relationships",
-                json!({"concept": id, "depth": 3, "limit": 100, "neighbor_counts": true, "include_expired": true}),
-            ),
-            (
-                "list_relationships",
-                json!({"concept": [id, other], "combine": "union"}),
-            ),
-            (
-                "list_relationships",
-                json!({"concept": id, "path_to": other}),
-            ),
-            (
-                "expand_neighborhood",
-                json!({"id": id, "depth": 2, "limit": 60, "include_text": true, "include_expired": true}),
-            ),
-            (
-                "find_path",
-                json!({"from": id, "to": other, "max_hops": 6, "include_expired": true}),
-            ),
-            (
-                "list_dependents",
-                json!({"concept": id, "old_lines": ["Water 12 litres a day."], "include_expired": true}),
-            ),
-            (
-                "check_claims",
-                json!({"answer": "It was 12 litres on 2025-02-01.", "cited": [id, other]}),
-            ),
-            ("list_changes", json!({"since": "2000-01-01", "limit": 200})),
-        ]
     }
 
     /// Every string of `value` and the key it is under, and every key.
@@ -360,7 +316,9 @@ mod tools {
         ));
 
         call(&engine, "get_concept", json!({"concept": "copper"})).unwrap_err();
-        engine.call("copper", serde_json::Map::new()).unwrap_err();
+        engine
+            .call("copper", serde_json::Map::new(), &())
+            .unwrap_err();
         let logged = taken();
         assert_eq!(logged.len(), 2, "{logged:?}");
         for (event, name) in logged.iter().zip(["mif_retrieval_get_concept", "unknown"]) {

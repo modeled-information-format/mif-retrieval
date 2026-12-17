@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use rmcp::handler::server::common::schema_for_type;
+use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
-use crate::args;
+use crate::{args, claims, concept, relations, search, view};
 
 /// A tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,12 +108,45 @@ impl Tool {
         }
     }
 
+    fn output(self) -> Arc<JsonObject> {
+        match self {
+            Self::Search => schema_for_output::<search::Output>(),
+            Self::GetConcept => schema_for_output::<concept::Output>(),
+            Self::ListRelationships => schema_for_output::<relations::Relationships>(),
+            Self::ExpandNeighborhood => schema_for_output::<relations::Neighborhood>(),
+            Self::FindPath => schema_for_output::<relations::Paths>(),
+            Self::ListDependents => schema_for_output::<relations::Dependents>(),
+            Self::CheckClaims => schema_for_output::<claims::Checked>(),
+            Self::ListChanges => schema_for_output::<relations::Changes>(),
+        }
+    }
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Search => "Search documents",
+            Self::GetConcept => "Read a document",
+            Self::ListRelationships => "List relationships",
+            Self::ExpandNeighborhood => "Explore around a document",
+            Self::FindPath => "Find how two documents are related",
+            Self::ListDependents => "Find what rests on a document",
+            Self::CheckClaims => "Check an answer's figures and dates",
+            Self::ListChanges => "List what changed",
+        }
+    }
+
     /// The tool as a client is told of it.
     pub fn listed(self) -> Listed {
         let annotations = ToolAnnotations::new()
             .read_only(true)
             .idempotent(true)
             .open_world(false);
-        Listed::new(self.name(), self.description(), self.schema()).with_annotations(annotations)
+        let listed = Listed::new(self.name(), self.description(), self.schema())
+            .with_title(self.title())
+            .with_raw_output_schema(self.output())
+            .with_annotations(annotations);
+        match self {
+            Self::ExpandNeighborhood | Self::FindPath => listed.with_meta(view::of_tool()),
+            _ => listed,
+        }
     }
 }

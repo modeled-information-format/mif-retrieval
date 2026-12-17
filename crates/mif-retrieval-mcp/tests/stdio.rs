@@ -1,15 +1,19 @@
 //! The running server: it speaks the protocol on standard output, and nothing
 //! else. Run with `serve`, this program is the server.
 
+mod client;
+mod protocol;
 mod support;
 
-use std::error::Error;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
 
 use mif_retrieval_core::{Event, Instant};
+use mif_retrieval_store::Index;
 use serde_json::{Value, json};
+
+use crate::client::{Client, Tried};
 
 const TOOLS: [&str; 8] = [
     "mif_retrieval_search",
@@ -22,8 +26,6 @@ const TOOLS: [&str; 8] = [
     "mif_retrieval_list_changes",
 ];
 
-type Tried<T> = Result<T, Box<dyn Error>>;
-
 fn main() -> Tried<()> {
     let arguments: Vec<String> = std::env::args().collect();
     if let Some(at) = arguments.iter().position(|argument| argument == "serve") {
@@ -31,7 +33,8 @@ fn main() -> Tried<()> {
             let line = event.line(Instant::now()).unwrap_or_default();
             let _ = writeln!(std::io::stderr(), "{line}");
         };
-        let engine = support::engine(Path::new(&arguments[at + 1]), &support::SCOPES, log)?;
+        let scopes: Vec<&str> = arguments[at + 2..].iter().map(String::as_str).collect();
+        let engine = support::engine(Path::new(&arguments[at + 1]), &scopes, log)?;
         mif_retrieval_mcp::serve_stdio(engine)?;
         return Ok(());
     }
@@ -44,74 +47,13 @@ fn main() -> Tried<()> {
         session(&file, asked, answered)?;
     }
     without_initialize(&file)?;
-    Ok(())
-}
-
-/// A server that runs.
-struct Client {
-    server: Child,
-    out: BufReader<ChildStdout>,
-    id: u64,
-}
-
-impl Client {
-    fn start(file: &Path) -> Tried<Self> {
-        let mut server = Command::new(std::env::current_exe()?)
-            .arg("serve")
-            .arg(file)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let out = BufReader::new(server.stdout.take().ok_or("no pipe")?);
-        Ok(Self { server, out, id: 0 })
-    }
-
-    fn send(&mut self, message: &Value) -> Tried<()> {
-        let input = self.server.stdin.as_mut().ok_or("no pipe")?;
-        writeln!(input, "{message}")?;
-        Ok(())
-    }
-
-    /// The answer to a request: a result, or an error.
-    fn ask(&mut self, method: &str, params: &Value) -> Tried<Value> {
-        self.id += 1;
-        let id = self.id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-        let mut line = String::new();
-        self.out.read_line(&mut line)?;
-        let answer: Value = serde_json::from_str(&line)?;
-        assert_eq!(
-            (&answer["jsonrpc"], &answer["id"]),
-            (&json!("2.0"), &json!(id))
-        );
-        Ok(answer)
-    }
-
-    /// Ends the session, and returns the log.
-    fn end(mut self) -> Tried<String> {
-        drop(self.server.stdin.take());
-        let mut rest = String::new();
-        self.out.read_to_string(&mut rest)?;
-        assert_eq!(rest, "");
-        let mut log = String::new();
-        let mut error = self.server.stderr.take().ok_or("no pipe")?;
-        error.read_to_string(&mut log)?;
-        assert!(self.server.wait()?.success(), "{log}");
-        Ok(log)
-    }
+    answers_fit_their_schemas(&file)?;
+    protocol::all()
 }
 
 fn session(file: &Path, asked: &str, answered: &str) -> Tried<()> {
-    let mut client = Client::start(file)?;
-    let hello = json!({
-        "protocolVersion": asked,
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1"},
-    });
-    let hello = client.ask("initialize", &hello)?;
-    assert_eq!(hello["result"]["protocolVersion"], answered);
-    client.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;
+    let mut client = Client::start(file, &support::SCOPES)?;
+    assert_eq!(client.hello(asked)?, answered);
 
     let tools = client.ask("tools/list", &json!({}))?;
     let tools = tools["result"]["tools"].as_array().ok_or("no tools")?;
@@ -139,7 +81,9 @@ fn session(file: &Path, asked: &str, answered: &str) -> Tried<()> {
     }
     let refused = call(TOOLS[0], json!({"CANARY": 1}))?;
     assert_eq!(refused["result"]["isError"], true);
-    let problem = &refused["result"]["structuredContent"];
+    assert_eq!(refused["result"].get("structuredContent"), None);
+    let problem = refused["result"]["content"][0]["text"].as_str();
+    let problem: Value = serde_json::from_str(problem.unwrap_or_default())?;
     assert!(
         problem["type"]
             .as_str()
@@ -164,14 +108,8 @@ fn session(file: &Path, asked: &str, answered: &str) -> Tried<()> {
 
 /// The revision of 2026 has no `initialize`: each request names its own.
 fn without_initialize(file: &Path) -> Tried<()> {
-    let meta = |revision: &str| {
-        json!({"_meta": {
-            "io.modelcontextprotocol/protocolVersion": revision,
-            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
-            "io.modelcontextprotocol/clientCapabilities": {},
-        }})
-    };
-    let mut client = Client::start(file)?;
+    let meta = |revision: &str| json!({"_meta": client::meta(revision, &json!({}))});
+    let mut client = Client::start(file, &support::SCOPES)?;
     let tools = client.ask("tools/list", &meta("2026-07-28"))?;
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
@@ -184,6 +122,43 @@ fn without_initialize(file: &Path) -> Tried<()> {
         assert!(refused.contains(revision), "{refused}");
     }
     assert!(!refused.contains("2024-11-05"), "{refused}");
+    client.end()?;
+    Ok(())
+}
+
+/// Requirement 23.8, for every document.
+fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
+    let mut client = Client::start(file, &support::SCOPES)?;
+    client.hello("2025-11-25")?;
+    let tools = client.ask("tools/list", &json!({}))?;
+    let mut schemas = BTreeMap::new();
+    for tool in tools["result"]["tools"].as_array().ok_or("no tools")? {
+        assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
+        let schema = jsonschema::validator_for(&tool["outputSchema"])?;
+        schemas.insert(
+            tool["name"].as_str().unwrap_or_default().to_string(),
+            schema,
+        );
+    }
+    let index = Index::open_read_only(file)?;
+    let who = support::principal(&support::SCOPES)?;
+    let (documents, _) = index.graph(&who)?;
+    let other = &documents.last().ok_or("no documents")?.id;
+    let all = documents.iter().filter(|document| document.id != *other);
+    for (tool, arguments) in all.flat_map(|d| support::calls(d.id.as_str(), other.as_str())) {
+        let name = format!("mif_retrieval_{tool}");
+        let call = json!({"name": name, "arguments": arguments});
+        let answer = client.ask("tools/call", &call)?;
+        let answer = &answer["result"]["structuredContent"];
+        let wrong: Vec<String> = schemas[&name]
+            .iter_errors(answer)
+            .map(|e| e.to_string())
+            .collect();
+        assert!(
+            wrong.is_empty() && answer.is_object(),
+            "{call}: {wrong:?} in {answer}"
+        );
+    }
     client.end()?;
     Ok(())
 }
