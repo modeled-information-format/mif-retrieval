@@ -155,6 +155,9 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
 | D45 | The baseline of the proving vault is recorded again. On dated questions the share of the context that is evidence fell by 0.008, because a result now gives its whole section; over all questions the context holds more of the evidence, 0.888 from 0.848. It now holds every arm, where it held the four of phase 1. The other baselines stay | Owner, 2026-12-17 |
 | D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. (D46 to D51 are about the abstention check and are on the branch `feat/no-answer`) | Owner, 2026-12-17 |
+| D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
+| D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
+| D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -776,7 +779,8 @@ does without them. Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
-(JSON), `type_weights` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, and `built_at`
+(JSON), `type_weights` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, `meanings`
+(JSON, see "Linked documents first"), and `built_at`
 (Requirement 1.7).
 
 Dense search is a brute-force scan of passages in the principal's scopes,
@@ -1033,38 +1037,54 @@ One caution about all of these numbers: the gold questions are made from paths
 of the graph, and name documents by their exact titles. That favors every arm
 that starts from names, arm 7 most of all.
 
-**Linked documents first** (D52). In `Mode::Auto`, on every route, and where
-`linked_first` in `routing.toml` is true, the documents found are put in this
-order:
+**Linked documents first** (D52, D53). In `Mode::Auto`, on every route, and
+where `linked_first` in `routing.toml` is true, the documents found are put in
+this order:
 
 1. each that a name in the question means (tier 1), when the name can mean no
    other;
-2. those of the kind asked for with a relationship to what is named, with the
-   most names first;
-3. the others. Inside each part the order stays as it was.
+2. those related to what is named in the way that the question says, with the
+   most names first, and among equals those of the kind asked for;
+3. those of the kind asked for that are related to what is named in any way, with
+   the most names first;
+4. the others. Inside each part the order stays as it was.
 
+- **The relationship.** For each name, the types considered are those that the
+  named document has, in either direction. The question is read with "it" for
+  each name and without the kind asked for. It says a type when the type's own
+  words are in it, whatever their endings ("constrains" for `constrained-by`),
+  though "us" is not `uses` and only a "part of" it is `part-of`.
+  When it says none, it means the types closest to it: the cosine of its vector
+  with that of the type's words, or of these and the type's description in the
+  ontology, whichever is more, must be at least 0.30, and every type within 0.02
+  of the closest counts. `relates-to` is meant only when it is said. A question
+  with nothing but small words beside the name ("what is A", "tell me about A")
+  says none.
+- No list of wordings is built in: what a type means comes from the bundle's
+  ontologies. The direction is not read, because questions say it loosely.
+- **The kind** only refines: without one, (2) holds alone. With one, types that
+  lead to nothing of that kind are left out, unless none does.
 - The kind asked for is an entity type of a document the principal may see, said
   after a word that asks ("which systems", "is there a policy", "how many").
   Between the two may be small words, a few such as "larger" or "kind of", and a
   possessive name ("which of A's systems"). It may be the whole name or the last
-  words of it ("capability" for `business-capability`), in either number. Without
-  a name or a kind nothing moves. A noun right before a name ("what is the policy
-  A") belongs to the name, and a verb that is also a kind ("how does A process
-  refunds", "which teams report to A") asks for nothing.
-- Any authored relationship that holds at the instant counts, whichever way
-  round and of whatever type; with `include_expired`, one of any time. The words
-  for it are not read. What is named counts whatever its own dates, as in the
-  ranking over the graph. What was merged into a document counts as it.
-- Nothing is added to what was found, scores do not change, and so they may not
-  fall from one result to the next.
+  words of it ("capability" for `business-capability`), in either number. A noun
+  right before a name ("what is the policy A") belongs to the name, and a verb
+  that is also a kind ("how does A process refunds") asks for nothing.
+- Without a name, or with neither a relationship nor a kind, nothing moves.
+- Any authored relationship that holds at the instant counts; with
+  `include_expired`, one of any time. What is named counts whatever its own
+  dates. What was merged into a document counts as it.
+- The order is applied before the list is cut to its depth, so a document that
+  either search found can come up from below the cut. Nothing that neither found
+  is added. Scores do not change, so they may fall and rise along the results.
 - A reranker gets the best of this order, and what it reranked is in its order.
-  With one, the gain is gone: of 753 questions one was better and one worse.
-
-Why: on a vault that nothing here was made with, a right document was found for
-97 of 100 questions about relationships, but for 30 of them at places 11 to 50.
-Without the second condition, that a document is of the kind asked for, more of
-the questions with several steps had their documents in the first ten, but 13 of
-81 questions about what a text says lost theirs. With it none did.
+- The vectors of the types are in `index_meta.meanings` (JSON: by type, its texts
+  and their vectors). An index run embeds only those that it does not have. An
+  index without it has only the types' own words.
+- A question with a name that says something of it costs one more embedding,
+  which is announced and timed as the `embed` stage. If it fails the search
+  fails, as when the question itself cannot be embedded.
 
 **Context assembly**: each result carries its best section, up to six
 relationship lines, its authored citations with roles, its freshness and

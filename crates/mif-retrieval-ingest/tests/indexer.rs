@@ -578,6 +578,40 @@ mod indexer {
         assert_eq!(bench.all("index.db"), before);
     }
 
+    /// What a relationship type means comes from its name and from the bundle's
+    /// ontologies, and is embedded again only when that changes.
+    #[test]
+    fn the_index_keeps_what_each_relationship_type_means() {
+        let bench = Bench::new("meanings");
+        let meanings = || {
+            let index = Index::open(&bench.folder.join("index.db")).unwrap();
+            index.meanings().unwrap()
+        };
+        bench.run();
+        let first = meanings();
+        let grown: Vec<&String> = first["seedlib:grown-in"].keys().collect();
+        assert_eq!(
+            grown,
+            ["grown in", "grown in: A variety is grown in a plot"]
+        );
+        // Only relationships have one, and not what a citation is.
+        assert!(!first.contains_key("citation"), "{:?}", first.keys());
+
+        bench.embedder.broken.store(true, Ordering::Relaxed);
+        let same = bench.run();
+        assert!(!same.index_changed);
+        assert_eq!(meanings(), first);
+        bench.embedder.broken.store(false, Ordering::Relaxed);
+
+        bench.edit(
+            ".mif/ontologies/seed-library.ontology.yaml",
+            "A variety is grown in a plot",
+            "Where a variety grows",
+        );
+        assert!(bench.run().index_changed);
+        assert!(meanings()["seedlib:grown-in"].contains_key("grown in: Where a variety grows"));
+    }
+
     #[test]
     fn another_model_embeds_everything_again() {
         let mut bench = Bench::new("model");

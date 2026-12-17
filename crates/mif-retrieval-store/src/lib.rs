@@ -19,7 +19,7 @@ pub use entities::EntityRow;
 pub use error::StoreError;
 pub use graph::{GraphDoc, is_below};
 pub use index::Index;
-pub use meta::Writer;
+pub use meta::{Meanings, Writer};
 pub use rank::{RankSource, kept};
 pub use rows::DocRows;
 pub use schema::{MIGRATE_V1_SQL, MIGRATE_V2_SQL, SCHEMA_VERSION};

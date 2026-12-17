@@ -151,49 +151,53 @@ impl Index {
         )
     }
 
-    /// The entity types of the documents that `who` may see.
-    pub fn kinds(&self, who: &Principal) -> Result<Vec<String>, StoreError> {
-        self.seen(
-            "SELECT DISTINCT d.entity_type FROM doc_meta d JOIN seen ON seen.id = d.id \
-             WHERE d.entity_type IS NOT NULL ORDER BY 1",
+    /// The entity type of each document that `who` may see and that has one.
+    pub fn kinds(&self, who: &Principal) -> Result<BTreeMap<DocId, String>, StoreError> {
+        let kinds = self.seen(
+            "SELECT d.id, d.entity_type FROM doc_meta d JOIN seen ON seen.id = d.id \
+             WHERE d.entity_type IS NOT NULL",
             who,
-            |row| Ok(row.get(0)?),
-        )
+            |row| Ok((parsed(row, "id")?, row.get("entity_type")?)),
+        )?;
+        Ok(kinds.into_iter().collect())
     }
 
-    /// The documents that have an authored relationship with one of `docs`,
-    /// whichever of the two declares it, with their entity types: those that
-    /// `who` may see, by relationships that hold at `at`.
+    /// The documents that have a relationship with one of `docs`, by its type
+    /// and whether it leads from that one: those that `who` may see, by
+    /// relationships that hold at `at`. An inverse counts like what it is the
+    /// inverse of.
     pub fn linked(
         &self,
         docs: &BTreeSet<DocId>,
         at: Option<Instant>,
         who: &Principal,
-    ) -> Result<Vec<(DocId, Option<String>)>, StoreError> {
+    ) -> Result<BTreeMap<(String, bool), BTreeSet<DocId>>, StoreError> {
         let docs: Vec<&str> = docs.iter().map(DocId::as_str).collect();
         let mut query = self.conn.prepare_cached(
             "WITH seen AS (SELECT id FROM doc_meta \
                WHERE acl_scope IN (SELECT value FROM json_each(:scopes))), \
              named AS (SELECT s.id FROM json_each(:docs) n JOIN seen s ON s.id = n.value), \
              ties AS ( \
-               SELECT e.dst_id AS other, e.* FROM named n JOIN edges e ON e.src_id = n.id \
+               SELECT e.dst_id AS other, 1 AS out, e.* FROM named n \
+                 JOIN edges e ON e.src_id = n.id \
                UNION ALL \
-               SELECT e.src_id AS other, e.* FROM named n JOIN edges e ON e.dst_id = n.id) \
-             SELECT DISTINCT d.id, d.entity_type FROM ties t \
+               SELECT e.src_id AS other, 0 AS out, e.* FROM named n \
+                 JOIN edges e ON e.dst_id = n.id) \
+             SELECT DISTINCT t.type, t.out, s.id FROM ties t \
              JOIN seen o ON o.id = t.origin_doc JOIN seen s ON s.id = t.other \
-             JOIN doc_meta d ON d.id = s.id \
-             WHERE t.origin = 'relationship' AND t.derived = 0 \
+             WHERE t.origin = 'relationship' \
              AND (:at IS NULL OR ((t.valid_from IS NULL OR t.valid_from <= :at) \
-               AND (t.valid_until IS NULL OR t.valid_until > :at))) ORDER BY d.id",
+               AND (t.valid_until IS NULL OR t.valid_until > :at)))",
         )?;
         let mut rows = query.query(named_params! {
             ":scopes": scopes(who),
             ":docs": serde_json::json!(docs).to_string(),
             ":at": at.map(stored),
         })?;
-        let mut found = Vec::new();
+        let mut found: BTreeMap<(String, bool), BTreeSet<DocId>> = BTreeMap::new();
         while let Some(row) = rows.next()? {
-            found.push((parsed(row, "id")?, row.get("entity_type")?));
+            let way = (row.get("type")?, row.get("out")?);
+            found.entry(way).or_default().insert(parsed(row, "id")?);
         }
         Ok(found)
     }

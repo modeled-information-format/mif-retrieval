@@ -234,10 +234,20 @@ impl Embedder for Recorded {
         )
     }
 
-    /// Not recorded: the vectors of the questions are in the other cache.
+    /// The vectors of the gold questions are in the other cache. These are of
+    /// what the pipeline makes of them, under keys of their own, since a model
+    /// may embed a question in another way than a passage.
     fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
-        let model = self.model.as_ref().ok_or_else(|| unknown("vector"))?;
-        model.embed_query(text)
+        let vectors = recall(
+            &self.entries,
+            |entries| &mut entries.vectors,
+            vec![digest(&format!("query\0{text}"), 64)],
+            || {
+                let model = self.model.as_ref().ok_or_else(|| unknown("vector"))?;
+                Ok(vec![model.embed_query(text)?])
+            },
+        )?;
+        vectors.into_iter().next().ok_or_else(|| unknown("vector"))
     }
 }
 

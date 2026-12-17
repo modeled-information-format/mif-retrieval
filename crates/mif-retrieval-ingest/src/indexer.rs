@@ -13,10 +13,10 @@ use globset::GlobSet;
 use mif_ontology::{CalibrationConfig, OntologyDefinition};
 use mif_retrieval_core::{
     DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Merge, MergeStatus, Passage, Scope,
-    Target, TypeText, resolve_edges, resolve_target, without_repeats,
+    Target, TypeText, kebab, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
-use mif_retrieval_store::{DocRows, Index, Writer};
+use mif_retrieval_store::{DocRows, Index, Meanings, Writer};
 use serde::Serialize;
 
 use crate::merges::{Similar, called, compare, proposals};
@@ -309,7 +309,11 @@ impl Indexer<'_> {
         update.flush()?;
         update.entity_types(&ontologies)?;
         self.merges(writer, build)?;
-        Ok(writer.put_index_meta(&meta)?)
+        let held = writer.meanings()?;
+        let meanings = update.meanings(&ontologies, &held)?;
+        build.index_changed |= meanings != held;
+        writer.put_index_meta(&meta)?;
+        Ok(writer.put_meanings(&meanings)?)
     }
 
     /// Compares the entities, and proposes which two may be one.
@@ -721,6 +725,51 @@ impl Update<'_> {
         }
         self.missing = 0;
         Ok(())
+    }
+
+    /// The vectors of what each relationship type in use means: of the words of
+    /// its name, and of those with its description in `ontologies`. Those that
+    /// `before` has are not made again.
+    fn meanings(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+        before: &Meanings,
+    ) -> Result<Meanings, IngestError> {
+        let mut described: BTreeMap<String, &str> = BTreeMap::new();
+        let definitions: BTreeMap<_, _> = ontologies.iter().collect();
+        for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
+            if let Some(text) = said.get("description").and_then(|text| text.as_str()) {
+                described.entry(kebab(name)).or_insert(text);
+            }
+        }
+        let texts = |name: &str| {
+            // An ontology may leave the prefix out that a document writes.
+            let short = name.rsplit(':').next().unwrap_or(name);
+            let said = described.get(name).or_else(|| described.get(short));
+            let words = short.replace('-', " ");
+            let full = said.map(|said| format!("{words}: {said}"));
+            std::iter::once(words).chain(full)
+        };
+        let types = self.writer.edge_types()?;
+        let all: BTreeSet<String> = types.iter().flat_map(|name| texts(name)).collect();
+        let mut vectors: BTreeMap<&str, &Vec<f32>> = BTreeMap::new();
+        if self.comparable {
+            let before = before.values().flatten();
+            vectors.extend(before.map(|(text, vector)| (text.as_str(), vector)));
+        }
+        let missing = all.iter().map(String::as_str);
+        let missing: Vec<&str> = missing.filter(|text| !vectors.contains_key(text)).collect();
+        let made = self.embedder.embed_passages(&missing)?;
+        vectors.extend(missing.into_iter().zip(&made));
+        let of = |text: String| {
+            let vector = (*vectors.get(text.as_str())?).clone();
+            Some((text, vector))
+        };
+        let each = types.into_iter().map(|name| {
+            let vectors = texts(&name).filter_map(of).collect();
+            (name, vectors)
+        });
+        Ok(each.collect())
     }
 
     /// Writes the entity types of `ontologies`, if they are not the same.

@@ -164,7 +164,7 @@ fn nearest(
     Some((urn.clone(), tier))
 }
 
-fn cosine(a: &[f32], b: &[f32]) -> f32 {
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let sum = |a: &[f32], b: &[f32]| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
     let cosine = sum(a, b) / (sum(a, a) * sum(b, b)).sqrt();
     if cosine.is_finite() { cosine } else { 0.0 }

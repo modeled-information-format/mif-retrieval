@@ -6,27 +6,92 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use mif_retrieval_core::{DocId, Instant, Principal};
-use mif_retrieval_store::{Index, StoreError, kept};
+use mif_retrieval_store::{Index, Meanings, StoreError, kept};
 
-use crate::links::{Word, words};
+use crate::links::{Word, cosine, words};
+use crate::support::stems_and_of;
 use crate::{Candidate, Link};
 
-/// What a question names, and the kind of document that it asks for.
+/// How close in meaning a question must be to a relationship type to be about
+/// it, when it does not say the type's own words.
+const CLOSE: f32 = 0.3;
+/// How much less close than the closest another type may be and still count.
+const ALIKE: f32 = 0.02;
+/// The type that says only that there is a relationship.
+const GENERAL: &str = "relates-to";
+
+/// The words of a question that say no relationship: "can you tell me what it is".
+const SAYS_NOTHING: [&str; 50] = [
+    "a",
+    "about",
+    "all",
+    "and",
+    "any",
+    "are",
+    "be",
+    "can",
+    "could",
+    "describe",
+    "did",
+    "do",
+    "does",
+    "everything",
+    "explain",
+    "find",
+    "for",
+    "give",
+    "had",
+    "has",
+    "have",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "its",
+    "know",
+    "list",
+    "me",
+    "of",
+    "on",
+    "or",
+    "our",
+    "please",
+    "s",
+    "show",
+    "tell",
+    "that",
+    "the",
+    "there",
+    "this",
+    "to",
+    "us",
+    "was",
+    "we",
+    "what",
+    "which",
+    "who",
+    "you",
+];
+
+/// What a question names, and what it says of it.
 pub struct Asked {
     /// The documents that each name in it may mean.
     named: Vec<BTreeSet<DocId>>,
-    /// The entity types that the kind may be.
-    kinds: BTreeSet<String>,
+    /// The question with "it" for each name, and without the kind asked for.
+    rest: String,
+    /// The documents of the kind that it asks for.
+    of_kind: BTreeSet<DocId>,
 }
 
 impl Asked {
-    /// What the question `text` asks for, with `links` at `places`; none when
-    /// it names no document or says no kind that one of `kinds` is.
+    /// What the question `text` says, with `links` at `places`; none when it
+    /// names no document. `kinds` has the entity types of the documents.
     pub fn read(
         text: &str,
         links: &[Link],
         places: &[Range<usize>],
-        kinds: Vec<String>,
+        kinds: BTreeMap<DocId, String>,
     ) -> Option<Self> {
         let mut named: BTreeMap<&str, BTreeSet<DocId>> = BTreeMap::new();
         for link in links {
@@ -36,22 +101,46 @@ impl Asked {
         }
         // Two names of one document are one.
         let named: BTreeSet<_> = named.into_values().collect();
-        let kinds = asked_kinds(text, places, kinds);
-        (!named.is_empty() && !kinds.is_empty()).then(|| Self {
+        let all: BTreeSet<String> = kinds.values().cloned().collect();
+        let (kind, asked) = asked_kinds(text, places, all.into_iter().collect())
+            .map_or_else(Default::default, |(place, kinds)| (Some(place), kinds));
+        let mut cuts: Vec<(&Range<usize>, &str)> = places.iter().map(|p| (p, "it")).collect();
+        cuts.extend(kind.iter().map(|place| (place, "")));
+        cuts.sort_by_key(|(place, _)| Reverse(place.start));
+        let mut rest = text.to_string();
+        for (place, by) in cuts {
+            rest.replace_range(place.clone(), by);
+        }
+        let of_kind = kinds.into_iter().filter(|(_, kind)| asked.contains(kind));
+        (!named.is_empty()).then(|| Self {
             named: named.into_iter().collect(),
-            kinds,
+            rest,
+            of_kind: of_kind.map(|(doc, _)| doc).collect(),
         })
     }
 
+    /// What the question says of what it names; none when it says nothing that
+    /// could be a relationship.
+    pub fn says(&self) -> Option<&str> {
+        let said = words(&self.rest);
+        let all_small = said.iter().all(|word| is_in(&SAYS_NOTHING, word));
+        (!all_small).then_some(self.rest.as_str())
+    }
+
     /// Which documents come first, by the relationships that hold at `at`.
+    /// `vector` is that of what [`Self::says`] gives, and empty for none.
     pub fn order(
         &self,
+        vector: &[f32],
         index: &Index,
         at: Option<Instant>,
         who: &Principal,
     ) -> Result<Order, StoreError> {
         let merged = index.merged(who)?;
-        let mut order = BTreeMap::new();
+        let meanings = index.meanings()?;
+        let said = stems_and_of(&self.rest);
+        let mut linked: BTreeMap<DocId, usize> = BTreeMap::new();
+        let mut of_kind: BTreeMap<DocId, usize> = BTreeMap::new();
         for named in &self.named {
             // What was merged into a document is that document.
             let same = merged.keys().filter_map(|urn| {
@@ -60,32 +149,88 @@ impl Asked {
                 named.contains(&into).then_some(doc)
             });
             let all: BTreeSet<DocId> = same.chain(named.iter().cloned()).collect();
-            let is_asked =
-                |kind: &Option<String>| kind.as_ref().is_some_and(|kind| self.kinds.contains(kind));
-            let linked = index.linked(&all, at, who)?.into_iter();
-            for (doc, _) in linked.filter(|(_, kind)| is_asked(kind)) {
-                *order.entry(doc).or_default() += 1;
+            let mut ways = index.linked(&all, at, who)?;
+            let any: BTreeSet<DocId> = ways.values().flatten().cloned().collect();
+            for doc in any.intersection(&self.of_kind) {
+                *of_kind.entry(doc.clone()).or_default() += 1;
             }
+            // One that leads to nothing of the kind is not the one that is meant.
+            if !any.is_disjoint(&self.of_kind) {
+                ways.retain(|_, docs| !docs.is_disjoint(&self.of_kind));
+            }
+            let meant = meant(&said, vector, ways.keys().map(|(name, _)| name), &meanings);
+            let stated = ways.iter().filter(|((name, _), _)| meant.contains(name));
+            let stated: BTreeSet<&DocId> = stated.flat_map(|(_, docs)| docs).collect();
+            for doc in stated {
+                *linked.entry(doc.clone()).or_default() += 1;
+            }
+        }
+        let mut order: BTreeMap<DocId, (usize, usize)> = BTreeMap::new();
+        for (doc, names) in linked {
+            order.entry(doc).or_default().0 = names;
+        }
+        for (doc, names) in of_kind {
+            order.entry(doc).or_default().1 = names;
+        }
+        if order.is_empty() {
+            return Ok(Order::default());
         }
         // A name that may mean several documents says of none that it is meant.
         for named in self.named.iter().filter(|named| named.len() == 1) {
-            order.extend(named.iter().map(|doc| (doc.clone(), usize::MAX)));
+            order.extend(named.iter().map(|doc| (doc.clone(), (usize::MAX, 0))));
         }
         Ok(Order(order))
     }
 }
 
-/// How many names each document has a relationship with; the most for one that
-/// is named itself.
+/// Those of `types` that a question is about: the ones whose own words are in
+/// `said`, or else the ones that are closest to its `vector`, if close enough.
+fn meant<'t>(
+    said: &[String],
+    vector: &[f32],
+    types: impl Iterator<Item = &'t String>,
+    meanings: &Meanings,
+) -> BTreeSet<&'t String> {
+    let types: BTreeSet<&String> = types.collect();
+    let is_said = |name: &str| {
+        let stems = stems_and_of(name.rsplit(':').next().unwrap_or(name));
+        !stems.is_empty() && said.windows(stems.len()).any(|part| part == stems)
+    };
+    let own: BTreeSet<&String> = types.iter().copied().filter(|name| is_said(name)).collect();
+    if !own.is_empty() {
+        return own;
+    }
+    let close = |name: &String| {
+        let each = meanings.get(name)?.values();
+        let each = each.map(|text| cosine(vector, text));
+        each.max_by(f32::total_cmp)
+    };
+    let close: Vec<(&String, f32)> = types
+        .into_iter()
+        .filter(|name| *name != GENERAL)
+        .filter_map(|name| Some((name, close(name)?)))
+        .collect();
+    let most = close.iter().map(|(_, close)| *close).max_by(f32::total_cmp);
+    let least = most.filter(|most| *most >= CLOSE).map(|most| most - ALIKE);
+    let near = close
+        .into_iter()
+        .filter(|(_, close)| least.is_some_and(|least| *close >= least));
+    near.map(|(name, _)| name).collect()
+}
+
+/// How many names each document is related to as the question says, and to how
+/// many in any way if it is of the kind asked for; the most for one that is named
+/// itself.
 #[derive(Default)]
-pub struct Order(BTreeMap<DocId, usize>);
+pub struct Order(BTreeMap<DocId, (usize, usize)>);
 
 impl Order {
-    /// Puts the documents that are named first, and then those of the kind that
-    /// are related to what is named, with the most names first. Otherwise they
-    /// keep their order.
+    /// Puts the documents that are named first, and then those that are related
+    /// as the question says to what is named, with the most names first, and then
+    /// those of the kind that are related to it in any way. Otherwise they keep
+    /// their order.
     pub fn apply(&self, documents: &mut [Candidate]) {
-        documents.sort_by_key(|found| Reverse(self.0.get(&found.doc).copied().unwrap_or(0)));
+        documents.sort_by_key(|found| Reverse(self.0.get(&found.doc).copied().unwrap_or_default()));
     }
 }
 
@@ -136,7 +281,11 @@ const BETWEEN: [&str; 34] = [
 /// It may say the whole name of a kind or the last words of it, as "capability"
 /// may be a `business-capability`. The noun right before a name belongs to it:
 /// "what is the policy A".
-fn asked_kinds(text: &str, places: &[Range<usize>], kinds: Vec<String>) -> BTreeSet<String> {
+fn asked_kinds(
+    text: &str,
+    places: &[Range<usize>],
+    kinds: Vec<String>,
+) -> Option<(Range<usize>, BTreeSet<String>)> {
     let said = words(text);
     let is_name = |at: usize| {
         let start = said.get(at).map(|word| word.place.start);
@@ -178,10 +327,11 @@ fn asked_kinds(text: &str, places: &[Range<usize>], kinds: Vec<String>) -> BTree
         let found: Vec<(usize, &String)> = found.collect();
         let most = found.iter().map(|(count, _)| *count).max()?;
         let longest = found.into_iter().filter(|(count, _)| *count == most);
-        Some(longest.map(|(_, kind)| kind.clone()).collect())
+        let place = said[at].place.start..said[at + most - 1].place.end;
+        Some((place, longest.map(|(_, kind)| kind.clone()).collect()))
     };
     let mut asked = (0..said.len()).filter(|at| is_asked(*at));
-    asked.find_map(at_place).unwrap_or_default()
+    asked.find_map(at_place)
 }
 
 fn is_in(words: &[&str], word: &Word) -> bool {
@@ -220,7 +370,8 @@ mod tests {
         let place = text.find(name).map(|at| at..at + name.len());
         let places: Vec<Range<usize>> = place.into_iter().collect();
         let all = KINDS.map(str::to_string).to_vec();
-        asked_kinds(text, &places, all).into_iter().collect()
+        let asked = asked_kinds(text, &places, all);
+        asked.map_or_else(Vec::new, |(_, kinds)| kinds.into_iter().collect())
     }
 
     #[test]
