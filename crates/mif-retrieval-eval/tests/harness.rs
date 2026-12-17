@@ -10,10 +10,10 @@ mod harness {
     use mif_retrieval_eval::{
         AllowList, Arm, ArmScores, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER, Embedded,
         EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, Ranking, RerankArm,
-        Review, ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm, score,
-        summarize,
+        Reranking, Review, ReviewRecord, RunSource, SearchMode, StoreIndex, read_gold, run_arm,
+        score, summarize,
     };
-    use mif_retrieval_models::{ModelError, ModelId, Reranker};
+    use mif_retrieval_models::{ModelError, ModelId, Models, Reranker};
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -34,7 +34,11 @@ mod harness {
         path
     }
 
-    const MODEL: &str = "sentence-transformers/all-MiniLM-L6-v2";
+    fn model() -> ModelId {
+        let models = Models::built_in().unwrap();
+        let models = models.with_embedder("all-MiniLM-L6-v2").unwrap();
+        models.selected_embedder().unwrap().id().clone()
+    }
 
     /// One passage for each document, its vector pointing along its own axis.
     fn one_hot(corpus: &Corpus, items: &[GoldItem]) -> Embedded {
@@ -55,8 +59,8 @@ mod harness {
                 vector: axis(i),
             });
         Embedded {
-            model: MODEL.to_string(),
-            revision: None,
+            model: model().repository,
+            revision: Some(model().revision),
             source: Embedded::source_digest(corpus, items),
             passages: passages.collect(),
             questions: items
@@ -69,6 +73,7 @@ mod harness {
     fn found(doc: &DocId, tokens: usize) -> Found {
         Found {
             doc: doc.clone(),
+            heading: None,
             text: String::new(),
             tokens,
         }
@@ -239,12 +244,12 @@ mod harness {
         let path = folder("cache").join("vectors.bin");
         embedded.write(&path).unwrap();
         assert_eq!(
-            Embedded::read(&path, &corpus, &items, MODEL).unwrap(),
+            Embedded::read(&path, &corpus, &items, &model()).unwrap(),
             embedded
         );
 
         items[0].question.push('?');
-        let error = Embedded::read(&path, &corpus, &items, MODEL)
+        let error = Embedded::read(&path, &corpus, &items, &model())
             .unwrap_err()
             .to_string();
         assert!(
@@ -259,15 +264,19 @@ mod harness {
         let old = head.replacen(EMBEDDER, "mif-embed 0.0.1", 1);
         assert_ne!(old, head);
         std::fs::write(&path, [old.as_bytes(), &current[line..]].concat()).unwrap();
-        let error = Embedded::read(&path, &corpus, &items, MODEL)
+        let error = Embedded::read(&path, &corpus, &items, &model())
             .unwrap_err()
             .to_string();
         assert!(error.contains("made by mif-embed 0.0.1"), "{error}");
         std::fs::write(&path, &current).unwrap();
 
+        let mut later = model();
+        later.revision.replace_range(..1, "f");
+        assert!(Embedded::read(&path, &corpus, &items, &later).is_err());
+
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
-        assert!(Embedded::read(&path, &corpus, &items, MODEL).is_err());
+        assert!(Embedded::read(&path, &corpus, &items, &model()).is_err());
     }
 
     /// Prefers long passages, to tell its order from any other.
@@ -313,6 +322,35 @@ mod harness {
     }
 
     #[test]
+    fn sections_with_the_same_body_are_reranked_under_their_own_headings() {
+        let (corpus, items, _) = fixture();
+        let mut embedded = one_hot(&corpus, &items);
+        let vector = embedded.passages[0].vector.clone();
+        let doc = embedded.passages[0].doc.clone();
+        // The first section is the one found; the second has a longer header.
+        let section = |heading: &str, header: &str, vector: Vec<f32>| IndexedPassage {
+            heading: Some(heading.to_string()),
+            text: format!("{header}None."),
+            body: "None.".to_string(),
+            vector,
+            ..embedded.passages[0].clone()
+        };
+        let far = vector.iter().map(|x| -x).collect();
+        let sections = [
+            section("Risks", "", vector.clone()),
+            section("Questions", &"long ".repeat(5_000), far),
+        ];
+        embedded.passages.splice(..1, sections);
+        let path = folder("same-body").join("index.db");
+        let index = StoreIndex::build(&path, &corpus, &embedded.passages).unwrap();
+        let reranker = LongestFirst(model());
+        let arm = index.arm(SearchMode::Semantic);
+        let arm = RerankArm::new(arm, &reranker, 3, &embedded.passages);
+        let ranking = arm.rank("", &vector).unwrap();
+        assert_ne!(ranking.found[0].doc, doc);
+    }
+
+    #[test]
     fn the_cache_names_the_embedder_in_use() {
         let lock = std::fs::read_to_string(repo().join("Cargo.lock")).unwrap();
         let (name, version) = EMBEDDER.split_once(' ').unwrap();
@@ -324,7 +362,7 @@ mod harness {
     fn the_committed_cache_belongs_to_the_fixture() {
         let (corpus, items, _) = fixture();
         let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin");
-        Embedded::read(&path, &corpus, &items, MODEL).unwrap();
+        Embedded::read(&path, &corpus, &items, &model()).unwrap();
     }
 
     #[test]
@@ -404,6 +442,14 @@ mod harness {
             ..source.clone()
         };
         assert!(baseline.check(&moved, &items, &scores).is_err());
+        let reranked = RunSource {
+            reranking: Some(Reranking {
+                model: "a/model@1".to_string(),
+                candidates: 10,
+            }),
+            ..source.clone()
+        };
+        assert!(baseline.check(&reranked, &items, &scores).is_err());
 
         let other = RunSource {
             gold: "another".to_string(),

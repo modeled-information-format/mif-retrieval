@@ -6,7 +6,7 @@ use std::path::Path;
 
 use mif_embed::passages::{Span, passages as split};
 use mif_retrieval_core::DocId;
-use mif_retrieval_models::Embedder;
+use mif_retrieval_models::{Embedder, ModelId};
 use serde::{Deserialize, Serialize};
 
 use crate::gold::{GoldItem, digest};
@@ -169,12 +169,12 @@ impl Embedded {
     }
 
     /// Reads a cache file, failing when it was not computed from `corpus` and
-    /// `items` by `model` (a repository).
+    /// `items` by `model`.
     pub fn read(
         path: &Path,
         corpus: &Corpus,
         items: &[GoldItem],
-        model: &str,
+        model: &ModelId,
     ) -> Result<Self, EvalError> {
         let bad = |why: &str| EvalError::Config(format!("{}: {why}", path.display()));
         let bytes = std::fs::read(path).map_err(|source| EvalError::Io {
@@ -194,11 +194,15 @@ impl Embedded {
                 header.source
             )));
         }
-        if header.embedder != EMBEDDER || header.model != model {
+        let made_by = ModelId {
+            repository: header.model.clone(),
+            revision: header.revision.clone().unwrap_or_default(),
+        };
+        if header.embedder != EMBEDDER || made_by != *model {
             return Err(bad(&format!(
                 "out of date: made by {} with {}, not by {EMBEDDER} with {model}; \
                  compute it again (`just eval-cache` for the fixture's)",
-                header.embedder, header.model
+                header.embedder, made_by
             )));
         }
         let (numbers, _) = rest.get(1..).unwrap_or_default().as_chunks::<4>();

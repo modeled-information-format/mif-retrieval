@@ -529,7 +529,7 @@ pub trait Reranker: Send + Sync {
 | --- | --- |
 | `GteModernBert` | `candle_transformers::models::modernbert::ModernBert`; pooling read from the model's `1_Pooling/config.json` at the pinned revision; L2-normalized; 768 dimensions |
 | `Qwen3Embedding` | `candle_transformers::models::qwen3::Model`; last-token pooling; first 512 dimensions, then L2-normalized; each query preceded by the line `Instruct: Given a question, retrieve passages from MIF documents that answer it` and the label `Query:` |
-| `MiniLm` | Wraps `mif_embed::Embedder` unchanged, for the phase 0 baseline; its revision is whatever the pinned `mif-embed` version loads, recorded in `index_meta` |
+| `MiniLm` | Wraps `mif_embed::Embedder` unchanged, for the phase 0 baseline; its files are put in the cache first, without a login, because `mif-embed` would send one, and a commit other than the one in `models.toml` is refused |
 | `Qwen3Reranker` | `candle_transformers::models::qwen3::ModelForCausalLM`; prompt template copied verbatim from the model card at the pinned revision; score = softmax of the `yes` and `no` logits at the last position |
 | `MiniLmCrossEncoder` | `candle_transformers::models::bert::BertModel` with the checkpoint's `classifier` linear layer applied to the pooled output; score = that logit |
 

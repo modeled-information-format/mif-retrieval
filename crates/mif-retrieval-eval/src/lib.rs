@@ -39,8 +39,8 @@ pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
 pub use mif_store::SearchMode;
 pub use report::{
-    ArmScores, Baseline, BuildCost, Comparison, Group, Latency, RunReport, RunSource, run_arm,
-    summarize,
+    ArmScores, Baseline, BuildCost, Comparison, Group, Latency, Reranking, RunReport, RunSource,
+    run_arm, summarize,
 };
 pub use review::{
     ACCEPTED_PERCENT, REJECTED_PERCENT, ReviewRecord, ReviewStatus, SAMPLE_SIZE, Tally,

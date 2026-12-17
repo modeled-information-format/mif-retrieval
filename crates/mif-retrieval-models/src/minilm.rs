@@ -14,14 +14,25 @@ pub struct MiniLm {
 }
 
 impl MiniLm {
-    /// Loads the model, downloading it the first time.
-    pub fn load() -> Result<Self, ModelError> {
+    /// Loads the model `id`, downloading it the first time.
+    ///
+    /// `mif-embed` loads whatever commit the cache calls `main`, and would
+    /// download it with a Hugging Face login saved on the machine. So the
+    /// files are put in the cache first, without one, and another commit than
+    /// `id`'s is refused.
+    pub fn load(id: &ModelId) -> Result<Self, ModelError> {
+        let files = Checkpoint::open(id)?;
+        files.cache_as_main(&["config.json", "tokenizer.json", "model.safetensors"])?;
         let embedder = mif_embed::Embedder::load()?;
-        let id = ModelId {
-            repository: embedder.model_id().to_string(),
-            revision: embedder.model_revision().unwrap_or("unknown").to_string(),
-        };
-        Ok(Self { id, embedder })
+        let (repository, revision) = (embedder.model_id(), embedder.model_revision());
+        if repository != id.repository || revision != Some(id.revision.as_str()) {
+            let found = format!("mif-embed loaded {repository}@{}", revision.unwrap_or("?"));
+            return Err(files.unusable("refs/main", &found));
+        }
+        Ok(Self {
+            id: id.clone(),
+            embedder,
+        })
     }
 }
 

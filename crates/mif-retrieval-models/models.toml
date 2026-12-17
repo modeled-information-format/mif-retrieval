@@ -12,9 +12,11 @@ implementation = "gte-modernbert"
 repository = "Alibaba-NLP/gte-modernbert-base"
 revision = "e7f32e3c00f91d699e8c43b53106206bcc72bb22"
 
-# The phase 0 baseline. mif-embed decides its revision.
+# The phase 0 baseline, which mif-embed runs.
 [embedders.all-MiniLM-L6-v2]
 implementation = "mif-embed"
+repository = "sentence-transformers/all-MiniLM-L6-v2"
+revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 
 [rerankers.ms-marco-MiniLM-L-6-v2]
 implementation = "minilm-cross-encoder"

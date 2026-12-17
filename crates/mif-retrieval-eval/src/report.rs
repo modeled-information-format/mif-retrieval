@@ -35,6 +35,18 @@ pub struct RunSource {
     pub model: String,
     /// The model files' commit.
     pub revision: Option<String>,
+    /// How the `reranked` arm reranks, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reranking: Option<Reranking>,
+}
+
+/// What an arm that reranks was run with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reranking {
+    /// The reranking model and its commit.
+    pub model: String,
+    /// How many documents it reranks.
+    pub candidates: usize,
 }
 
 impl RunSource {
@@ -63,6 +75,7 @@ impl RunSource {
             documents: Embedded::source_digest(documents, &[]),
             model: embedded.model.clone(),
             revision: embedded.revision.clone(),
+            reranking: None,
         })
     }
 }

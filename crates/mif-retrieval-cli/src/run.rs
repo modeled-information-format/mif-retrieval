@@ -7,11 +7,12 @@ use std::time::Instant;
 use clap::Args;
 use mif_retrieval_eval::{
     AllowList, Arm, ArmScores, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError, GoldItem,
-    GoldLock, Latency, PluginLock, RerankArm, RunReport, RunSource, SearchMode, StoreIndex, count,
-    embed_corpus, read_gold, read_reviews, require_checkout, run_arm, summarize, write_file,
+    GoldLock, Latency, PluginLock, RerankArm, Reranking, RunReport, RunSource, SearchMode,
+    StoreIndex, count, embed_corpus, read_gold, read_reviews, require_checkout, run_arm, summarize,
+    write_file,
 };
 
-use mif_retrieval_models::{Embedder, EmbedderEntry, ModelError, Models, Reranker};
+use mif_retrieval_models::{Embedder, ModelError, Models, Reranker};
 
 use crate::eval::{gold_file, review_file};
 
@@ -63,9 +64,6 @@ pub struct RunArgs {
 /// The model the phase 0 baselines were made with.
 const BASELINE_EMBEDDER: &str = "all-MiniLM-L6-v2";
 
-/// The repository of that model, which `mif-embed` names.
-const MINILM_REPOSITORY: &str = "sentence-transformers/all-MiniLM-L6-v2";
-
 /// The arms and what each is compared with.
 const PAIRS: [(&str, &str); 3] = [
     ("hybrid", "bm25"),
@@ -75,9 +73,7 @@ const PAIRS: [(&str, &str); 3] = [
 
 /// The built-in models with `name` as the embedder.
 fn models(name: &str) -> Result<Models, ModelError> {
-    let mut models = Models::built_in()?;
-    models.embedder = name.to_string();
-    Ok(models)
+    Models::built_in()?.with_embedder(name)
 }
 
 /// The vectors, the model when it was loaded, and the milliseconds that
@@ -140,7 +136,7 @@ impl RunArgs {
             let by_item = run_arm(arm.as_ref(), &corpus, rules, &items, &reviews, &embedded)?;
             scores.insert(arm.name().to_string(), by_item);
         }
-        let source = RunSource::new(
+        let mut source = RunSource::new(
             &self.name,
             locked.commit.clone(),
             &corpus,
@@ -148,6 +144,13 @@ impl RunArgs {
             &reviews,
             &embedded,
         )?;
+        source.reranking = self
+            .rerank
+            .zip(reranker.as_ref())
+            .map(|(candidates, model)| Reranking {
+                model: model.id().to_string(),
+                candidates,
+            });
         let file = self
             .eval_dir
             .join("baselines")
@@ -200,13 +203,10 @@ impl RunArgs {
     /// The vectors, read from a cache or computed.
     fn embed(&self, corpus: &Corpus, items: &[GoldItem]) -> Result<Vectors, EvalError> {
         let models = models(&self.embedder)?;
-        let repository = match models.embedders.get(&self.embedder) {
-            Some(EmbedderEntry::GteModernBert(id)) => id.repository.as_str(),
-            _ => MINILM_REPOSITORY,
-        };
+        let id = models.selected_embedder()?.id();
         let cached = match (&self.vectors, &self.reuse_vectors) {
-            (Some(path), _) => Some(Embedded::read(path, corpus, items, repository)?),
-            (None, Some(path)) => Embedded::read(path, corpus, items, repository).ok(),
+            (Some(path), _) => Some(Embedded::read(path, corpus, items, id)?),
+            (None, Some(path)) => Embedded::read(path, corpus, items, id).ok(),
             (None, None) => None,
         };
         let model = cached

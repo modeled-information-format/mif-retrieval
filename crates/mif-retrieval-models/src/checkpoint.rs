@@ -21,19 +21,18 @@ pub const MAX_TOKENS: usize = 512;
 /// The files of one model at one revision.
 pub struct Checkpoint<'a> {
     id: &'a ModelId,
+    cache: Cache,
     repo: ApiRepo,
 }
 
 impl<'a> Checkpoint<'a> {
     /// The files of `id`, in the cache folder that `mif-embed` uses too.
     pub fn open(id: &'a ModelId) -> Result<Self, ModelError> {
-        let cache = dirs::cache_dir()
-            .ok_or(ModelError::NoCacheDir)?
-            .join("mif")
-            .join("models");
+        let folder = dirs::cache_dir().ok_or(ModelError::NoCacheDir)?;
+        let cache = Cache::new(folder.join("mif").join("models"));
         // The models are public. Without this, a Hugging Face login saved on
         // the machine would be sent with every request.
-        let api = ApiBuilder::from_cache(Cache::new(cache))
+        let api = ApiBuilder::from_cache(cache.clone())
             .with_token(None)
             .with_progress(false)
             .build()
@@ -47,7 +46,7 @@ impl<'a> Checkpoint<'a> {
             RepoType::Model,
             id.revision.clone(),
         ));
-        Ok(Self { id, repo })
+        Ok(Self { id, cache, repo })
     }
 
     /// The path of `file`, downloaded unless it is cached.
@@ -57,6 +56,20 @@ impl<'a> Checkpoint<'a> {
             file: file.to_string(),
             source: Box::new(source),
         })
+    }
+
+    /// Puts `files` in the cache as the repository's `main`, for a library that
+    /// loads that. A `main` that is there already is left as it is.
+    pub fn cache_as_main(&self, files: &[&str]) -> Result<(), ModelError> {
+        for file in files {
+            self.path(file)?;
+        }
+        let main = self.cache.model(self.id.repository.clone());
+        if files.iter().all(|file| main.get(file).is_some()) {
+            return Ok(());
+        }
+        main.create_ref(&self.id.revision)
+            .map_err(|e| self.unusable("refs/main", &e))
     }
 
     fn bytes(&self, file: &str) -> Result<Vec<u8>, ModelError> {

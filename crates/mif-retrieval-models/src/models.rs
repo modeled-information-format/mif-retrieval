@@ -30,8 +30,17 @@ pub enum EmbedderEntry {
     /// [`GteModernBert`].
     #[serde(rename = "gte-modernbert")]
     GteModernBert(ModelId),
-    /// [`MiniLm`], whose revision `mif-embed` decides.
-    MifEmbed,
+    /// [`MiniLm`].
+    MifEmbed(ModelId),
+}
+
+impl EmbedderEntry {
+    /// The repository and revision of the model.
+    pub const fn id(&self) -> &ModelId {
+        match self {
+            Self::GteModernBert(id) | Self::MifEmbed(id) => id,
+        }
+    }
 }
 
 /// How a reranker is loaded.
@@ -69,16 +78,14 @@ impl Models {
     /// `main` would let the files change under an index.
     pub fn parse(text: &str) -> Result<Self, ModelError> {
         let models: Self = toml::from_str(text).map_err(|e| ModelError::Config(e.to_string()))?;
-        let ids = models
-            .embedders
-            .values()
-            .filter_map(|entry| match entry {
-                EmbedderEntry::GteModernBert(id) => Some(id),
-                EmbedderEntry::MifEmbed => None,
-            })
-            .chain(models.rerankers.values().map(|entry| match entry {
-                RerankerEntry::MiniLmCrossEncoder(id) => id,
-            }));
+        let ids =
+            models
+                .embedders
+                .values()
+                .map(EmbedderEntry::id)
+                .chain(models.rerankers.values().map(|entry| match entry {
+                    RerankerEntry::MiniLmCrossEncoder(id) => id,
+                }));
         for id in ids {
             let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
             if id.revision.len() != 40 || !id.revision.bytes().all(hex) {
@@ -93,7 +100,18 @@ impl Models {
         Ok(models)
     }
 
-    fn selected_embedder(&self) -> Result<&EmbedderEntry, ModelError> {
+    /// These models with the embedder `name` selected.
+    pub fn with_embedder(self, name: &str) -> Result<Self, ModelError> {
+        let models = Self {
+            embedder: name.to_string(),
+            ..self
+        };
+        models.selected_embedder()?;
+        Ok(models)
+    }
+
+    /// The entry of the selected embedder.
+    pub fn selected_embedder(&self) -> Result<&EmbedderEntry, ModelError> {
         self.embedders
             .get(&self.embedder)
             .ok_or_else(|| ModelError::Config(format!("no embedder '{}'", self.embedder)))
@@ -109,7 +127,7 @@ impl Models {
     pub fn load_embedder(&self) -> Result<Box<dyn Embedder>, ModelError> {
         Ok(match self.selected_embedder()? {
             EmbedderEntry::GteModernBert(id) => Box::new(GteModernBert::load(id)?),
-            EmbedderEntry::MifEmbed => Box::new(MiniLm::load()?),
+            EmbedderEntry::MifEmbed(id) => Box::new(MiniLm::load(id)?),
         })
     }
 
@@ -132,7 +150,12 @@ mod tests {
             models.selected_embedder().unwrap(),
             EmbedderEntry::GteModernBert(id) if id.repository == "Alibaba-NLP/gte-modernbert-base"
         ));
-        assert!(models.embedders.contains_key("all-MiniLM-L6-v2"));
+        let baseline = models.clone().with_embedder("all-MiniLM-L6-v2").unwrap();
+        assert!(matches!(
+            baseline.selected_embedder().unwrap(),
+            EmbedderEntry::MifEmbed(id) if id.repository == mif_embed::MODEL_ID
+        ));
+        assert!(models.with_embedder("gte-modernbert").is_err());
     }
 
     #[test]
