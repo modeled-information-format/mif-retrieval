@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use globset::GlobSet;
+use mif_ontology::CalibrationConfig;
 use mif_retrieval_core::Instant;
 use mif_retrieval_ingest::{Extractor, Indexer, Ontologies, PersonalDataCheck, Reader, ScopeRules};
 use mif_retrieval_models::Embedder;
@@ -49,6 +50,7 @@ impl PipelineIndex {
             },
             embedder,
             ignore: GlobSet::empty(),
+            calibration: CalibrationConfig::default(),
         };
         let mut index = Index::open(path)?;
         let build = indexer.run(folder, &mut index)?;

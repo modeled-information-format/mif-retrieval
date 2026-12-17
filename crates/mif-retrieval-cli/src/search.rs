@@ -9,7 +9,7 @@ use mif_retrieval_pipeline::{DEPTH, Found, Query, Reranked, Reranking, Searcher}
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
-use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle};
+use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle, must_be_indexed};
 
 #[derive(Debug, Args)]
 pub struct SearchArgs {
@@ -99,12 +99,7 @@ impl SearchArgs {
         let config = Config::load(self.config.as_deref(), &folders)?;
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, &folders, &root);
-        if !file.is_file() {
-            return Err(CommandError::Settings(format!(
-                "there is no index '{}'; make it with `mif-retrieval index`",
-                file.display()
-            )));
-        }
+        must_be_indexed(&file)?;
         let who = config.principal.with(self.scope);
         let query = Query {
             text: self.question,

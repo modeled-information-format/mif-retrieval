@@ -3,6 +3,7 @@
 use mif_retrieval_core::{DocId, Passage, Principal, Section};
 use rusqlite::{named_params, params};
 
+use crate::entities::to_bytes;
 use crate::meta::scopes;
 use crate::{Index, StoreError, Writer};
 
@@ -74,7 +75,6 @@ impl Writer<'_> {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?;
         for (ord, (p, vector)) in passages.iter().zip(vectors).enumerate() {
-            let bytes: Vec<u8> = vector.iter().flat_map(|x| x.to_le_bytes()).collect();
             insert.execute(params![
                 id.as_str(),
                 ord,
@@ -83,7 +83,7 @@ impl Writer<'_> {
                 p.header,
                 p.body,
                 dims,
-                bytes
+                to_bytes(vector)
             ])?;
         }
         Ok(())

@@ -80,6 +80,12 @@ pub enum IngestError {
         /// The folder.
         root: String,
     },
+    /// No merge has this identifier.
+    #[error("there is no merge '{id}'; `mif-retrieval entities merges` lists them")]
+    NoMerge {
+        /// The identifier.
+        id: String,
+    },
     /// The index cannot be read or written.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -101,6 +107,7 @@ impl ToProblem for IngestError {
             Self::BundleConfig { .. } => ("invalid-bundle-config", "Invalid bundle configuration"),
             Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice"),
             Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
+            Self::NoMerge { .. } => ("no-merge", "No such merge"),
             Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),
             Self::NoDocuments { .. } => ("no-documents", "Nothing to index"),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),

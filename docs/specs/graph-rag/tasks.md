@@ -272,15 +272,15 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 1.2 to 1.6; Design: Edge-type registry, Extraction, Validity, freshness, and
     trust_
 
-- [ ] 2.2 Index entities, aliases, and merge proposals
-  - [ ] 2.2.1 `entities`, `aliases`, `entity_mentions` from entity blocks, entity files, and
+- [x] 2.2 Index entities, aliases, and merge proposals
+  - [x] 2.2.1 `entities`, `aliases`, `entity_mentions` from entity blocks, entity files, and
         ontology aliases and exemplars, with `source_doc`; `DocRows` compares and replaces these
         rows, and citations, as it does the others (the triggers fill `alias_fts`); entity
         embedding text from name, aliases, and definition
-  - [ ] 2.2.2 Port the `stamped-quantile-v1` grid sweep into `mif-retrieval-eval calibrate`; label
+  - [x] 2.2.2 Port the `stamped-quantile-v1` grid sweep into `mif-retrieval eval calibrate`; label
         it with the owner-accepted gold entity links; target precision 0.95 and tier-2 rate 0.5;
         store the `CalibrationConfig` beside `models.toml`
-  - [ ] 2.2.3 Tier-1 merge proposals in `entity_merges`; `entities accept` and `entities unmerge`;
+  - [x] 2.2.3 Tier-1 merge proposals in `entity_merges`; `entities accept` and `entities unmerge`;
         lower tiers listed for review
   - _Requirements: 6.1, 6.2, 18.1 to 18.4; Design: Entity linking and merge proposals, Calibration,
     Decision log D25_

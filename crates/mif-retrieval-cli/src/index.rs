@@ -13,6 +13,7 @@ use mif_retrieval_ingest::{
 };
 use mif_retrieval_store::Index;
 
+use crate::entities::{described, shown};
 use crate::log::{Log, LogArgs};
 use crate::settings::{CommandError, Config, Folders, bundle, must_exist};
 
@@ -81,7 +82,7 @@ impl IndexArgs {
         )?;
         log.take_panics();
         let json = self.json;
-        let (build, file) = logged(&log, || self.index(config, &folders))?;
+        let (build, file) = logged(&log, || self.index(&config, &folders))?;
         if json {
             let text = serde_json::to_string_pretty(&build);
             return text
@@ -92,16 +93,16 @@ impl IndexArgs {
     }
 
     /// Brings the index up to date, and returns where it is.
-    fn index(self, config: Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
+    fn index(self, config: &Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, folders, &root);
         let models = config.search_models(self.models.as_ref())?;
 
-        let scopes = match self.scopes.or(config.scopes) {
+        let scopes = match self.scopes.or_else(|| config.scopes.clone()) {
             Some(named) => must_exist(named)?,
             None => folders.config.join("scopes.toml"),
         };
-        let globs: Vec<String> = config.ignore.into_iter().chain(self.ignore).collect();
+        let globs: Vec<String> = config.ignore.iter().cloned().chain(self.ignore).collect();
         let check = self.pii_check.map_or(config.pii.check, Into::into);
         let extractor = Extractor {
             scopes: ScopeRules::load(&scopes)?,
@@ -111,6 +112,8 @@ impl IndexArgs {
         };
         let ignore = ignored(&globs)?;
         let embedder = models.load_embedder()?;
+        let calibration =
+            config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
         if let Some(folder) = file.parent() {
             create_private(folder).map_err(|e| {
                 CommandError::Settings(format!("cannot create '{}': {e}", folder.display()))
@@ -128,6 +131,7 @@ impl IndexArgs {
             extractor,
             embedder: embedder.as_ref(),
             ignore,
+            calibration,
         };
         let build = indexer.run(&root, &mut Index::open(&file)?)?;
         Ok((build, file))
@@ -253,6 +257,23 @@ fn describe(build: &Build, file: &Path) -> String {
             .map(|d| format!("{}: {} {}", d.path, d.edge_type, d.target))
             .collect(),
     );
+    let merges = build.merges.iter();
+    list(
+        "Entities that may be one; `mif-retrieval entities accept` makes them so",
+        merges
+            .map(|m| described(m, &build.names).trim_end().to_string())
+            .collect(),
+    );
+    let similar = build.similar.iter();
+    list(
+        "Entities that are alike, to look at",
+        similar
+            .map(|s| {
+                let [a, b] = s.entities.each_ref().map(|urn| shown(urn, &build.names));
+                format!("{a} and {b} ({:.2})", s.cosine)
+            })
+            .collect(),
+    );
     out
 }
 
@@ -280,6 +301,7 @@ fn notice_text(kind: &NoticeKind) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mif_ontology::CalibrationConfig;
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
 
     use super::*;
@@ -358,6 +380,7 @@ mod tests {
                 },
                 embedder: &embedder,
                 ignore: GlobSet::empty(),
+                calibration: CalibrationConfig::default(),
             };
             let mut index = Index::open(&folder.join(format!("{broken}.db"))).unwrap();
             logged(&log, || {

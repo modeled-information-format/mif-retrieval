@@ -1,5 +1,7 @@
 //! The `mif-retrieval` binary.
 
+mod calibrate;
+mod entities;
 mod eval;
 mod index;
 mod log;
@@ -28,6 +30,9 @@ enum Command {
     Index(index::IndexArgs),
     /// Search the index of a bundle.
     Search(search::SearchArgs),
+    /// Entities that may be one: list, accept, and take back.
+    #[command(subcommand)]
+    Entities(entities::EntitiesCommand),
     /// Evaluation: gold sets, arms, and gates.
     #[command(subcommand)]
     Eval(eval::EvalCommand),
@@ -70,6 +75,7 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Index(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Search(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Entities(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Eval(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
     };
     match result {

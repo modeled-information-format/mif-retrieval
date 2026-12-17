@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 mif-embed.workspace = true
+mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-store.workspace = true
 mif-retrieval-core.workspace = true

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use mif_ontology::CalibrationConfig;
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
 use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
@@ -17,6 +18,9 @@ use crate::log::LogSettings;
 
 /// The folder of this program in each base folder.
 const FOLDER: &str = "mif-retrieval";
+
+/// The calibration of entity linking, beside the file of search models.
+const CALIBRATION: &str = "calibration.json";
 
 /// Why a command failed.
 #[derive(Debug, thiserror::Error)]
@@ -237,6 +241,30 @@ impl Config {
             .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
         Ok(Models::parse(&text)?)
     }
+
+    /// How sure entity linking must be: what `calibration.json` beside the file
+    /// of search models says, or else the built-in one, when it is for the
+    /// embedding model `embedder`.
+    pub fn calibration(
+        &self,
+        models: Option<&PathBuf>,
+        folders: &Folders,
+        embedder: &str,
+    ) -> Result<CalibrationConfig, CommandError> {
+        let refuse = |reason: String| CommandError::Settings(reason);
+        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
+        let file = models.unwrap_or(&folders.config).join(CALIBRATION);
+        let calibration: CalibrationConfig = if file.exists() {
+            CalibrationConfig::load_or_default(&file).map_err(|e| refuse(e.to_string()))?
+        } else {
+            serde_json::from_str(Models::BUILT_IN_CALIBRATION).map_err(|e| refuse(e.to_string()))?
+        };
+        Ok(if calibration.governs(embedder) {
+            calibration
+        } else {
+            CalibrationConfig::default()
+        })
+    }
 }
 
 /// The whole path of the bundle at `root`.
@@ -251,6 +279,17 @@ fn file_name(root: &Path) -> String {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     let digest = content_hash(&root.to_string_lossy());
     format!("{name}-{}.db", &digest[..12])
+}
+
+/// Fails unless there is an index `file`.
+pub fn must_be_indexed(file: &Path) -> Result<(), CommandError> {
+    if file.is_file() {
+        return Ok(());
+    }
+    Err(CommandError::Settings(format!(
+        "there is no index '{}'; make it with `mif-retrieval index`",
+        file.display()
+    )))
 }
 
 /// Fails unless the file `path`, which the user named, is there: one that is

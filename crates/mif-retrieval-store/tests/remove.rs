@@ -21,7 +21,7 @@ mod remove {
                VALUES ('{doc}', 0, 'H', '{word}', 1, x'00000000');
              INSERT INTO edges (origin_doc, origin, ord, src_id, dst_id, dst_raw, type, strength, indexed_at)
                VALUES ('{doc}', 'relationship', 0, '{doc}', '{GONE}', '/x.md', 'cites', 1, '2026-01-01');
-             INSERT INTO entities VALUES ('urn:e:{word}', 'note', '{word}', '{doc}');
+             INSERT INTO entities VALUES ('urn:e:{word}', '{doc}', 'note', '{word}', 1, '{word}', 1, x'00000000');
              INSERT INTO aliases (alias, target, kind, source_doc)
                VALUES ('{word}', '{doc}', 'title', '{doc}');
              INSERT INTO entity_mentions VALUES ('{doc}', 'urn:e:{word}', NULL);

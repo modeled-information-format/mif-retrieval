@@ -3,6 +3,7 @@
 //! Every search and read takes the principal it is for. The graph is added by
 //! later tasks of the concept plan (`docs/specs/graph-rag/tasks.md`).
 
+mod entities;
 mod error;
 mod index;
 mod meta;
@@ -11,6 +12,7 @@ mod schema;
 mod search;
 mod text;
 
+pub use entities::EntityRow;
 pub use error::StoreError;
 pub use index::Index;
 pub use meta::Writer;

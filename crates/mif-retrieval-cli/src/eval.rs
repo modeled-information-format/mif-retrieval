@@ -11,6 +11,7 @@ use mif_retrieval_eval::{
     read_reviews, reviews_to_jsonl, to_jsonl, write_file,
 };
 
+use crate::calibrate::CalibrateArgs;
 use crate::run::{ColdArgs, RunArgs};
 
 #[derive(Debug, Subcommand)]
@@ -21,6 +22,8 @@ pub enum EvalCommand {
     Review(ReviewArgs),
     /// Run the retrieval arms over a gold set, report, and check the baseline.
     Run(RunArgs),
+    /// Set how sure entity linking must be, from the links the owner accepted.
+    Calibrate(CalibrateArgs),
     /// Answer one question from a written index, for `run` to time.
     #[command(hide = true)]
     Cold(ColdArgs),
@@ -48,6 +51,7 @@ impl EvalCommand {
             Self::Generate(args) => args.run(),
             Self::Review(args) => args.run(),
             Self::Run(args) => args.run(),
+            Self::Calibrate(args) => args.run(),
             Self::Cold(args) => args.run(),
         }
     }

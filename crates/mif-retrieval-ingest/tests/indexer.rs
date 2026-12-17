@@ -6,9 +6,11 @@ mod indexer {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use globset::{Glob, GlobSet};
-    use mif_retrieval_core::{DocId, Instant};
+    use mif_ontology::CalibrationConfig;
+    use mif_retrieval_core::{AliasKind, DocId, Evidence, Instant, Merge, MergeStatus};
     use mif_retrieval_ingest::{
-        Build, Extractor, Indexer, IngestError, Ontologies, PersonalDataCheck, Reader, ScopeRules,
+        Build, Decision, Extractor, Indexer, IngestError, Ontologies, PersonalDataCheck, Reader,
+        ScopeRules, decide,
     };
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
     use mif_retrieval_store::{DocRows, Index};
@@ -113,6 +115,7 @@ mod indexer {
                 },
                 embedder: &self.embedder,
                 ignore: self.ignore.clone(),
+                calibration: CalibrationConfig::default(),
             };
             let mut index = Index::open(&self.folder.join(db)).unwrap();
             let build = indexer.run(&self.folder.join("corpus"), &mut index);
@@ -275,6 +278,81 @@ mod indexer {
         );
         let problem = bench.try_run("index.db").err().unwrap();
         assert!(matches!(problem, IngestError::BundleConfig { .. }));
+    }
+
+    #[test]
+    fn each_document_keeps_what_it_says_of_an_entity() {
+        const FAMILY: &str = "urn:mif:entity:crop-family:nightshades";
+        let bench = Bench::new("entities");
+        bench.update();
+        let naming = |bench: &Bench| -> Vec<String> {
+            let names = |rows: &DocRows| rows.names.entities.iter().any(|e| e.urn == FAMILY);
+            let all = bench.all("index.db").into_iter();
+            all.filter(names).map(|rows| rows.meta.source).collect()
+        };
+        let before = naming(&bench);
+        assert!(before.len() > 1, "{before:?}");
+
+        // A document defines one, names another, and has a name for each.
+        let rows = bench.rows(POLLINATION).unwrap();
+        let own = &rows.names.entities[0];
+        assert!(own.defined && own.urn == rows.meta.id.to_string());
+        assert!(own.text.starts_with("Hand Pollination"));
+        let tomato = bench.rows(&before[0]).unwrap();
+        let family = tomato
+            .names
+            .entities
+            .iter()
+            .find(|e| e.urn == FAMILY)
+            .unwrap();
+        assert!(!family.defined);
+        assert_eq!(family.entity_type.as_deref(), Some("crop-family"));
+        assert_eq!(tomato.names.mentions[0].entity, FAMILY);
+        assert_eq!(tomato.names.mentions[0].role.as_deref(), Some("subject"));
+        let called = |kind, target: &str| {
+            let mut aliases = tomato.names.aliases.iter();
+            aliases.any(|a| a.kind == kind && a.target == target)
+        };
+        assert!(called(AliasKind::Name, FAMILY));
+        assert!(called(AliasKind::Name, tomato.meta.id.as_str()));
+
+        // Removing one takes away only what it said.
+        std::fs::remove_file(bench.path(&before[0])).unwrap();
+        bench.update();
+        assert_eq!(naming(&bench), before[1..]);
+    }
+
+    #[test]
+    fn two_entities_are_one_only_while_a_maintainer_says_so() {
+        let bench = Bench::new("merge");
+        let copy = "_shared/tools/second-tape.md";
+        let text = std::fs::read_to_string(bench.path(TAPE)).unwrap();
+        let start = text.find("\nid: ").unwrap() + 1;
+        let line = text[start..].lines().next().unwrap();
+        let id = "id: 00000000-0000-4000-8000-0000000000aa";
+        std::fs::write(bench.path(copy), text.replace(line, id)).unwrap();
+        let build = bench.update();
+        let named =
+            |m: &&Merge| matches!(&m.evidence, Evidence::Alias(name) if name == "flower tape");
+        let merge = build.merges.iter().find(named).unwrap().clone();
+        assert_eq!(merge.status, MergeStatus::Proposed);
+
+        let mut index = Index::open(&bench.folder.join("index.db")).unwrap();
+        let mut now = |decision| decide(&mut index, &merge.merge_id, decision, Instant::now());
+        // Turned down, and then accepted after all.
+        let refused = now(Decision::Unmerge).unwrap();
+        assert_eq!(refused.status, MergeStatus::Reversed);
+        assert_eq!(refused.accepted_at, None);
+        assert_eq!(now(Decision::Accept).unwrap().status, MergeStatus::Accepted);
+        // The next run does not ask again, and forgets nothing.
+        let again = bench.run();
+        assert!(!again.merges.iter().any(|m| m.merge_id == merge.merge_id));
+        let undone = now(Decision::Unmerge).unwrap();
+        assert_eq!(undone.status, MergeStatus::Reversed);
+        assert!(undone.accepted_at.is_some() && undone.reversed_at.is_some());
+        assert!(decide(&mut index, "none", Decision::Accept, Instant::now()).is_err());
+        // Neither decision changed what the documents say.
+        assert_eq!(bench.update().merges, again.merges);
     }
 
     #[test]

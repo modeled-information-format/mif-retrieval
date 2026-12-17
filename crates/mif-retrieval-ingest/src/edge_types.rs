@@ -4,12 +4,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use mif_ontology::{OntologyDefinition, load_definitions_from_dir};
+use mif_ontology::OntologyDefinition;
 use mif_retrieval_core::{Edge, EdgeOrigin, kebab};
 use serde::Deserialize;
 
 use crate::IngestError;
-use crate::ontologies::FOLDER;
 
 /// Where a bundle declares relationship types.
 const CONFIG: &str = ".mif/config.yaml";
@@ -55,13 +54,16 @@ impl Default for EdgeTypes {
 
 impl EdgeTypes {
     /// The types that the bundle at `root` declares, in its configuration and
-    /// its ontologies, and the core ones.
+    /// its `ontologies`, and the core ones.
     ///
     /// # Errors
     ///
-    /// Fails when a file that declares types is there and cannot be used,
-    /// since edges would be missing without a word.
-    pub fn of_bundle(root: &Path) -> Result<Self, IngestError> {
+    /// Fails when the configuration is there and cannot be used, since edges
+    /// would be missing without a word.
+    pub fn of_bundle(
+        root: &Path,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<Self, IngestError> {
         let file = root.join(CONFIG);
         let config = match std::fs::read_to_string(&file) {
             Ok(text) => serde_norway::from_str::<Option<Config>>(&text)
@@ -77,13 +79,7 @@ impl EdgeTypes {
                 });
             },
         };
-        let folder = root.join(FOLDER);
-        let ontologies = if folder.is_dir() {
-            load_definitions_from_dir(&folder)?
-        } else {
-            HashMap::new()
-        };
-        Ok(Self::new(config, &ontologies))
+        Ok(Self::new(config, ontologies))
     }
 
     /// Puts the three sources together. What is said first about a type, in

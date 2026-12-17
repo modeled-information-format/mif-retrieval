@@ -10,14 +10,18 @@ use std::fs::FileType;
 use std::path::Path;
 
 use globset::GlobSet;
+use mif_ontology::{CalibrationConfig, OntologyDefinition};
 use mif_retrieval_core::{
-    DocId, DocMeta, IndexMeta, Instant, Scope, Target, resolve_edges, resolve_target,
-    without_repeats,
+    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Merge, MergeStatus, Passage, Scope,
+    Target, TypeText, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{DocRows, Index, Writer};
 use serde::Serialize;
 
+use crate::merges::{Similar, called, compare, proposals};
+use crate::names::{names, types};
+use crate::ontologies::definitions;
 use crate::passages::with_headers;
 use crate::{
     BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
@@ -37,10 +41,12 @@ pub struct Indexer<'a> {
     pub embedder: &'a dyn Embedder,
     /// Bundle paths to leave out.
     pub ignore: GlobSet,
+    /// How alike two entities must be to propose that they are one.
+    pub calibration: CalibrationConfig,
 }
 
 /// What a run did.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Build {
     /// Documents in the index now.
     pub documents: usize,
@@ -58,6 +64,12 @@ pub struct Build {
     pub embedded: usize,
     /// Edges that lead to no document.
     pub dangling: Vec<Dangling>,
+    /// Entities that may be one, for a maintainer to decide.
+    pub merges: Vec<Merge>,
+    /// Entities that are alike, but not enough to propose it.
+    pub similar: Vec<Similar>,
+    /// The names of those entities, by URN.
+    pub names: BTreeMap<String, String>,
     /// What there is to know about the documents that were read.
     #[serde(flatten)]
     pub report: BuildReport,
@@ -134,7 +146,8 @@ impl Indexer<'_> {
         let recorded = writer.documents()?;
         let drafts = self.drafts(root, &paths, &writer, &recorded, &mut build.report)?;
         let known = Known::of(&drafts);
-        let types = EdgeTypes::of_bundle(root)?;
+        let ontologies = definitions(root)?;
+        let types = EdgeTypes::of_bundle(root, &ontologies)?;
 
         let mut update = Update {
             writer: &writer,
@@ -159,7 +172,9 @@ impl Indexer<'_> {
         }
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
-            let dangling = rows.edges.iter().filter(|edge| edge.dst.is_none());
+            let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
+            let edges = rows.edges.iter().filter(to_document);
+            let dangling = edges.filter(|edge| edge.dst.is_none());
             build.dangling.extend(dangling.map(|edge| Dangling {
                 path: rows.meta.source.clone(),
                 edge_type: edge.edge_type.clone(),
@@ -167,13 +182,39 @@ impl Indexer<'_> {
             }));
             update.put(rows, &mut build)?;
         }
-        update.flush(&mut build)?;
+        update.flush()?;
+        update.entity_types(&ontologies)?;
+        self.merges(&writer, &mut build)?;
         build.documents = known.ids.len();
         let meta = self.index_meta(root, before, &known);
         build.built_at = meta.built_at;
         writer.put_index_meta(&meta)?;
         writer.commit()?;
         Ok(build)
+    }
+
+    /// Compares the entities, and proposes which two may be one.
+    fn merges(&self, writer: &Writer<'_>, build: &mut Build) -> Result<(), IngestError> {
+        let entities = writer.entities()?;
+        let found = compare(
+            &entities,
+            &writer.aliases()?,
+            &writer.references()?,
+            &self.calibration,
+        );
+        let recorded = writer.merges()?;
+        let merges = proposals(&found.proposals, recorded, self.extractor.indexed_at);
+        writer.put_merges(&merges)?;
+        build.similar = found.similar;
+        build.merges = merges;
+        let proposed = |merge: &Merge| merge.status == MergeStatus::Proposed;
+        build.merges.retain(proposed);
+        build.names = called(&entities);
+        let merges = build.merges.iter().flat_map(|m| [&m.kept, &m.merged]);
+        let similar = build.similar.iter().flat_map(|s| &s.entities);
+        let listed: BTreeSet<&String> = merges.chain(similar).collect();
+        build.names.retain(|urn, _| listed.contains(urn));
+        Ok(())
     }
 
     fn made_with_this_model(&self, before: &IndexMeta) -> bool {
@@ -358,9 +399,16 @@ impl Indexer<'_> {
             }),
         };
         let count = |text: &str| self.embedder.count_tokens(text);
-        let (sections, passages) = match from {
-            From::File(reading) => (sections(&reading), split(&reading, &context, &count)),
-            From::Index(rows) => (rows.sections, with_headers(rows.passages, &context, &count)),
+        let (sections, passages, names) = match from {
+            From::File(reading) => (
+                sections(&reading),
+                split(&reading, &context, &count),
+                names(&meta, &reading.document.projection),
+            ),
+            From::Index(rows) => {
+                let passages = with_headers(rows.passages, &context, &count);
+                (rows.sections, passages, rows.names)
+            },
         };
         DocRows {
             meta,
@@ -368,6 +416,8 @@ impl Indexer<'_> {
             sections,
             passages,
             vectors: Vec::new(),
+            names,
+            entity_vectors: Vec::new(),
         }
     }
 }
@@ -399,7 +449,8 @@ struct Update<'a> {
     comparable: bool,
     /// What the index held of documents that are now at another path.
     moved: BTreeMap<DocId, DocRows>,
-    /// Rows to write, each passage with its vector if it is known.
+    /// Rows to write, with the vectors that are known of their passages and
+    /// then of their entities.
     pending: Vec<(DocRows, Vec<Option<Vec<f32>>>)>,
     /// How many of those are not.
     missing: usize,
@@ -423,46 +474,75 @@ impl Update<'_> {
         } else {
             build.added += 1;
         }
-        // A passage whose text is the same has the same vector.
+        // A text that is the same has the same vector.
         let mut vectors: HashMap<String, Vec<f32>> = HashMap::new();
         if let Some(old) = old.filter(|_| self.comparable) {
-            let texts = old.passages.iter().map(mif_retrieval_core::Passage::text);
+            let texts = old.passages.iter().map(Passage::text);
             vectors.extend(texts.zip(old.vectors));
+            let texts = old.names.entities.into_iter().map(|entity| entity.text);
+            vectors.extend(texts.zip(old.entity_vectors));
         }
-        let known: Vec<_> = rows
-            .passages
-            .iter()
-            .map(|passage| vectors.get(&passage.text()).cloned())
+        let known: Vec<_> = texts(&rows)
+            .map(|text| vectors.get(&text).cloned())
             .collect();
-        self.missing += known.iter().filter(|vector| vector.is_none()).count();
+        let missing = |known: &[Option<Vec<f32>>]| known.iter().filter(|v| v.is_none()).count();
+        self.missing += missing(&known);
+        build.embedded += missing(&known[..rows.passages.len()]);
         self.pending.push((rows, known));
         if self.missing >= EMBED_AT_ONCE {
-            self.flush(build)?;
+            self.flush()?;
         }
         Ok(())
     }
 
     /// Embeds what is missing and writes everything pending.
-    fn flush(&mut self, build: &mut Build) -> Result<(), IngestError> {
+    fn flush(&mut self) -> Result<(), IngestError> {
         let texts: Vec<String> = self
             .pending
             .iter()
-            .flat_map(|(rows, known)| rows.passages.iter().zip(known))
+            .flat_map(|(rows, known)| texts(rows).zip(known))
             .filter(|(_, vector)| vector.is_none())
-            .map(|(passage, _)| passage.text())
+            .map(|(text, _)| text)
             .collect();
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        build.embedded += texts.len();
         let mut new = self.embedder.embed_passages(&texts)?.into_iter();
         for (mut rows, known) in self.pending.drain(..) {
             // One too few is refused when the rows are written.
-            rows.vectors = known
+            let mut vectors = known
                 .into_iter()
-                .filter_map(|vector| vector.or_else(|| new.next()))
-                .collect();
+                .filter_map(|vector| vector.or_else(|| new.next()));
+            rows.vectors = vectors.by_ref().take(rows.passages.len()).collect();
+            rows.entity_vectors = vectors.collect();
             self.writer.put_rows(&rows)?;
         }
         self.missing = 0;
         Ok(())
     }
+
+    /// Writes the entity types of `ontologies`, if they are not the same.
+    fn entity_types(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<(), IngestError> {
+        let (types, aliases) = types(ontologies);
+        let mut old = self.writer.entity_types()?;
+        old.retain(|_| self.comparable);
+        let missing: Vec<&TypeText> = types
+            .iter()
+            .filter(|t| old.iter().all(|(old, _)| old != *t))
+            .collect();
+        let texts: Vec<&str> = missing.iter().map(|t| t.text.as_str()).collect();
+        let vectors = self.embedder.embed_passages(&texts)?;
+        let mut all: Vec<_> = missing.into_iter().cloned().zip(vectors).collect();
+        old.retain(|(old, _)| types.contains(old));
+        all.extend(old);
+        all.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(self.writer.put_entity_types(&all, &aliases)?)
+    }
+}
+
+/// The texts of a document that have a vector: passages, and then entities.
+fn texts(rows: &DocRows) -> impl Iterator<Item = String> {
+    let passages = rows.passages.iter().map(Passage::text);
+    passages.chain(rows.names.entities.iter().map(|entity| entity.text.clone()))
 }

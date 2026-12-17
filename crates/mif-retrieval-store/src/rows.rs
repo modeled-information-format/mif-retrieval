@@ -1,10 +1,13 @@
 //! All that the index holds of one document, for the indexer: it compares this
 //! with what the index should hold, and writes it when they differ.
 
-use mif_retrieval_core::{DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Passage, Section};
+use mif_retrieval_core::{
+    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Names, Passage, Section,
+};
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde_json::Value;
 
+use crate::entities::vector;
 use crate::meta::{doc_meta, instant, maybe, parsed, read_index_meta, stored};
 use crate::{StoreError, Writer};
 
@@ -21,6 +24,10 @@ pub struct DocRows {
     pub passages: Vec<Passage>,
     /// The vector of each passage.
     pub vectors: Vec<Vec<f32>>,
+    /// What it names.
+    pub names: Names,
+    /// The vector of each entity it names.
+    pub entity_vectors: Vec<Vec<f32>>,
 }
 
 impl DocRows {
@@ -35,6 +42,7 @@ impl DocRows {
             && sorted(&self.edges) == sorted(&other.edges)
             && self.sections == other.sections
             && self.passages == other.passages
+            && self.names == other.names
     }
 }
 
@@ -132,19 +140,19 @@ impl Writer<'_> {
                     header: row.get("header")?,
                     body: row.get("body")?,
                 };
-                let bytes: Vec<u8> = row.get("vector")?;
-                let (numbers, _) = bytes.as_chunks::<4>();
-                let vector: Vec<f32> = numbers.iter().map(|b| f32::from_le_bytes(*b)).collect();
-                Ok((passage, vector))
+                Ok((passage, vector(row)?))
             },
         )?;
         let (passages, vectors) = passages.into_iter().unzip();
+        let (names, entity_vectors) = self.names(id)?;
         Ok(Some(DocRows {
             meta,
             edges,
             sections,
             passages,
             vectors,
+            names,
+            entity_vectors,
         }))
     }
 
@@ -153,6 +161,7 @@ impl Writer<'_> {
         let id = &rows.meta.id;
         self.put_doc(&rows.meta)?;
         self.put_edges(id, &rows.edges, rows.meta.indexed_at)?;
+        self.put_names(id, &rows.names, &rows.entity_vectors)?;
         self.put_text(id, &rows.sections, &rows.passages, &rows.vectors)
     }
 
@@ -189,7 +198,7 @@ impl Writer<'_> {
     }
 
     /// What `read` makes of each row that `sql` finds for `id`.
-    fn all<T>(
+    pub(crate) fn all<T>(
         &self,
         sql: &str,
         id: &DocId,

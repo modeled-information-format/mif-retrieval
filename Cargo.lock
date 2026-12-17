@@ -1566,6 +1566,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "globset",
+ "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
  "mif-retrieval-eval",
@@ -1602,6 +1603,7 @@ dependencies = [
  "chrono",
  "globset",
  "mif-embed",
+ "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
  "mif-retrieval-ingest",

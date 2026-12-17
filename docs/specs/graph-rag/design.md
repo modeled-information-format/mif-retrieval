@@ -542,6 +542,18 @@ tokens, within every configured model's input limit except MiniLM's 256;
 the MiniLM baseline (phase 0 only) embeds `Passage.text` unchanged, as
 `mif-store` does.
 
+**Entities.** A document with an `entity` block defines an entity: its URN is
+`entity.entity_id` when that is a `urn:mif:` URN, else the document's own
+identifier. Each item of `entities[]` names one (`defined = 0`). `aliases` holds,
+with its kind, every name an entity or document goes by: `name`, `title`,
+`alias` (the document's `aliases[]` and the entity's), `exemplar`, and for an
+entity type `type-name`, `type-alias`, or `type-exemplar`, whose target is
+the type's name. The target of a title or alias is the entity that the document
+defines, else the document. The embedding text is the name, the aliases, and
+the definition (the entity's `definition`, `intent`, or `summary`, else the
+document's `summary`), joined by newlines; for an entity that is only named, it
+is the name.
+
 **Entity linking and merge proposals** (Requirements 6.1, 6.2, 18). Exact
 alias matches link at tier `AutoClassifyEligible`. Otherwise the query or
 mention is embedded and compared with every entity type's `embedding_doc()`
@@ -551,18 +563,47 @@ classifies the best match with the index's `CalibrationConfig`. A match at
 tier 1 between two distinct entities is written to `entity_merges` with status
 `proposed` and its evidence; nothing merges until
 `mif-retrieval entities accept <merge-id>` sets it `accepted` (D25);
-`mif-retrieval entities unmerge <merge-id>` reverses an accepted merge. Lower
+`mif-retrieval entities unmerge <merge-id>` reverses an accepted merge, or
+turns a proposal down so that it is not made again. Lower
 tiers are listed in the build report for review.
 
+Only entities of one type are compared, since things of two types are two
+things, and so are two entities of which one's document refers to the other.
+An entity that a document defines stands for its URN before one that is only
+named, and then the one from the first document by identifier. `kept` is the
+defined one, else the first URN in UTF-16 order, so that merges cannot run in a
+circle. The merge identifier is made from the two URNs. Every run proposes
+again: a proposal that no longer matches goes, and one that was accepted or
+reversed stays as it is. A merge changes no other row: readers follow `merged`
+to `kept` while its status is `accepted`, so reversing it restores both
+entities and their edges (Requirement 18.3). What a maintainer decided is kept
+in the index file alone, and is lost with it.
+
 **Calibration.** The defaults are `mif-ontology`'s (0.85 floor and 0.05 margin
-for tier 1, 0.60 for tier 2). `mif-retrieval-eval calibrate` recalibrates them
-per embedding model with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
-method, ported into this repository because `mif-rh`'s `CalibrationSample` is
-non-exhaustive and is built only from stamped findings. Its labels are the
-gold items' entity links that the owner accepted in review (task 0.4.5); its
-targets are `mif-rh`'s defaults, top-1 precision 0.95 for tier 1 and a
-gold-in-candidates rate of 0.5 for tier 2. The output is a
-`mif_ontology::CalibrationConfig` stored beside `models.toml`.
+for tier 1, 0.60 for tier 2). `mif-retrieval eval calibrate` recalibrates them
+per embedding model, from the gold items' entity links that the owner accepted
+in review (task 0.4.5), with the grid sweep of `mif-rh`'s `stamped-quantile-v1`
+and its targets: 0.95 of the links at tier 1 right, and a right candidate for
+0.5 of the mentions at tier 2. It is written here because `mif-rh`'s
+`CalibrationSample` is non-exhaustive and built only from stamped findings.
+Accepted links are not enough as they are: each has the entity's exact name, so
+each is right, and the sweep sets every threshold to 0. So the method,
+`accepted-links-v1`, differs:
+
+- Each link gives four samples. The mention is taken as it is, and as a person
+  may write it: without the label before a colon, in lower case. Each is
+  compared with all entities, and with all but the right one, where the most
+  similar is wrong.
+- Of the tier 1 thresholds that let the same number through, the highest floor
+  and then the highest margin win, since being stricter costs nothing.
+- Tier 2's target is measured on what it adds to tier 1. Half of all samples
+  lack the right entity, so measured on all it would hold at a floor of 0.
+
+The result is a `mif_ontology::CalibrationConfig` beside `models.toml`, as
+`calibration.json`; the built-in models have theirs built in. One for another
+embedding model than the index's is not used, and the defaults apply. The
+labels are of names against entities, not of two entities that are one, so for
+merge proposals no threshold is below its default.
 
 ### Models (satisfies Requirements 3.4, 5)
 
@@ -681,10 +722,15 @@ CREATE TABLE edges (origin_doc TEXT NOT NULL, origin TEXT NOT NULL, ord INTEGER 
 CREATE INDEX edges_src_type ON edges (src_id, type);
 CREATE INDEX edges_dst_type ON edges (dst_id, type);
 CREATE INDEX edges_dangling ON edges (dst_raw) WHERE dst_id IS NULL;
-CREATE TABLE entities (urn TEXT PRIMARY KEY, entity_type TEXT NOT NULL, name TEXT NOT NULL,
-  source_doc TEXT);
+CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
+  name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));
+CREATE INDEX entities_source ON entities (source_doc);
+CREATE TABLE entity_types (ontology_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (ontology_id, name));
 CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
-  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target));
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target, source_doc));
+CREATE INDEX aliases_source ON aliases (source_doc);
 CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
   tokenize = 'unicode61');
 CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
@@ -707,9 +753,13 @@ PRAGMA user_version = 1;
 Passages and aliases have an `INTEGER PRIMARY KEY`, so their row identifiers,
 which the full-text tables point at, survive `VACUUM`. The triggers keep the
 external-content full-text tables in step with every insert, delete, and
-update (Requirement 2.6). `entities.source_doc` and `aliases.source_doc` name
-the document an entity or alias came from, so a removed document's entity
-rows and aliases are deleted with it.
+update (Requirement 2.6).
+
+`entities` and `aliases` hold what each document says, in `source_doc`: two
+documents that name one entity have a row each. So removing a document takes
+away only what it said, and a principal learns an entity's name and aliases
+only from documents in their scopes. An entity type and its aliases come from
+an ontology, which has no document, so `aliases.source_doc` is null for them.
 
 Instants are stored in UTC with six fractional digits, so that text order is
 time order; a year past 9999 is stored as the end of 9999. `lapses_at` is `recorded_at`, else `created`, plus `ttl`: a query

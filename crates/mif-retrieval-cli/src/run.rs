@@ -106,7 +106,7 @@ const PAIRS: [(&str, &str); 4] = [
 ];
 
 /// The built-in models with `name` as the embedder.
-fn models(name: &str) -> Result<Models, ModelError> {
+pub fn models(name: &str) -> Result<Models, ModelError> {
     Models::built_in()?.with_embedder(name)
 }
 
@@ -489,10 +489,10 @@ fn mebibytes(bytes: u64) -> f64 {
 }
 
 /// A folder of this process's own, removed when dropped.
-struct Scratch(PathBuf);
+pub struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Self, EvalError> {
+    pub fn new() -> Result<Self, EvalError> {
         let path = std::env::temp_dir().join(format!("mif-retrieval-eval-{}", std::process::id()));
         std::fs::create_dir(&path).map_err(|source| EvalError::Io {
             path: path.display().to_string(),

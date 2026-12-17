@@ -8,6 +8,7 @@
 
 mod arms;
 mod bm25;
+mod calibrate;
 mod config;
 mod corpus;
 mod error;
@@ -30,6 +31,7 @@ pub use arms::{
     Arm, Asked, Bm25Arm, CONTEXT_TOKENS, DEPTH, Found, GraphTrace, Ranking, StoreArm, StoreIndex,
 };
 pub use bm25::{Bm25, Hit, estimate_tokens};
+pub use calibrate::{LinkSample, sweep};
 pub use config::{AllowList, CorpusRules, EdgeRule, GoldLock, LockedCorpus, PluginLock};
 pub use corpus::{Corpus, CorpusDoc, require_checkout};
 pub use error::EvalError;

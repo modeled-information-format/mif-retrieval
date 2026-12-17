@@ -35,10 +35,15 @@ CREATE TABLE edges (origin_doc TEXT NOT NULL, origin TEXT NOT NULL, ord INTEGER 
 CREATE INDEX edges_src_type ON edges (src_id, type);
 CREATE INDEX edges_dst_type ON edges (dst_id, type);
 CREATE INDEX edges_dangling ON edges (dst_raw) WHERE dst_id IS NULL;
-CREATE TABLE entities (urn TEXT PRIMARY KEY, entity_type TEXT NOT NULL, name TEXT NOT NULL,
-  source_doc TEXT);
+CREATE TABLE entities (urn TEXT NOT NULL, source_doc TEXT NOT NULL, entity_type TEXT,
+  name TEXT NOT NULL, defined INTEGER NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (urn, source_doc));
+CREATE INDEX entities_source ON entities (source_doc);
+CREATE TABLE entity_types (ontology_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+  dim INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (ontology_id, name));
 CREATE TABLE aliases (id INTEGER PRIMARY KEY, alias TEXT NOT NULL, target TEXT NOT NULL,
-  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target));
+  kind TEXT NOT NULL, source_doc TEXT, UNIQUE (alias, target, source_doc));
+CREATE INDEX aliases_source ON aliases (source_doc);
 CREATE VIRTUAL TABLE alias_fts USING fts5(alias, content='aliases', content_rowid='id',
   tokenize = 'unicode61');
 CREATE TRIGGER aliases_ai AFTER INSERT ON aliases BEGIN
