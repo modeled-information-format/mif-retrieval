@@ -16,7 +16,7 @@ phase whose gate fails does not start the next one.
 | Path | Holds |
 |---|---|
 | `crates/mif-retrieval-core` | Shared types, kebab-case normalization, target resolution, the edge reader |
-| `crates/mif-retrieval-models` | Embedders and rerankers |
+| `crates/mif-retrieval-models` | Search models: embedders and rerankers, which score text and generate none |
 | `crates/mif-retrieval-ingest` | Documents to index rows |
 | `crates/mif-retrieval-store` | The SQLite index |
 | `crates/mif-retrieval-graph` | Traversal and personalized PageRank |

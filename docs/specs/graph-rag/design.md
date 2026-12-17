@@ -126,7 +126,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D1 | Code and plan live in a new repository, `mif-retrieval`, instantiated from `mif-repo-template` with Copier, following `mif-release`'s workspace conventions | Owner |
 | D2 | `mif-retrieval` owns its whole index schema (its own file, default `.mif/retrieval.db`) with its own `user_version` migrations. `mif-store` and `mif-mcp` stay unchanged | Owner |
 | D3 | SQLite is the only backend on every tier. No PostgreSQL or Aurora | Owner |
-| D8 | Runtime models are local candle models. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
+| D8 | The search models, an embedder (text to vectors) and a reranker (relevance scores), run locally in candle. Neither generates text. Amazon Bedrock models are an option of the scale tiers only (scale design) | Owner |
 | D9 | Default embedding model `Alibaba-NLP/gte-modernbert-base` (768 dimensions); `Qwen/Qwen3-Embedding-0.6B` truncated to 512 dimensions selectable; `sentence-transformers/all-MiniLM-L6-v2` kept as the phase 0 baseline | Owner |
 | D10 | Rerankers: `Qwen/Qwen3-Reranker-0.6B` and the small fallback `cross-encoder/ms-marco-MiniLM-L-6-v2`. Phase 1 measures both at 50, 20, and 10 candidates and adopts the reranker and candidate count with the best single-hop recall@10 that meet the 800 ms warm budget | Owner |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
