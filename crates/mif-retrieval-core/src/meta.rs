@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{DocId, Instant, Scope, Window};
+use crate::{DocId, Instant, Scope, Window, parse_duration};
 
 /// A document's metadata: one row of `doc_meta`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +86,30 @@ impl DocMeta {
         }
         .intersect(&bound(self.lapses_at))
     }
+
+    /// How much of its strength the document has at `at`, from 0 to 1, or none
+    /// when it does not decay. One whose decay lacks a parameter does not.
+    pub fn strength(&self, at: Instant) -> Option<f64> {
+        let since = [
+            self.last_reinforced,
+            self.last_accessed,
+            self.recorded_at,
+            self.created,
+        ];
+        let since = since.into_iter().flatten().max()?;
+        let age = (at.0 - since.0).as_seconds_f64().max(0.0);
+        // In units of the authored duration, which must not be zero.
+        let age_in = |duration: &Option<String>| {
+            let unit = parse_duration(duration.as_deref()?)?.as_seconds_f64();
+            (unit > 0.0).then(|| age / unit)
+        };
+        match self.decay_model.as_deref()? {
+            "exponential" => Some((-age_in(&self.half_life)?).exp2()),
+            "linear" => Some((1.0 - age_in(&self.ttl)?).max(0.0)),
+            "step" => Some(if age_in(&self.ttl)? < 1.0 { 1.0 } else { 0.0 }),
+            _ => None,
+        }
+    }
 }
 
 /// What an index says about how it was built (Requirement 1.7).
@@ -148,5 +172,63 @@ impl Passage {
             return self.body.clone();
         }
         format!("{}\n{}", self.header, self.body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strength on 2026-03-02 of a document recorded 60 days before.
+    fn strength(temporal: &[(&str, &str)]) -> Option<f64> {
+        let mut doc = serde_json::json!({
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "acl_scope": "local/_local",
+            "source": "a.md",
+            "created": "2020-01-01T00:00:00Z",
+            "recorded_at": "2026-01-01T00:00:00Z",
+            "content_hash": "h",
+            "pii_findings": 0,
+            "indexed_at": "2026-01-01T00:00:00Z",
+        });
+        for (key, value) in temporal {
+            doc[key] = (*value).into();
+        }
+        let doc: DocMeta = serde_json::from_value(doc).unwrap();
+        doc.strength(Instant::parse("2026-03-02").unwrap())
+    }
+
+    #[test]
+    fn each_decay_model_has_its_strength() {
+        for (model, unit, value, expected) in [
+            ("exponential", "half_life", "P30D", Some(0.25)),
+            ("linear", "ttl", "P80D", Some(0.25)),
+            ("linear", "ttl", "P50D", Some(0.0)),
+            ("step", "ttl", "P61D", Some(1.0)),
+            ("step", "ttl", "P60D", Some(0.0)),
+            // These do not decay: they lack what their model needs.
+            ("exponential", "ttl", "P30D", None),
+            ("exponential", "half_life", "P0D", None),
+            ("linear", "ttl", "soon", None),
+            ("none", "half_life", "P30D", None),
+        ] {
+            let found = strength(&[("decay_model", model), (unit, value)]);
+            assert_eq!(found, expected, "{model} {value}");
+        }
+        assert_eq!(strength(&[("half_life", "P30D")]), None);
+    }
+
+    #[test]
+    fn decay_starts_again_when_reinforced_or_accessed_and_not_before() {
+        for (key, date, expected) in [
+            ("last_reinforced", "2026-01-31T00:00:00Z", 0.5),
+            ("last_accessed", "2026-03-02T00:00:00Z", 1.0),
+            ("last_accessed", "2030-01-01T00:00:00Z", 1.0),
+            ("last_accessed", "2025-01-01T00:00:00Z", 0.25),
+        ] {
+            let decay = [("decay_model", "exponential"), ("half_life", "P30D")];
+            let found = strength(&[decay[0], decay[1], (key, date)]);
+            assert_eq!(found, Some(expected), "{key} {date}");
+        }
     }
 }

@@ -326,6 +326,9 @@ weights become the default.
 - **Trust factor** (switchable): `verified` 1.0, `user_stated` 0.95,
   `high_confidence` 0.9, `moderate_confidence` 0.75, `low_confidence` 0.5,
   `uncertain` 0.3, absent 0.75.
+- A factor multiplies the score that orders the list: the reranker's when
+  reranking is on, else the fused one. A reranked document stays ahead of
+  those that were not reranked.
 - **Retired release records** (Requirement 9.5): `valid_until` is set to the
   release manifest's `release.date`, the committer date of the source commit.
 - **Edge validity:** an edge is valid at `at` when both endpoints are valid at
@@ -473,6 +476,8 @@ arguments override both.
 | Paths left out | none | `ignore` | `--ignore`, added to those |
 | Personal data | `off` | `pii.check` | `--pii-check` |
 | Scopes that a search may read | `local/_local`, `local/_shared` | `principal.scopes` | `--scope`, instead of those |
+| Documents to rerank (0, 10, or 20) | 0 | `rerank_candidates` | `--rerank-candidates` |
+| Reranker | the one `models.toml` selects | `reranker` (its name there) | `--reranker` |
 
 `$XDG_CONFIG_HOME` is `~/.config` and `$XDG_DATA_HOME` is `~/.local/share`
 unless set. A new index and its folder are for the user alone, since they hold
@@ -571,7 +576,7 @@ pub trait Reranker: Send + Sync {
 | `GteModernBert` | `candle_transformers::models::modernbert::ModernBert`; pooling read from the model's `1_Pooling/config.json` at the pinned revision; L2-normalized; 768 dimensions |
 | `MiniLm` | Wraps `mif_embed::Embedder` unchanged, for the phase 0 baseline; its files are put in the cache first, without a login, because `mif-embed` would send one, and a commit other than the one in `models.toml` is refused |
 | `Qwen3Reranker` | `candle_transformers::models::qwen3::ModelForCausalLM`; prompt template copied verbatim from the model card at the pinned revision; score = softmax of the `yes` and `no` logits at the last position |
-| `MiniLmCrossEncoder` | `candle_transformers::models::bert::BertModel` with the checkpoint's `classifier` linear layer applied to the pooled output; score = that logit |
+| `MiniLmCrossEncoder` | `candle_transformers::models::bert::BertModel` with the checkpoint's `classifier` linear layer applied to the pooled output; score = the logistic function of that logit |
 
 **Using Qwen3 in candle 0.11.** `qwen3::Model::forward` takes `&mut self` and
 appends to a key-value cache on every call; `Model::clear_kv_cache` is not
@@ -595,6 +600,12 @@ candle implementation has a reference test: vectors (or scores) computed once
 by the model's published Python reference for 20 fixed texts are committed,
 and the Rust output must reach cosine similarity of at least 0.999 with each
 (scores within 1e-3).
+
+A reranker's score is from 0 to 1, so that a factor below 1 lowers it:
+`MiniLmCrossEncoder` gives a logit, which may be negative, and the logistic
+function of it is the score. A reranker runs on a thread of its own, one
+question after another, since a model cannot be stopped halfway. A question
+that has waited 5 s gets the fused order, and is not read afterwards.
 
 **Speed on a processor.** Embedders and rerankers run one text on each
 processor core, not batches spread over all cores, so nothing is padded and no

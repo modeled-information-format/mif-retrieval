@@ -42,7 +42,7 @@ pub trait Reranker: Send + Sync {
     /// The repository and revision of the model.
     fn id(&self) -> &ModelId;
 
-    /// The score of each passage, in their order; higher is better. Scores of
-    /// different rerankers cannot be compared.
+    /// The score of each passage from 0 to 1, in their order; higher is better.
+    /// Scores of different rerankers cannot be compared.
     fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError>;
 }
