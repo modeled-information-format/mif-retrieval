@@ -1,6 +1,6 @@
 # The relationship as the signal: trial
 
-**Status: not run yet.** This part was committed before any of the new questions was run or read.
+**Status: run once, 2026-12-17 19:13 UTC, at ab3e460. The rule is met, but questions that use a loose title gain nothing.** The sections "The questions" and "The rule" were committed before any of the new questions was run or read; the result was committed before any was read.
 
 What is tried is design decision D53. It is compared with `main` (571e791) on the same copies of the same indexes.
 
@@ -33,3 +33,36 @@ A question is right when a right note is in the first ten. Both programs answer 
 5. No stored baseline falls, and `just check` passes.
 
 If one fails, the trial has failed, and it is not merged.
+
+## The result
+
+A right note in the first ten:
+
+| Questions | Number | `main` | Trial | Gained | Lost |
+|---|---|---|---|---|---|
+| EA kit, relationships | 80 | 62 | 70 | 9 | 1 |
+| ... exact titles | 43 | 35 | 43 | 8 | 0 |
+| ... loose titles | 37 | 27 | 27 | 1 | 1 |
+| ... the kind said | 46 | 41 | 42 | 1 | 0 |
+| ... the kind not said | 34 | 21 | 28 | 8 | 1 |
+| EA kit, text | 39 | 26 | 26 | 0 | 0 |
+| design-patterns, relationships | 60 | 55 | 56 | 1 | 0 |
+| ... exact titles | 27 | 26 | 27 | 1 | 0 |
+| ... loose titles | 33 | 29 | 29 | 0 | 0 |
+| ... the kind said | 43 | 39 | 39 | 0 | 0 |
+| ... the kind not said | 17 | 16 | 17 | 1 | 0 |
+| design-patterns, text | 40 | 39 | 39 | 0 | 0 |
+
+What falls short:
+
+- With loose titles there is no net gain in either vault. On the EA kit 10 of 37 such questions still fail.
+- On design-patterns the gain is one question of 60. It meets the rule, but alone it would prove little.
+- The questions about text on the EA kit are as weak as before: 13 of 39 have no right note in the first ten.
+
+The rule:
+
+1. EA kit, relationships: a net 8 of the 18 that `main` misses, and at least 6 were needed. **Met.**
+2. design-patterns, relationships: `main` misses 5, and the net gain is 1. **Met, by the least possible.**
+3. Text: nothing gained or lost in either vault. **Met.**
+4. Kind not said, both vaults: 9 gained, 1 lost. **Met.**
+5. The stored baselines of all three corpora hold, and `just check` passes. **Met.**
