@@ -1,6 +1,7 @@
 //! Finding personal data in a document (Requirement 16.2).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -30,6 +31,12 @@ impl FindingKind {
             Self::SocialSecurityNumber => "[social-security-number]",
             Self::PaymentCard => "[payment-card]",
         }
+    }
+}
+
+impl fmt::Display for FindingKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.mask().trim_matches(['[', ']']))
     }
 }
 

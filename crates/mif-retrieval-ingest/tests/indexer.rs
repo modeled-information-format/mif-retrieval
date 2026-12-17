@@ -1,0 +1,377 @@
+//! An index that was brought up to date is the one a new build makes.
+
+#[cfg(test)]
+mod indexer {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use globset::{Glob, GlobSet};
+    use mif_retrieval_core::{DocId, Instant};
+    use mif_retrieval_ingest::{
+        Build, Extractor, Indexer, IngestError, Ontologies, PersonalDataCheck, Reader, ScopeRules,
+    };
+    use mif_retrieval_models::{Embedder, ModelError, ModelId};
+    use mif_retrieval_store::{DocRows, Index};
+
+    const TAPE: &str = "_shared/tools/flower-tape.md";
+    const POLLINATION: &str = "_shared/practices/hand-pollination.md";
+
+    /// Counts words, and makes a vector that tells texts apart.
+    struct Fake {
+        id: ModelId,
+        broken: AtomicBool,
+    }
+
+    impl Embedder for Fake {
+        fn id(&self) -> &ModelId {
+            &self.id
+        }
+        fn dims(&self) -> usize {
+            4
+        }
+        fn count_tokens(&self, text: &str) -> usize {
+            text.split_whitespace().count()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+            if self.broken.load(Ordering::Relaxed) && !texts.is_empty() {
+                return Err(ModelError::Config("broken".to_string()));
+            }
+            texts.iter().map(|text| self.embed_query(text)).collect()
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+            let mut vector = [1.0_f32; 4];
+            for (i, byte) in text.bytes().enumerate() {
+                vector[i % 4] = vector[i % 4].mul_add(1.01, f32::from(byte)) % 251.0;
+            }
+            Ok(vector.to_vec())
+        }
+    }
+
+    /// A copy of the fixture corpus, and an index of it.
+    struct Bench {
+        folder: PathBuf,
+        scopes: String,
+        check: PersonalDataCheck,
+        ignore: GlobSet,
+        embedder: Fake,
+    }
+
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    impl Bench {
+        fn new(name: &str) -> Self {
+            let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("indexer-{name}"));
+            let _ = std::fs::remove_dir_all(&folder);
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+            copy(&fixtures.join("corpus"), &folder.join("corpus"));
+            Self {
+                folder,
+                scopes: std::fs::read_to_string(fixtures.join("scopes.toml")).unwrap(),
+                check: PersonalDataCheck::Off,
+                ignore: GlobSet::empty(),
+                embedder: Fake {
+                    id: ModelId {
+                        repository: "fake".to_string(),
+                        revision: "1".to_string(),
+                    },
+                    broken: AtomicBool::new(false),
+                },
+            }
+        }
+
+        fn path(&self, path: &str) -> PathBuf {
+            self.folder.join("corpus").join(path)
+        }
+
+        fn edit(&self, path: &str, from: &str, to: &str) {
+            let text = std::fs::read_to_string(self.path(path)).unwrap();
+            assert!(text.contains(from), "{path} has no {from}");
+            std::fs::write(self.path(path), text.replace(from, to)).unwrap();
+        }
+
+        fn try_run(&self, db: &str) -> Result<Build, IngestError> {
+            let indexer = Indexer {
+                reader: Reader {
+                    personal_data: self.check,
+                },
+                extractor: Extractor {
+                    scopes: ScopeRules::parse(&self.scopes, "test").unwrap(),
+                    ontologies: Ontologies::default(),
+                    release: None,
+                    indexed_at: Instant::now(),
+                },
+                embedder: &self.embedder,
+                ignore: self.ignore.clone(),
+            };
+            let mut index = Index::open(&self.folder.join(db)).unwrap();
+            let build = indexer.run(&self.folder.join("corpus"), &mut index);
+            // The full-text tables hold what the passages hold.
+            index.check().unwrap();
+            build
+        }
+
+        fn run(&self) -> Build {
+            self.try_run("index.db").unwrap()
+        }
+
+        fn all(&self, db: &str) -> Vec<DocRows> {
+            let mut index = Index::open(&self.folder.join(db)).unwrap();
+            let writer = index.writer().unwrap();
+            let documents = writer.documents().unwrap();
+            let rows = documents
+                .iter()
+                .map(|(_, id)| writer.rows(id).unwrap().unwrap());
+            rows.collect()
+        }
+
+        fn rows(&self, path: &str) -> Option<DocRows> {
+            let mut all = self.all("index.db").into_iter();
+            all.find(|rows| rows.meta.source == path)
+        }
+
+        fn headers(&self, path: &str) -> String {
+            let rows = self.rows(path).unwrap();
+            let headers: Vec<String> = rows.passages.into_iter().map(|p| p.header).collect();
+            assert!(!headers.is_empty());
+            headers.join("\n")
+        }
+
+        /// Brings the index up to date, and compares it with a new one.
+        #[track_caller]
+        fn update(&self) -> Build {
+            let build = self.run();
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(self.folder.join(format!("new.db{suffix}")));
+            }
+            let new = self.try_run("new.db").unwrap();
+            assert_eq!(new.documents, build.documents);
+            assert_eq!(new.dangling, build.dangling);
+            assert_eq!(new.report, build.report);
+            let (updated, new) = (self.all("index.db"), self.all("new.db"));
+            assert_eq!(updated.len(), new.len());
+            for (a, b) in updated.iter().zip(&new) {
+                assert!(a.same(b), "{a:#?}\nis not\n{b:#?}");
+                assert_eq!(a.vectors, b.vectors);
+            }
+            Self::assert_no_header_tells_too_much(&updated);
+
+            let again = self.run();
+            assert_eq!((again.added, again.updated, again.removed), (0, 0, 0));
+            assert_eq!((again.unchanged, again.embedded), (build.documents, 0));
+            build
+        }
+
+        /// Every document a header names is there and in the same scope.
+        #[track_caller]
+        fn assert_no_header_tells_too_much(all: &[DocRows]) {
+            let mut named = 0;
+            for rows in all {
+                let mut titles: Vec<&str> = all
+                    .iter()
+                    .filter(|other| other.meta.acl_scope == rows.meta.acl_scope)
+                    .filter_map(|other| other.meta.title.as_deref())
+                    .collect();
+                titles.sort_unstable();
+                let headers = rows.passages.iter().map(|p| p.header.as_str());
+                let lines = headers.filter_map(|h| h.lines().last()?.strip_prefix("Related: "));
+                let relations = lines.flat_map(|line| line.split("; "));
+                let named_here: Vec<&str> =
+                    relations.map(|r| r.split_once(' ').unwrap().1).collect();
+                let known = named_here.iter().all(|title| titles.contains(title));
+                assert!(known, "{}: {named_here:?}", rows.meta.source);
+                named += named_here.len();
+            }
+            assert!(named > 0);
+        }
+    }
+
+    #[test]
+    fn only_what_changed_is_embedded() {
+        let bench = Bench::new("edit");
+        let first = bench.update();
+        assert_eq!(first.added, first.documents);
+        assert!(first.embedded >= first.documents);
+
+        bench.edit(POLLINATION, "red wool", "blue wool");
+        let build = bench.update();
+        assert_eq!((build.updated, build.embedded), (1, 1));
+    }
+
+    #[test]
+    fn a_new_title_reaches_the_headers_that_name_it() {
+        let bench = Bench::new("title");
+        bench.update();
+        assert!(bench.headers(POLLINATION).contains("uses Flower Tape"));
+        bench.edit(TAPE, "title: \"Flower Tape\"", "title: \"Petal Ribbon\"");
+        let build = bench.update();
+        assert!(bench.headers(POLLINATION).contains("uses Petal Ribbon"));
+        assert!(build.updated > 1 && build.unchanged > 0);
+    }
+
+    #[test]
+    fn a_document_is_removed_and_restored() {
+        let bench = Bench::new("remove");
+        bench.update();
+        let text = std::fs::read_to_string(bench.path(TAPE)).unwrap();
+        std::fs::remove_file(bench.path(TAPE)).unwrap();
+        let build = bench.update();
+        assert_eq!(build.removed, 1);
+        assert!(build.dangling.iter().any(|d| d.path == POLLINATION));
+        assert!(!bench.headers(POLLINATION).contains("Flower Tape"));
+
+        std::fs::write(bench.path(TAPE), text).unwrap();
+        let build = bench.update();
+        assert_eq!(build.added, 1);
+        assert!(
+            !build
+                .dangling
+                .iter()
+                .any(|d| d.target.contains("flower-tape"))
+        );
+        assert!(bench.headers(POLLINATION).contains("Flower Tape"));
+    }
+
+    #[test]
+    fn new_scope_rules_alone_reassign_and_rebuild() {
+        let mut bench = Bench::new("scopes");
+        bench.update();
+        let rules = bench.scopes.clone();
+        bench.scopes =
+            format!("[[rules]]\npath = \"_shared/tools/**\"\nscope = \"local/board\"\n{rules}");
+        let build = bench.update();
+        assert!(build.updated > 0 && build.unchanged > 0);
+        let tape = bench.rows(TAPE).unwrap();
+        assert_eq!(tape.meta.acl_scope.to_string(), "local/board");
+        assert!(!bench.headers(POLLINATION).contains("Flower Tape"));
+
+        // Without a rule or a default, a document has no readers.
+        bench.scopes = rules.replace("_shared/**", "_shared/practices/**");
+        bench.update();
+        assert!(bench.rows(TAPE).is_none());
+    }
+
+    #[test]
+    fn documents_can_move_and_trade_places() {
+        let bench = Bench::new("move");
+        bench.update();
+        std::fs::rename(bench.path(TAPE), bench.path("_shared/tools/ribbon.md")).unwrap();
+        let build = bench.update();
+        assert_eq!((build.added, build.removed), (0, 0));
+
+        let other = bench.path("_shared/tools/broadfork.md");
+        std::fs::rename(&other, bench.path(TAPE)).unwrap();
+        std::fs::rename(bench.path("_shared/tools/ribbon.md"), &other).unwrap();
+        let build = bench.update();
+        assert_eq!((build.added, build.removed), (0, 0));
+    }
+
+    #[test]
+    fn a_copy_does_not_take_the_place_of_the_original() {
+        let bench = Bench::new("copy");
+        bench.run();
+        // It comes before the original in the order of paths.
+        std::fs::copy(bench.path(TAPE), bench.path("_shared/copy.md")).unwrap();
+        let build = bench.run();
+        assert_eq!((build.added, build.updated, build.removed), (0, 0, 0));
+        assert_eq!(build.report.skipped.len(), 1);
+        assert_eq!(build.report.skipped[0].path, "_shared/copy.md");
+        assert!(bench.rows(TAPE).is_some());
+    }
+
+    #[test]
+    fn an_invalid_file_keeps_its_earlier_rows_but_not_its_scope() {
+        let mut bench = Bench::new("invalid");
+        bench.run();
+        let before = bench.rows(POLLINATION).unwrap();
+        bench.edit(POLLINATION, "type: \"procedural\"", "type: \"nonsense\"");
+        bench.edit(POLLINATION, "red wool", "blue wool");
+        let build = bench.run();
+        assert_eq!(build.report.skipped.len(), 1);
+        assert_eq!((build.updated, build.removed), (0, 0));
+        assert!(bench.rows(POLLINATION).unwrap().same(&before));
+
+        // The headers are still kept right, and so is the scope.
+        std::fs::remove_file(bench.path(TAPE)).unwrap();
+        bench.run();
+        assert!(!bench.headers(POLLINATION).contains("Flower Tape"));
+        bench.scopes = bench.scopes.replace("_shared/**", "_shared/varieties/**");
+        bench.run();
+        assert!(bench.rows(POLLINATION).is_none());
+    }
+
+    #[test]
+    fn personal_data_that_is_to_be_blocked_does_not_stay() {
+        let mut bench = Bench::new("personal");
+        bench.run();
+        bench.edit(POLLINATION, "red wool", "red wool from sam@example.com");
+        bench.run();
+        assert!(bench.rows(POLLINATION).is_some());
+        // Even if the file is no longer valid, so that it cannot be checked.
+        bench.edit(POLLINATION, "type: \"procedural\"", "type: \"nonsense\"");
+        bench.check = PersonalDataCheck::Block;
+        bench.run();
+        assert!(bench.rows(POLLINATION).is_none());
+    }
+
+    #[test]
+    fn a_failed_run_changes_nothing() {
+        let bench = Bench::new("failure");
+        bench.run();
+        let before = bench.all("index.db");
+        std::fs::remove_file(bench.path(TAPE)).unwrap();
+        bench.edit(POLLINATION, "red wool", "blue wool");
+        bench.embedder.broken.store(true, Ordering::Relaxed);
+        bench.try_run("index.db").unwrap_err();
+        assert_eq!(bench.all("index.db"), before);
+
+        std::fs::remove_dir_all(bench.path("")).unwrap();
+        bench.try_run("index.db").unwrap_err();
+        std::fs::create_dir(bench.path("")).unwrap();
+        let empty = bench.try_run("index.db").unwrap_err();
+        assert!(matches!(empty, IngestError::NoDocuments { .. }));
+        assert_eq!(bench.all("index.db"), before);
+    }
+
+    #[test]
+    fn another_model_embeds_everything_again() {
+        let mut bench = Bench::new("model");
+        let first = bench.run();
+        bench.embedder.id.revision = "2".to_string();
+        let build = bench.run();
+        assert_eq!(
+            (build.updated, build.embedded),
+            (first.added, first.embedded)
+        );
+    }
+
+    #[test]
+    fn ignored_hidden_and_linked_files_are_left_out() {
+        let mut bench = Bench::new("ignore");
+        std::fs::create_dir(bench.path(".hidden")).unwrap();
+        std::fs::copy(bench.path(TAPE), bench.path(".hidden/a.md")).unwrap();
+        let all = bench.run().documents;
+        let glob = Glob::new("_shared/tools/**").unwrap();
+        bench.ignore = GlobSet::builder().add(glob).build().unwrap();
+        let build = bench.run();
+        assert!(build.removed > 0 && build.documents == all - build.removed);
+        #[cfg(unix)]
+        {
+            let outside = bench.folder.join("outside");
+            std::fs::create_dir(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, bench.path("linked")).unwrap();
+            assert_eq!(bench.run().report.skipped[0].path, "linked");
+        }
+        let _: DocId = bench.rows(POLLINATION).unwrap().meta.id;
+    }
+}

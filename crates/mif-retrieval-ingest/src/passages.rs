@@ -58,6 +58,18 @@ pub fn split(
         .collect()
 }
 
+/// The passages with the headers that `context` gives them now.
+pub fn with_headers(
+    mut passages: Vec<Passage>,
+    context: &Context,
+    count_tokens: &dyn Fn(&str) -> usize,
+) -> Vec<Passage> {
+    for passage in &mut passages {
+        passage.header = header(context, passage.heading.as_deref(), count_tokens);
+    }
+    passages
+}
+
 /// The relationships that a document's headers name, in the order of its
 /// frontmatter: each the type and the title of the target.
 ///

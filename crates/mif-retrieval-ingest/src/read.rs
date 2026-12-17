@@ -2,14 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use mif_problem::ToProblem;
 use mif_retrieval_core::{CoreError, ReadDocument, read_document, read_edges};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::personal::mask_personal_data;
 use crate::{
-    BuildReport, Cleaned, Finding, Flagged, IngestError, Skipped, sanitize, scan_personal_data,
+    BuildReport, Cleaned, Finding, Flagged, IngestError, sanitize, scan_personal_data,
     strip_invisible,
 };
 
@@ -64,6 +63,23 @@ impl Reader {
     /// document that is not to be indexed (Requirement 1.8). What was removed
     /// and, when asked, where personal data is go to `report` either way.
     pub fn read(&self, path: &str, markdown: &str, report: &mut BuildReport) -> Option<Reading> {
+        match self.try_read(path, markdown, report) {
+            Ok(reading) => Some(reading),
+            Err(error) => {
+                report.skip(path, &error);
+                None
+            },
+        }
+    }
+
+    /// As [`Reader::read`], but returns why the document is not to be indexed
+    /// and leaves it out of `report`.
+    pub fn try_read(
+        &self,
+        path: &str,
+        markdown: &str,
+        report: &mut BuildReport,
+    ) -> Result<Reading, IngestError> {
         let visible = strip_invisible(markdown);
         let mut result = read_valid(path, &visible);
         let findings = match self.personal_data {
@@ -85,36 +101,26 @@ impl Reader {
                 count,
             });
         }
-        match result {
-            Ok((document, in_comments)) => {
-                let removed_bytes = markdown.len() - visible.len() + in_comments;
-                if removed_bytes > 0 {
-                    report.cleaned.push(Cleaned {
-                        path: path.to_string(),
-                        removed_bytes,
-                    });
-                }
-                let lines = |text: &str| text.matches('\n').count();
-                // The body is the end of the file, and sanitizing keeps its
-                // lines; the content is the body without blank ones around it.
-                let blank = document.body.len() - document.body.trim_start().len();
-                let first_line = 1
-                    + lines(&visible).saturating_sub(lines(&document.body))
-                    + lines(&document.body[..blank]);
-                Some(Reading {
-                    document,
-                    personal_data: count,
-                    first_line,
-                })
-            },
-            Err(error) => {
-                report.skipped.push(Skipped {
-                    path: path.to_string(),
-                    problem: error.to_problem(),
-                });
-                None
-            },
+        let (document, in_comments) = result?;
+        let removed_bytes = markdown.len() - visible.len() + in_comments;
+        if removed_bytes > 0 {
+            report.cleaned.push(Cleaned {
+                path: path.to_string(),
+                removed_bytes,
+            });
         }
+        let lines = |text: &str| text.matches('\n').count();
+        // The body is the end of the file, and sanitizing keeps its lines; the
+        // content is the body without blank ones around it.
+        let blank = document.body.len() - document.body.trim_start().len();
+        let first_line = 1
+            + lines(&visible).saturating_sub(lines(&document.body))
+            + lines(&document.body[..blank]);
+        Ok(Reading {
+            document,
+            personal_data: count,
+            first_line,
+        })
     }
 }
 

@@ -1553,10 +1553,17 @@ name = "mif-retrieval-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "globset",
  "mif-problem",
+ "mif-retrieval-core",
  "mif-retrieval-eval",
+ "mif-retrieval-ingest",
  "mif-retrieval-models",
+ "mif-retrieval-store",
+ "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -1607,6 +1614,7 @@ dependencies = [
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
+ "mif-retrieval-models",
  "mif-retrieval-store",
  "mif-schema",
  "pulldown-cmark",

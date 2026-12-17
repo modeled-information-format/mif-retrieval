@@ -33,6 +33,15 @@ pub enum EdgeOrigin {
 }
 
 impl EdgeOrigin {
+    /// Every origin.
+    pub const ALL: [Self; 5] = [
+        Self::Relationship,
+        Self::EntityReference,
+        Self::Citation,
+        Self::Lineage,
+        Self::BodyLink,
+    ];
+
     /// The origin as its stored kebab-case token.
     pub const fn as_str(self) -> &'static str {
         match self {

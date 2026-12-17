@@ -1,7 +1,9 @@
 //! The `mif-retrieval` binary.
 
 mod eval;
+mod index;
 mod run;
+mod settings;
 
 use std::io::Write;
 use std::process::{Command as Process, ExitCode};
@@ -20,6 +22,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Bring the index of a bundle up to date with its documents.
+    Index(index::IndexArgs),
     /// Evaluation: gold sets, arms, and gates.
     #[command(subcommand)]
     Eval(eval::EvalCommand),
@@ -59,7 +63,8 @@ fn main() -> ExitCode {
         return code;
     }
     let result = match Cli::parse().command {
-        Command::Eval(command) => command.run(),
+        Command::Index(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Eval(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
     };
     match result {
         Ok(report) => {
@@ -69,8 +74,8 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Err(error) => {
-            let code = error.to_problem().exit_code.unwrap_or(1);
+        Err((error, problem)) => {
+            let code = problem.exit_code.unwrap_or(1);
             let _ = writeln!(std::io::stderr(), "Error: {error}");
             ExitCode::from(code)
         },

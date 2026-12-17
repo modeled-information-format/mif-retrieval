@@ -194,10 +194,11 @@ Its acceptance, task 4.5, is the entry condition of the
 - [ ] 1.5 Implement the models
   - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
         `dirs::cache_dir()/mif/models`, and the tensor-name check at load
-  - [ ] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
-        (card prompt, yes/no softmax, `clear_kv_cache` after each pair behind a `Mutex`), and
+  - [x] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
+        (card prompt read once per question, yes/no softmax, markers in a passage read as
+        text), and
         `MiniLmCrossEncoder` (BERT plus the classifier layer). Without `Qwen3Embedding` (D9)
-  - [ ] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
+  - [x] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
         reference, commit them, and test cosine of at least 0.999 (scores within 1e-3) and
         repeat-call stability for `Qwen3Reranker`
   - [x] 1.5.4 Model mismatch refusal at query time
@@ -206,12 +207,13 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 3.4, 5.1, 14.5; Design: Models, Using Qwen3 in candle 0.11, Cached vectors, Decision
     log D8, D9, D10, D24_
 
-- [ ] 1.6 Implement incremental indexing
-  - [ ] 1.6.1 Content-hash skip, per-document replace in one transaction (edges deleted by
+- [x] 1.6 Implement incremental indexing
+  - [x] 1.6.1 Content-hash skip, per-document replace in one transaction (edges deleted by
         `origin_doc`, derived inverses included; entities and aliases by `source_doc`), removal
         with dangling marking, restore re-resolution
-  - [ ] 1.6.2 `mif-retrieval index <root> [--changed-only] [--ignore GLOB]` and the build report
-  - [ ] 1.6.3 Scopes assigned again on every run, and headers rebuilt where a related document's
+  - [x] 1.6.2 `mif-retrieval index <root> [--ignore GLOB]` and the build report; the settings in the
+        design ("Settings and folders")
+  - [x] 1.6.3 Scopes assigned again on every run, and headers rebuilt where a related document's
         title or scope changed or it was removed or restored; tests that after each of these,
         and after a change to `scopes.toml` alone, no stored header or full-text row holds a
         title its reader may not see
