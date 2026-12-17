@@ -1,6 +1,6 @@
 //! Reading and writing `doc_meta`, `sources`, and `index_meta`.
 
-use chrono::SecondsFormat;
+use chrono::{Datelike, SecondsFormat};
 use mif_retrieval_core::{DocId, DocMeta, IndexMeta, Instant, Principal, Scope};
 use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, named_params};
 use serde_json::Value;
@@ -73,7 +73,28 @@ impl Index {
 
 impl Writer<'_> {
     /// Writes a document's metadata, in place of any it had.
+    ///
+    /// Another document recorded at the same path is removed: its file now
+    /// holds this one. An identifier recorded at another path is refused, since
+    /// one document would hide the other and decide its scope; for a document
+    /// that has moved, call [`Writer::remove_doc`] first.
     pub fn put_doc(&self, doc: &DocMeta) -> Result<(), StoreError> {
+        if let Some(other) = self.recorded(
+            "SELECT path FROM sources WHERE doc_id = ?1 AND path <> ?2",
+            doc,
+        )? {
+            return Err(StoreError::DuplicateId {
+                id: doc.id.to_string(),
+                path: doc.source.clone(),
+                other,
+            });
+        }
+        if let Some(old) = self.recorded(
+            "SELECT doc_id FROM sources WHERE doc_id <> ?1 AND path = ?2",
+            doc,
+        )? {
+            self.remove(&old)?;
+        }
         let history = doc.reinforcement_history.as_ref().map(Value::to_string);
         self.tx
             .prepare_cached(
@@ -123,16 +144,37 @@ impl Writer<'_> {
                 ":pii_findings": i64::try_from(doc.pii_findings).unwrap_or(i64::MAX),
                 ":indexed_at": stored(doc.indexed_at),
             })?;
-        // The document may have been at another path.
-        self.tx
-            .prepare_cached("DELETE FROM sources WHERE doc_id = ?1")?
-            .execute([doc.id.as_str()])?;
         self.tx
             .prepare_cached(
                 "INSERT OR REPLACE INTO sources (path, doc_id, content_hash) VALUES (?1, ?2, ?3)",
             )?
             .execute([&doc.source, doc.id.as_str(), &doc.content_hash])?;
         Ok(())
+    }
+
+    /// Removes a document.
+    pub fn remove_doc(&self, id: &DocId) -> Result<(), StoreError> {
+        self.remove(id.as_str())
+    }
+
+    fn remove(&self, id: &str) -> Result<(), StoreError> {
+        for sql in [
+            "DELETE FROM doc_meta WHERE id = ?1",
+            "DELETE FROM sources WHERE doc_id = ?1",
+        ] {
+            self.tx.prepare_cached(sql)?.execute([id])?;
+        }
+        Ok(())
+    }
+
+    /// The first text that `sql` finds for the document's identifier and path.
+    fn recorded(&self, sql: &str, doc: &DocMeta) -> Result<Option<String>, StoreError> {
+        let found = self
+            .tx
+            .prepare_cached(sql)?
+            .query_row([doc.id.as_str(), &doc.source], |row| row.get(0))
+            .optional()?;
+        Ok(found)
     }
 
     /// Writes what the index says about how it was built, in place of what it
@@ -177,9 +219,13 @@ fn scopes(who: &Principal) -> String {
 }
 
 /// An instant as it is stored: always as long, so that text order is time
-/// order.
+/// order. One beyond the years that four digits hold becomes the last of them.
 fn stored(instant: Instant) -> String {
-    instant.0.to_rfc3339_opts(SecondsFormat::Micros, true)
+    match instant.0.year() {
+        ..0 => "0000-01-01T00:00:00.000000Z".to_string(),
+        10_000.. => "9999-12-31T23:59:59.999999Z".to_string(),
+        _ => instant.0.to_rfc3339_opts(SecondsFormat::Micros, true),
+    }
 }
 
 fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {

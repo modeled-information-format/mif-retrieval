@@ -98,19 +98,33 @@ impl ScopeRules {
 fn matcher(namespace: Option<String>, path: Option<String>) -> Result<Matcher, String> {
     match (namespace, path) {
         (Some(prefix), None) => {
-            let prefix = prefix.trim_end_matches('/');
-            if prefix.is_empty() {
-                return Err("a rule's namespace is empty; use default instead".to_string());
-            }
+            let prefix = prefix.strip_suffix('/').unwrap_or(&prefix);
+            check_segments(prefix)?;
             Ok(Matcher::Namespace(prefix.to_string()))
         },
-        (None, Some(glob)) => GlobBuilder::new(&glob)
-            .literal_separator(true)
-            .build()
-            .map(|glob| Matcher::Path(glob.compile_matcher()))
-            .map_err(|e| e.to_string()),
+        (None, Some(glob)) => {
+            check_segments(&glob)?;
+            GlobBuilder::new(&glob)
+                .literal_separator(true)
+                .build()
+                .map(|glob| Matcher::Path(glob.compile_matcher()))
+                .map_err(|e| e.to_string())
+        },
         _ => Err("each rule needs either a namespace or a path".to_string()),
     }
+}
+
+/// Refuses a pattern that no path or namespace of a bundle has, since the
+/// documents it was meant for would get the default scope without a word.
+fn check_segments(pattern: &str) -> Result<(), String> {
+    let unusual = |segment: &str| matches!(segment.trim(), "" | "." | "..");
+    if pattern.trim() != pattern || pattern.split('/').any(unusual) {
+        return Err(format!(
+            "'{pattern}' matches nothing: write it from the root of the bundle, without a \
+             leading or trailing slash, as in 'board/**'"
+        ));
+    }
+    Ok(())
 }
 
 fn invalid(name: &str, reason: &str) -> IngestError {
@@ -181,6 +195,15 @@ mod tests {
             "[[rules]]\nnamespace = \"/\"\nscope = \"a/b\"",
             "[[rules]]\npath = \"a[\"\nscope = \"a/b\"",
             "[[rules]]\npath = \"a\"",
+            // These would match nothing, and leave documents to the default.
+            "[[rules]]\nnamespace = \"/board\"\nscope = \"a/b\"",
+            "[[rules]]\nnamespace = \" board\"\nscope = \"a/b\"",
+            "[[rules]]\nnamespace = \"board//x\"\nscope = \"a/b\"",
+            "[[rules]]\npath = \"/board/**\"\nscope = \"a/b\"",
+            "[[rules]]\npath = \"./board/**\"\nscope = \"a/b\"",
+            "[[rules]]\npath = \"board/../x/**\"\nscope = \"a/b\"",
+            "[[rules]]\npath = \"board/\"\nscope = \"a/b\"",
+            "[[rules]]\npath = \"\"\nscope = \"a/b\"",
         ] {
             assert!(ScopeRules::parse(rules, "test").is_err(), "{rules}");
         }

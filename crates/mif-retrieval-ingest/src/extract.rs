@@ -53,8 +53,8 @@ impl Extractor {
 
         let mut notices = Vec::new();
         let mut instant = |pointer: &str| {
-            let text = fields.text(pointer)?;
-            let read = Instant::parse(&text).ok();
+            let value = fields.present(pointer)?;
+            let read = value.as_str().and_then(|text| Instant::parse(text).ok());
             if read.is_none() {
                 notices.push(unusable(pointer));
             }
@@ -68,8 +68,9 @@ impl Extractor {
         let last_accessed = instant("/temporal/lastAccessed");
         let last_reinforced = instant("/temporal/decay/lastReinforced");
         for pointer in ["/temporal/ttl", "/temporal/decay/halfLife"] {
-            let text = fields.text(pointer);
-            if text.is_some_and(|text| parse_duration(&text).is_none()) {
+            let value = fields.present(pointer);
+            let read = |value: &Value| value.as_str().and_then(parse_duration);
+            if value.is_some_and(|value| read(value).is_none()) {
                 notices.push(unusable(pointer));
             }
         }
@@ -138,7 +139,12 @@ impl Extractor {
 #[derive(Clone, Copy)]
 struct Fields<'a>(&'a Value);
 
-impl Fields<'_> {
+impl<'a> Fields<'a> {
+    /// The value, unless it is missing or null.
+    fn present(self, pointer: &str) -> Option<&'a Value> {
+        self.0.pointer(pointer).filter(|value| !value.is_null())
+    }
+
     fn text(self, pointer: &str) -> Option<String> {
         let text = self.0.pointer(pointer)?.as_str()?;
         (!text.is_empty()).then(|| text.to_string())

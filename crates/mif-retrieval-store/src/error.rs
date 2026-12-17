@@ -33,6 +33,16 @@ pub enum StoreError {
         /// The file.
         path: String,
     },
+    /// Two documents have the same identifier.
+    #[error("'{path}' has the identifier {id} of '{other}'; give one of them a new identifier")]
+    DuplicateId {
+        /// The identifier.
+        id: String,
+        /// The document that was to be written.
+        path: String,
+        /// The document that has the identifier.
+        other: String,
+    },
     /// The full-text tables do not match the rows they index.
     #[error("the index is damaged, build it again: {0}")]
     Damaged(String),
@@ -47,6 +57,7 @@ impl ToProblem for StoreError {
             Self::Open { .. } => ("index-open", "Index cannot be opened", 500),
             Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),
+            Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice", 409),
             Self::Damaged(_) => ("index-damaged", "Index is damaged", 500),
             Self::Sqlite(_) => ("sqlite", "Index query failed", 500),
         };

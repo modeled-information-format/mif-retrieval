@@ -5,6 +5,7 @@ mod extract {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
+    use mif_problem::ToProblem;
     use mif_retrieval_core::{DocMeta, IndexMeta, Instant, Principal, Scope};
     use mif_retrieval_ingest::{
         BuildReport, Extractor, NoticeKind, Ontologies, PersonalDataCheck, Reader, ScopeRules,
@@ -26,6 +27,21 @@ mod extract {
             ontologies: Ontologies::of_bundle(&fixture("corpus")).unwrap(),
             release: None,
             indexed_at: Instant::parse("2026-12-16T12:00:00.25Z").unwrap(),
+        }
+    }
+
+    fn new_index(name: &str) -> Index {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+        Index::open(&path).unwrap()
+    }
+
+    fn holding(scope: &str) -> Principal {
+        Principal {
+            subject: "someone".to_string(),
+            scopes: BTreeSet::from([scope.parse::<Scope>().unwrap()]),
         }
     }
 
@@ -134,19 +150,11 @@ provenance:
         assert_eq!(Some(end), meta.lapses_at);
         assert!(end.to_string().starts_with("2026-02-0"), "{end}");
 
-        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("extract.db");
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-        }
-        let mut index = Index::open(&path).unwrap();
+        let mut index = new_index("extract");
         let writer = index.writer().unwrap();
         writer.put_doc(&meta).unwrap();
         writer.put_doc(&meta).unwrap();
         writer.commit().unwrap();
-        let holding = |scope: &str| Principal {
-            subject: "someone".to_string(),
-            scopes: BTreeSet::from([scope.parse::<Scope>().unwrap()]),
-        };
         let found = index.doc(&meta.id, &holding("local/board")).unwrap();
         assert_eq!(found, Some(meta.clone()));
         assert_eq!(index.doc(&meta.id, &holding("local/_local")).unwrap(), None);
@@ -175,7 +183,7 @@ provenance:
     #[test]
     fn what_cannot_be_used_is_reported_and_the_document_kept() {
         let text = document(
-            "temporal:\n  validUntil: soon\n  ttl: Pfoo\n  decay:\n    strength: 0.5\n\
+            "temporal:\n  validFrom: \"\"\n  validUntil: soon\n  ttl: Pfoo\n  decay:\n    strength: 0.5\n\
              ontology:\n  id: seed-library\n  version: 9.0.0\n",
         );
         let (meta, report) = extract(&extractor(), PATH, &text);
@@ -190,6 +198,7 @@ provenance:
         assert_eq!(
             kinds,
             [
+                unusable("temporal.validFrom"),
                 unusable("temporal.validUntil"),
                 unusable("temporal.ttl"),
                 NoticeKind::OntologyVersion {
@@ -238,5 +247,69 @@ provenance:
         assert_eq!(commit.len(), 40);
         assert_eq!(source_commit(Path::new("/")), None);
         assert_eq!(source_commit(Path::new("/no/such/folder")), None);
+    }
+    #[test]
+    fn a_new_identifier_at_a_path_ends_the_old_document() {
+        let mut index = new_index("new-identifier");
+        let (old, _) = extract(&extractor(), PATH, &document(""));
+        let old = old.unwrap();
+        let mut new = old.clone();
+        new.id = "urn:mif:00000000-0000-4000-8000-000000000001"
+            .parse()
+            .unwrap();
+        new.acl_scope = "local/secret".parse().unwrap();
+        let writer = index.writer().unwrap();
+        writer.put_doc(&old).unwrap();
+        writer.put_doc(&new).unwrap();
+        writer.commit().unwrap();
+        assert_eq!(index.doc(&old.id, &holding("local/board")).unwrap(), None);
+        assert!(
+            index
+                .doc(&new.id, &holding("local/secret"))
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn two_documents_cannot_share_an_identifier() {
+        let mut index = new_index("shared-identifier");
+        let (first, _) = extract(&extractor(), PATH, &document(""));
+        let (second, _) = extract(&extractor(), "_shared/n.md", &document(""));
+        let (first, second) = (first.unwrap(), second.unwrap());
+        let writer = index.writer().unwrap();
+        writer.put_doc(&first).unwrap();
+        let problem = writer.put_doc(&second).unwrap_err().to_problem();
+        let text = problem.detail;
+        assert!(
+            text.contains(PATH) && text.contains("_shared/n.md"),
+            "{text}"
+        );
+        // A document that has moved is removed from where it was first.
+        writer.remove_doc(&first.id).unwrap();
+        writer.put_doc(&second).unwrap();
+        writer.commit().unwrap();
+        assert_eq!(index.doc(&first.id, &holding("local/board")).unwrap(), None);
+        assert_eq!(
+            index.doc(&second.id, &holding("local/_shared")).unwrap(),
+            Some(second)
+        );
+    }
+
+    #[test]
+    fn an_end_in_the_far_future_is_still_the_future() {
+        let mut index = new_index("far-future");
+        for (ttl, created) in [("P9000Y", "2025-02-01"), ("P1D", "9999-12-31")] {
+            let text =
+                document(&format!("temporal:\n  ttl: {ttl}\n")).replace("2025-02-01", created);
+            let (meta, _) = extract(&extractor(), PATH, &text);
+            let writer = index.writer().unwrap();
+            writer.put_doc(&meta.unwrap()).unwrap();
+            writer.commit().unwrap();
+            let id = "6fc7dceb-022c-5ab1-8efd-ff4b4de7251d".parse().unwrap();
+            let found = index.doc(&id, &holding("local/board")).unwrap().unwrap();
+            let end = found.window().until.unwrap();
+            assert_eq!(end.to_string(), "9999-12-31T23:59:59.999999Z");
+        }
     }
 }

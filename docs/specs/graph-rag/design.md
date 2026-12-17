@@ -255,7 +255,9 @@ hold is masked by the same `acl_scope` filter on its target.
 **Scope assignment** (D20). `scopes.toml` lists rules in order; each has a
 `namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. A
 namespace prefix matches whole segments (`board` matches `board/notes`, not
-`boarding`), and `*` in a glob stays within a folder where `**` does not. The
+`boarding`), and `*` in a glob stays within a folder where `**` does not. A
+pattern that can match nothing, such as one with a leading slash, is refused,
+because its documents would otherwise get the default scope unnoticed. The
 first match wins; an optional `default` applies when none matches; with no
 default, the document is skipped and listed in the build report (Requirement
 1.10). The default file has the rules `_shared/**` to `local/_shared` and
@@ -616,7 +618,7 @@ the document an entity or alias came from, so a removed document's entity
 rows and aliases are deleted with it.
 
 Instants are stored in UTC with six fractional digits, so that text order is
-time order. `lapses_at` is `recorded_at`, else `created`, plus `ttl`: a query
+time order; a year past 9999 is stored as the end of 9999. `lapses_at` is `recorded_at`, else `created`, plus `ttl`: a query
 at an instant asks that it be before both `valid_until` and `lapses_at`.
 
 Vectors are little-endian `f32` with no header, as `mif-store` stores them.
@@ -1032,6 +1034,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Partial incremental update | Transaction rolled back for that document | 2.5 |
 | Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
 | Another program's database, or not a database | `not-an-index` problem; the file is left unchanged | 3.1 |
+| Two documents with one identifier | `duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
 | Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (2 s) | Fused order returned with `reranked: false` | 5.4 |
