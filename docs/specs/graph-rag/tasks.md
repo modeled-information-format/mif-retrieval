@@ -296,15 +296,15 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 7.1 to 7.4, 9.1 to 9.3, 11.2; Design: Graph primitives, Validity, freshness,
     and trust, Decision log D12_
 
-- [ ] 2.4 Prove parity with the plugin
+- [x] 2.4 Prove parity with the plugin
   - [x] 2.4.1 Transcribe the expectations of the plugin's `tests/traverse.test.ts`,
         `tests/mcp-graph.test.ts`, and `tests/validity.test.ts` with their fixture notes into Rust
         tests
-  - [ ] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
+  - [x] 2.4.2 Commit `eval/plugin.lock` with the plugin commit; in `eval-full`, build the plugin at
         that commit and compare the answers of its Node harness
         `evals/mcp-client/memory-vault.ts` with `mif_retrieval_*` answers on the pinned
         `design-patterns-for-ai` commit with zoned instants
-  - [ ] 2.4.3 Record every intended difference (D18, lowercase mapping, paging instead of
+  - [x] 2.4.3 Record every intended difference (D18, lowercase mapping, paging instead of
         size-fitting, the left-out `detail` and `response_format` inputs) in
         `docs/reference/plugin-parity.md`
   - _Requirements: 7.5; Design: Parity, Testing strategy_

@@ -1,0 +1,64 @@
+---
+diataxis_type: reference
+title: Parity with the Obsidian plugin
+description: What mif-retrieval's graph answers share with the Obsidian plugin's, how that is checked, and every intended difference.
+---
+
+# Parity with the Obsidian plugin
+
+The graph tools of `mif-retrieval` are ports of those of the MIF Obsidian
+plugin, at the commit in `eval/plugin.lock` (Requirement 7.5). This page lists
+how that is checked and every difference that is intended. A difference that is
+not listed here is a defect.
+
+## Checks
+
+| Check | Where | Runs in |
+|---|---|---|
+| The plugin's expectations of traversal, graph tools, validity, relationships, and dependents, over the same notes | `crates/mif-retrieval-graph/tests/parity/` | `just check` |
+| The plugin's golden tables for relationship types and decay curves | `crates/mif-retrieval-core/tests/data/` | `just check` |
+| The answers of both servers to the same questions over the `design-patterns-for-ai` commit in `eval/gold.lock` | `eval/parity/compare.mjs` | `just eval-full` |
+
+`compare.mjs` asks about every document: its relationships to depth 1, 2, and 3,
+its neighborhood to depth 1 and 2, its shortest paths to three others, the three
+set operations with one other, and what changed. It compares the sets of nodes,
+relationships, and paths, the totals, the standings, and the orders that the
+design makes normative, and it fails on any difference. At the pinned commits,
+over 197 documents:
+
+| Answers | Asked | The same | Cut short by the plugin |
+|---|---|---|---|
+| Relationships | 1,773 | 1,773 | 0 |
+| Neighborhoods | 1,182 | 910 | 272 |
+| Shortest paths | 1,182 | 1,182 | 0 |
+| Changes | 2 | 2 | 0 |
+
+The plugin cuts an answer at 25,000 characters, so 272 neighborhoods of up to 60
+documents cannot be compared. The same neighborhoods of up to 15 documents are
+among the 910.
+
+## Differences in reading
+
+| Subject | The plugin | mif-retrieval | Why |
+|---|---|---|---|
+| A date-time without a zone | Local time of the device | Coordinated Universal Time | The answer must not depend on the machine (D18) |
+| Ties between changes at one time | `localeCompare` | UTF-16 code units | As above (D18) |
+| Access reinforcement kept on the device | Slows decay | Not used | The index has no device (D18) |
+| Small letters in titles | JavaScript's `toLowerCase` | Rust's `to_lowercase` | They differ for a few characters, such as `İ`. `compare.mjs` lists titles that hold one; the pinned corpus has none |
+| A relationship written as a link in the body | Not followed | Followed, where no relationship in the frontmatter has the same target | Requirement 7; the corpora write both |
+| A document that declares `superseded-by` | Not superseded by it | Superseded | The inverse is derived |
+| A relationship with `validFrom` or `validUntil` of its own | Always followed | Hidden outside its window | Requirement 9 |
+| A document without a valid identifier | Found by path | Left out of the index, and reported | Every row is keyed by identifier |
+| A document that the reader may not see | No such notion | Read as a target that does not exist | Requirement 11 |
+
+## Differences in answers
+
+| Subject | The plugin | mif-retrieval | Why |
+|---|---|---|---|
+| An answer that is too long | Gives fewer nodes or rows until it fits in 25,000 characters | Gives what `limit` asks for, and pages with `offset` | An answer depends on the question alone |
+| The inputs `detail` and `response_format` | Offered | Left out | Every answer is structured |
+| The order of a listing | By declaration | By hop, type, direction, and target, with incoming relationships by the path of the source | It does not change when a document is edited |
+| The relationship shown for each document of a set operation | The first declared | The first in the order above | As above |
+| A start that does not hold | Counted among those left out once a relationship leads back to it | Not counted, as the answer shows it | The count says what is missing |
+| A search that only expired documents match | Counts them | Counts them, and does not list them | The same rule for every mode |
+| A dated or numbered sentence that is marked "(computed)" | Not checked | Checked | Requirement 10.3 has no exemption |

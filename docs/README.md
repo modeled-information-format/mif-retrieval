@@ -45,6 +45,7 @@ run.
 
 | Reference | Summary |
 | --- | --- |
+| [Parity with the Obsidian plugin](reference/plugin-parity.md) | How the graph answers are checked against the plugin's, and every intended difference |
 | [Quality gates and workflows](reference/gates.md) | Every workflow (`ci.yml`, `quality-gates.yml`, `release.yml`, `dast.yml`) — jobs, triggers, predicate types, signing identities, and verification commands |
 
 ---

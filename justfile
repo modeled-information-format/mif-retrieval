@@ -80,6 +80,8 @@ eval-full: test-models eval-sanity
         --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 --gates full \
         --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/design-patterns-for-ai.json
+    node eval/parity/compare.mjs target/release/mif-retrieval \
+        "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS"
 
 # The concept acceptance run (concept task 4.4.1)
 acceptance:
