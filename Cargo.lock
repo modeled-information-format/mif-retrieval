@@ -1658,6 +1658,7 @@ dependencies = [
  "mif-retrieval-core",
  "mif-retrieval-models",
  "mif-retrieval-store",
+ "rusqlite",
  "thiserror 2.0.21",
 ]
 

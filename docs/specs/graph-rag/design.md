@@ -353,7 +353,7 @@ an unrecognized form leaves the query without an instant:
 | --- | --- | --- |
 | ISO 8601 date or date-time | `2026-03-01`, `2026-03-01T12:00Z` | That instant; a date is its start in UTC |
 | Year and month | `March 2026`, `2026-03` | Start of the month |
-| Year | `in 2025` | Start of the year |
+| Year from 1900 to 2099 after `in` or a prefix below | `in 2025` | Start of the year |
 | Quarter | `Q3 2025` | Start of the quarter |
 | Prefix `as of`, `before`, `after`, `on`, `since`, `until` | `as of 2026-01-15` | The instant of the following form; `before` means the instant minus 1 second |
 | Relative | `3 months ago`, `last year`, `yesterday` | Relative to the request time, using D18's duration units |
@@ -612,8 +612,9 @@ with gte-modernbert-base in batches of 64.
 passage and query vectors for the default embedder to
 `eval/cache/<model>-<revision>.bin` with the fixture's content hash. In
 `just check`, `eval-ci` reads those vectors instead of loading the embedder,
-fails if the hash differs from the fixture, and reranks with
-`MiniLmCrossEncoder`, so the fast suite runs in seconds. The configured
+fails if the hash differs from the fixture, and its reranked arm uses
+`MiniLmCrossEncoder`, so the fast suite runs in seconds and covers reranking,
+which is off by default (D10). The configured
 models run in `eval-full` and in every phase gate.
 
 ### Store schema, version 1 (satisfies Requirements 1, 2, 3)

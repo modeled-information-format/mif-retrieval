@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
-use mif_retrieval_core::Scope;
+use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_ingest::{IngestError, PersonalDataCheck, content_hash};
 use mif_retrieval_models::{ModelError, Models};
 use mif_retrieval_pipeline::PipelineError;
@@ -123,6 +123,20 @@ pub struct Config {
 pub struct PrincipalSettings {
     /// The scopes that a search may read.
     pub scopes: Option<BTreeSet<Scope>>,
+}
+
+impl PrincipalSettings {
+    /// Who searches: the local user, with the scopes that are `named`, or else
+    /// the configured ones, or else the implicit ones.
+    pub fn with(&self, named: Vec<Scope>) -> Principal {
+        let mut who = Principal::implicit_local();
+        if !named.is_empty() {
+            who.scopes = named.into_iter().collect();
+        } else if let Some(scopes) = &self.scopes {
+            who.scopes.clone_from(scopes);
+        }
+        who
+    }
 }
 
 /// The `[pii]` table.
@@ -263,7 +277,13 @@ mod tests {
             config.scopes,
             Some(std::env::home_dir().unwrap().join("there"))
         );
-        assert_eq!(config.principal.scopes.unwrap().len(), 1);
+        let scope = |text: &str| -> Scope { text.parse().unwrap() };
+        let who = |settings: &PrincipalSettings, named| settings.with(named).scopes;
+        let implicit = Principal::implicit_local().scopes;
+        assert_eq!(who(&PrincipalSettings::default(), Vec::new()), implicit);
+        assert_eq!(who(&config.principal, Vec::new()), [scope("a/b")].into());
+        let named = who(&config.principal, vec![scope("c/d")]);
+        assert_eq!(named, [scope("c/d")].into());
         assert_eq!(config.pii.check, PersonalDataCheck::Block);
 
         std::fs::write(&file, "scope = 'mistyped'").unwrap();

@@ -72,18 +72,7 @@ fn form(words: &[&str], now: Instant) -> Option<Instant> {
         ["yesterday", ..] => ago("1", "day"),
         ["last", unit @ ("year" | "month" | "week"), ..] => ago("1", unit),
         [count, unit, "ago", ..] => ago(count, unit),
-        [word, next, ..] if next.len() == 4 => {
-            let year = number(next)?;
-            let quarter = word
-                .strip_prefix('q')
-                .and_then(number)
-                .filter(|q| (1..=4).contains(q));
-            let month = match quarter {
-                Some(quarter) => quarter * 3 - 2,
-                None => u32::try_from(MONTHS.iter().position(|month| month == word)?).ok()? + 1,
-            };
-            start(year, month)
-        },
+        [word, next, ..] => month_or_quarter(word, next),
         _ => None,
     }
     .or_else(|| {
@@ -97,10 +86,25 @@ fn form(words: &[&str], now: Instant) -> Option<Instant> {
     })
 }
 
-/// The start of the year that `words` starts with.
+/// The start of `march 2026` or `q3 2025`.
+fn month_or_quarter(word: &str, year: &str) -> Option<Instant> {
+    let year = number(year).filter(|_| year.len() == 4)?;
+    let quarter = word
+        .strip_prefix('q')
+        .and_then(number)
+        .filter(|q| (1..=4).contains(q));
+    let month = match quarter {
+        Some(quarter) => quarter * 3 - 2,
+        None => u32::try_from(MONTHS.iter().position(|month| *month == word)?).ok()? + 1,
+    };
+    start(year, month)
+}
+
+/// The start of the year that `words` starts with. Any other number, as in
+/// `after 1000 users`, is no year.
 fn year(words: &[&str]) -> Option<Instant> {
-    let word = words.first().filter(|word| word.len() == 4)?;
-    start(number(word)?, 1)
+    let year = number(words.first()?).filter(|year| (1900..2100).contains(year))?;
+    start(year, 1)
 }
 
 fn number(digits: &str) -> Option<u32> {
@@ -130,6 +134,14 @@ mod tests {
             ("what was decided in 2025?", "2025-01-01T00:00:00Z"),
             ("the Q3 2025 plan", "2025-07-01T00:00:00Z"),
             ("As of 2026-01-15, who led it?", "2026-01-15T00:00:00Z"),
+            // Whatever follows it.
+            (
+                "As of 2026-01-15 what was the plan?",
+                "2026-01-15T00:00:00Z",
+            ),
+            ("before 2026-03-01 when was it", "2026-02-28T23:59:59Z"),
+            ("those of 2026-03 from the board", "2026-03-01T00:00:00Z"),
+            ("on 2026-03-01 2025 was over", "2026-03-01T00:00:00Z"),
             ("as of 2024", "2024-01-01T00:00:00Z"),
             ("before March 2026", "2026-02-28T23:59:59Z"),
             ("before 2025", "2024-12-31T23:59:59Z"),
@@ -163,6 +175,8 @@ mod tests {
             "99999999999999999999 years ago",
             "a while ago",
             "in 0001",
+            "what changed after 1000 users",
+            "how it fails in 4096 cases",
         ] {
             assert_eq!(date_expression(question, now), None, "{question}");
         }

@@ -22,3 +22,6 @@ mif-retrieval-core.workspace = true
 mif-retrieval-models.workspace = true
 mif-retrieval-store.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

@@ -92,12 +92,7 @@ impl SearchArgs {
                 file.display()
             )));
         }
-        let mut who = Principal::implicit_local();
-        if !self.scope.is_empty() {
-            who.scopes = self.scope.into_iter().collect();
-        } else if let Some(scopes) = config.principal.scopes.clone() {
-            who.scopes = scopes;
-        }
+        let who = config.principal.with(self.scope);
         let query = Query {
             text: self.question,
             as_of: self.as_of,
