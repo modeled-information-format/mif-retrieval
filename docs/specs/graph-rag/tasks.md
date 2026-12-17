@@ -209,7 +209,7 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [x] 1.6 Implement incremental indexing
   - [x] 1.6.1 Content-hash skip, per-document replace in one transaction (edges deleted by
-        `origin_doc`, derived inverses included; entities and aliases by `source_doc`), removal
+        `origin_doc`, so derived inverses will be too), removal
         with dangling marking, restore re-resolution
   - [x] 1.6.2 `mif-retrieval index <root> [--ignore GLOB]` and the build report; the settings in the
         design ("Settings and folders")
@@ -274,7 +274,8 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [ ] 2.2 Index entities, aliases, and merge proposals
   - [ ] 2.2.1 `entities`, `aliases`, `entity_mentions` from entity blocks, entity files, and
-        ontology aliases and exemplars, with `source_doc` (the triggers fill `alias_fts`); entity
+        ontology aliases and exemplars, with `source_doc`; `DocRows` compares and replaces these
+        rows, and citations, as it does the others (the triggers fill `alias_fts`); entity
         embedding text from name, aliases, and definition
   - [ ] 2.2.2 Port the `stamped-quantile-v1` grid sweep into `mif-retrieval-eval calibrate`; label
         it with the owner-accepted gold entity links; target precision 0.95 and tier-2 rate 0.5;

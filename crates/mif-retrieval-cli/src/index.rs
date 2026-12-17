@@ -19,7 +19,8 @@ use crate::settings::{CommandError, Config, Folders, must_exist};
 pub struct IndexArgs {
     /// The folder of the bundle.
     root: PathBuf,
-    /// The index file [default: one per bundle in
+    /// The index file [default: one per bundle in the
+    /// configuration file's `index_dir`, or else in
     /// $XDG_DATA_HOME/mif-retrieval].
     #[arg(long, value_name = "FILE")]
     index: Option<PathBuf>,
@@ -38,7 +39,8 @@ pub struct IndexArgs {
     /// configuration file leaves out. May be repeated.
     #[arg(long, value_name = "GLOB")]
     ignore: Vec<String>,
-    /// What to do about personal data [default: off].
+    /// What to do about personal data [default: the
+    /// configuration file's `pii.check`, or else off].
     #[arg(long, value_name = "WHAT")]
     pii_check: Option<PiiCheck>,
     /// Write the report as JSON.
@@ -105,6 +107,11 @@ impl IndexArgs {
                 CommandError::Settings(format!("cannot create '{}': {e}", folder.display()))
             })?;
         }
+        if !file.exists() {
+            create_private_file(&file).map_err(|e| {
+                CommandError::Settings(format!("cannot create '{}': {e}", file.display()))
+            })?;
+        }
         let indexer = Indexer {
             reader: Reader {
                 personal_data: check,
@@ -132,14 +139,24 @@ fn file_name(root: &Path) -> String {
     format!("{name}-{}.db", &digest[..12])
 }
 
-/// Creates `folder` unless it is there, for the user alone, as the XDG
-/// specification asks: an index holds the text of the documents.
+/// Creates `folder` unless it is there, for the user alone: an index
+/// holds the text of the documents.
 fn create_private(folder: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(folder)
+}
+
+/// Creates the index file unless it is there, for the user alone. The files
+/// that SQLite puts beside it get the same permissions.
+fn create_private_file(file: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file).map(|_| ())
 }
 
 fn ignored(globs: &[String]) -> Result<GlobSet, CommandError> {

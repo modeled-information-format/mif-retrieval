@@ -311,6 +311,35 @@ mod indexer {
     }
 
     #[test]
+    fn a_valid_file_beats_the_earlier_rows_of_an_invalid_one() {
+        let bench = Bench::new("stub");
+        bench.run();
+        let moved = "_shared/practices/pollinating-by-hand.md";
+        std::fs::rename(bench.path(POLLINATION), bench.path(moved)).unwrap();
+        bench.edit(moved, "red wool", "blue wool");
+        std::fs::write(bench.path(POLLINATION), "Moved.").unwrap();
+        bench.update();
+        assert!(bench.rows(POLLINATION).is_none() && bench.rows(moved).is_some());
+    }
+
+    #[test]
+    fn an_invalid_file_keeps_its_citations_while_their_target_is_away() {
+        const LOG: &str = "growers/observations/bean-moisture-log.md";
+        let bench = Bench::new("citations");
+        bench.run();
+        let before = bench.rows(LOG).unwrap();
+        bench.edit(LOG, "type: \"episodic\"", "type: \"nonsense\"");
+        let jar = bench.path("_shared/practices/humidity-jar-practice.md");
+        let text = std::fs::read_to_string(&jar).unwrap();
+        std::fs::remove_file(&jar).unwrap();
+        bench.run();
+        assert!(!bench.rows(LOG).unwrap().same(&before));
+        std::fs::write(&jar, text).unwrap();
+        bench.run();
+        assert!(bench.rows(LOG).unwrap().same(&before));
+    }
+
+    #[test]
     fn personal_data_that_is_to_be_blocked_does_not_stay() {
         let mut bench = Bench::new("personal");
         bench.run();

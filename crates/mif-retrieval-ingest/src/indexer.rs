@@ -11,7 +11,7 @@ use std::path::Path;
 
 use globset::GlobSet;
 use mif_retrieval_core::{
-    DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Scope, Target, resolve_edges, resolve_target,
+    DocId, DocMeta, IndexMeta, Scope, Target, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{DocRows, Index, Writer};
@@ -254,6 +254,15 @@ impl Indexer<'_> {
                 },
             }
         }
+        // Earlier rows are kept only until a valid file has the identifier.
+        let in_files: BTreeSet<DocId> = drafts
+            .iter()
+            .filter(|draft| matches!(draft.from, From::File(_)))
+            .map(|draft| draft.meta.id.clone())
+            .collect();
+        drafts.retain(|draft| {
+            matches!(draft.from, From::File(_)) || !in_files.contains(&draft.meta.id)
+        });
         // Of documents with one identifier, the one that had it keeps it, so
         // that a copy cannot take the place of the original.
         let had: BTreeMap<&DocId, &str> = recorded.iter().map(|(p, id)| (id, p.as_str())).collect();
@@ -325,13 +334,11 @@ impl Indexer<'_> {
                 resolve_edges(&meta.id, authored, |target| known.find(target))
             },
             From::Index(rows) => {
-                let resolved = rows.edges.iter().map(|edge| Edge {
-                    dst: known.find(&resolve_target(&edge.dst_raw, &meta.source)),
-                    ..edge.clone()
-                });
-                // A citation of nothing in the index is no edge.
-                let kept = |edge: &Edge| edge.origin != EdgeOrigin::Citation || edge.dst.is_some();
-                resolved.filter(kept).collect()
+                let mut edges = rows.edges.clone();
+                for edge in &mut edges {
+                    edge.dst = known.find(&resolve_target(&edge.dst_raw, &meta.source));
+                }
+                without_repeats(edges)
             },
         };
         let context = Context {

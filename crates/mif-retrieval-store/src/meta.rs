@@ -274,6 +274,7 @@ pub fn stored(instant: Instant) -> String {
     }
 }
 
+/// The metadata in a row of `doc_meta`.
 pub fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
     Ok(DocMeta {
         id: parsed(row, "id")?,
@@ -312,10 +313,12 @@ pub fn doc_meta(row: &Row<'_>) -> Result<DocMeta, StoreError> {
     })
 }
 
+/// The instant in a column that may be empty.
 pub fn instant(row: &Row<'_>, column: &str) -> Result<Option<Instant>, StoreError> {
     maybe(row, column, |text| text.parse().ok())
 }
 
+/// The value of a column that is never empty.
 pub fn parsed<T: std::str::FromStr>(row: &Row<'_>, column: &str) -> Result<T, StoreError> {
     let text: String = row.get(column)?;
     text.parse().map_err(|_| unreadable(column))

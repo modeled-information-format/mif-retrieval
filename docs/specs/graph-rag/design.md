@@ -451,9 +451,9 @@ the same keeps its vector. Vectors of another embedding model are never kept.
 
 - A file that is not valid any more keeps its earlier rows, with the scope and
   the headers they should have now. One with personal data does not when
-  `pii.check` is `block`, nor does an invalid one when the last run did not
-  check.
-- Of documents with one identifier, the one the index already has at its path
+  `pii.check` is `block`, nor does an invalid one when the last run was not
+  made with `block` too. Nor does one whose identifier a valid file now has.
+- Of valid files with one identifier, the one the index already has at its path
   keeps it, or else the first by path; the others are reported.
 - Hidden files and folders are left out. Symbolic links are not followed, and
   are reported.
@@ -474,7 +474,8 @@ arguments override both.
 | Personal data | `off` | `pii.check` | `--pii-check` |
 
 `$XDG_CONFIG_HOME` is `~/.config` and `$XDG_DATA_HOME` is `~/.local/share`
-unless set. The digest is of the bundle's full path, so that two folders of
+unless set. A new index and its folder are for the user alone, since they hold
+the text of the documents. The digest is of the bundle's full path, so that two folders of
 one name have two indexes; the configuration names a folder and not a file for
 the same reason. A relative path in the configuration file is relative to that
 file. A file that is named but missing is an error. Downloaded models are in
