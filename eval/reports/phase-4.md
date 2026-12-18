@@ -113,8 +113,9 @@ What to hold against it:
 - **A release holds what its profile selects.** Here that is two entity types
   of many. The index loaded from it cannot answer about anything else, and the
   answers on impact and connections rest on the documents that are left out.
-- **The loader is on a local branch.** No installed `mif-release` has it until
-  the crates of this repository are published.
+- **The loader was on a local branch when this was run.** It has been on `main`
+  of `mif-release` since its pull request 18, which takes the crates of this
+  repository from GitHub by commit.
 - **One vault, one release.** A second release, with changes and retirements,
   was not loaded there.
 

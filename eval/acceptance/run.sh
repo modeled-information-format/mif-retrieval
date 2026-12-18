@@ -4,7 +4,8 @@
 #   MIF_RETRIEVAL_GOLD_CORPUS  a clone of design-patterns-for-ai
 #   MIF_RETRIEVAL_PLUGIN_REPO  a clone of the Obsidian plugin
 #   MIF_RELEASE_REPO           a clone of mif-release [default: ../mif-release],
-#                              which reads this repository at ../mif-retrieval
+#                              which takes this repository's crates from GitHub
+#                              at the commit that its Cargo.toml names
 #
 # The clones are only read. It fails at the end when a gate did, with the
 # report written all the same.

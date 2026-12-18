@@ -58,11 +58,20 @@ These phases build the working concept: the whole use case on one machine.
 Its acceptance, task 4.5, is the entry condition of the
 [scale tasks](../graph-rag-scale/tasks.md).
 
+> **Audit 2026-12-18.** An independent reading of every ticked task against the merged code found
+> 85 of 105 proven, 18 partly true, 2 that reading cannot show, and none false
+> (`docs/audits/2026-12-18-task-audit.md`). A task that is not wholly true as it is written is
+> unticked below, with what the audit found under it; a task whose wording the code has since
+> left behind keeps its tick and says so. A box is ticked again only when its work is merged,
+> and a gate only when the owner decides it.
+
 ## Phase 0: Repository, harness, and baseline
 
 - [x] 0.1 Finish instantiating the repository
   - [x] 0.1.1 Confirm `git remote` prints nothing and record design decision D32 in
         `docs/instance.md`; creating the GitHub repository and pushing are scale task S0.2
+        _Audit 2026-12-18: true when done. The repository has had a remote since D67, which ended
+        D32._
   - [x] 0.1.2 Add install and usage sections to `README.md` as the binary gains commands; check
         that `SECURITY.md`, `.vex/openvex.json`, `docs/reference/gates.md`, and every workflow name
         `mif-retrieval` and not the template; mark instantiation finished in `docs/instance.md`
@@ -104,7 +113,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 0.3.3 Validate every fixture with `mif-schema` in a test
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
-- [x] 0.4 Build the gold-set generator
+- [ ] 0.4 Build the gold-set generator
   - [x] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
         to 3 with the task 0.2.5 edge reader
   - [x] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
@@ -115,18 +124,22 @@ Its acceptance, task 4.5, is the entry condition of the
         collapse to one hop; split by edge-type sequence as the design's split rule says
   - [x] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
         from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
-  - [x] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
+  - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from
         the `design-patterns-for-ai` set **(owner reviews)**
+        _Audit 2026-12-18: the command, the rule and 152 records exist (150 accepted). No record
+        carries a reviewer or a time, so that the owner reviewed each item is not shown._
   - [x] 0.4.6 Build the invented proving vault (`fixtures/proving/build.py`) with the temporal
         properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
         with at least 80 held-out temporal questions
   - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
-- [x] 0.5 Build the harness and record the baseline
+- [ ] 0.5 Build the harness and record the baseline
   - [x] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
         tokenizer; arm 1 on the eval crate's FTS5 table; arms 2 and 3 on today's `mif-store`
         `Semantic` and `Hybrid` modes through its public `query` API with MiniLM
+        _Audit 2026-12-18: built with 2,000 tokens. Since D56 the context is 8,000 tokens and
+        paged, not cut._
   - [x] 0.5.2 Deterministic metrics as the design defines them (k = 10 and 50, all-evidence recall,
         path correctness, entity linking, evidence recall and precision, abstention, leakage,
         pivot depth and amplification, warm and cold latency, build cost); the design's
@@ -139,15 +152,19 @@ Its acceptance, task 4.5, is the entry condition of the
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
         named when a clone lacks the commit in `eval/gold.lock` or is not at the one in
         `eval/plugin.lock`
-  - [x] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
+  - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
         `eval/sanity/` with their sources and licenses; run them when the pipeline or harness
         changes and report the scores without gating on them
+        _Audit 2026-12-18: both sets are pinned, and were run once, at phase 0. They were not run
+        again when the pipeline or the harness changed._
   - _Requirements: 13.4, 13.5, 13.7, 14.1, 14.3, 14.4, 14.5, 15.1; Design: Arms, Metrics,
     Statistics, Sanity runs, Where it runs, Decision log D16, D32_
 
-- [x] 0.6 Phase 0 gate: the harness runs in `just check` and `just eval-full`, the owner has accepted
+- [ ] 0.6 Phase 0 gate: the harness runs in `just check` and `just eval-full`, the owner has accepted
       the gold set, and
       baselines for arms 1 to 3 are recorded for both corpora
+      _Audit 2026-12-18: the harness and the baselines are there. That the owner accepted the gold
+      set rests on 0.4.5._
   - _Requirements: 13, 14; Design: Gates_
 
 ## Phase 1: The index and the baseline upgrades
@@ -188,19 +205,24 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 1.4.2 Header builder (title, entity type, namespace, heading, up to six relationship lines)
         capped at 64 tokens with the drop order from the design, with tests for documents with no
         title, no heading, and a summary passage
+        _Audit 2026-12-18: the test of a summary passage was missing and was added with this note
+        (`a_summary_passage_has_the_header_of_the_document_and_no_heading`)._
   - [x] 1.4.3 Write `sections` and `passages` (the triggers fill `passage_fts`)
   - _Requirements: 4.3; Design: Contextual headers_
 
-- [x] 1.5 Implement the models
+- [ ] 1.5 Implement the models
   - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
         `dirs::cache_dir()/mif/models`, and the tensor-name check at load
   - [x] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
         (card prompt read once per question, yes/no softmax, markers in a passage read as
         text), and
         `MiniLmCrossEncoder` (BERT plus the classifier layer). Without `Qwen3Embedding` (D9)
-  - [x] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
+  - [ ] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
         reference, commit them, and test cosine of at least 0.999 (scores within 1e-3) and
         repeat-call stability for `Qwen3Reranker`
+        _Audit 2026-12-18: `reference.json` has vectors of one embedding model,
+        gte-modernbert-base, and scores of both rerankers. There are none for the default MiniLM
+        embedder. The tests run only under `just test-models`._
   - [x] 1.5.4 Model mismatch refusal at query time
   - [x] 1.5.5 `just eval-cache` writing what the embedder and `MiniLmCrossEncoder` say about the
         fixture, each answer under the digest of its text, and `eval-ci` running the pipeline on
@@ -252,10 +274,14 @@ Its acceptance, task 4.5, is the entry condition of the
         banning the `opentelemetry` crates
   - _Requirements: 22.1 to 22.6; Design: Logging, Testing strategy, Decision log D35_
 
-- [x] 1.10 Phase 1 gate (accepted with an exception, D41): the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
+- [ ] 1.10 Phase 1 gate (accepted with an exception, D41): the design's phase 1 upgrade gate (arm 4 on the new index beats phase 0's
       arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on
       `design-patterns-for-ai`, with no fixture question type dropping by more than 1 point);
       build time and warm p95 within budget; every gate marked active from phase 1 passes
+      _Audit 2026-12-18: the gate failed: single-hop recall@10 rose by 0.021 with p = 0.113, where
+      p < 0.05 is asked. It was accepted on exception D41. The condition on fixture question types
+      is in no phase 1 report. The build budget was doubled the same day (D15); the measured 88 s
+      per 1,000 documents meets the new one and not the old._
   - _Requirements: 14.3, 15.1 to 15.3; Design: Gates_
 
 ## Phase 2: The graph and deterministic traversal
@@ -312,6 +338,7 @@ Its acceptance, task 4.5, is the entry condition of the
 - [x] 2.5 Serve the tools over standard input and output
   - [x] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
         tool order, strict schemas, and the eight tools with the inputs in the design's table
+        _Audit 2026-12-18: true when done. The server is on rmcp 3.15 now and has eleven tools._
   - [x] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
   - [x] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
@@ -321,9 +348,11 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,
     Read-only serving, Logging_
 
-- [x] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
-  - [x] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
+- [ ] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
+  - [ ] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
         held to its schema
+        _Audit 2026-12-18: `check_claims` breaks its own output schema on `main`: it leaves out
+        `missing` when every sentence is supported. The fix is in pull request 3, not merged._
   - [x] 2.8.2 Progress and cancellation between stages
   - [x] 2.8.3 Resources: documents by identifier and path, the index, templates, pages by cursor,
         caching hints
@@ -332,22 +361,30 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 2.8.6 Subscriptions, for clients of 2025 and 2026
   - [x] 2.8.7 The skill
   - [x] 2.8.8 Schema version 2 with `doc_changes`, and the event `document.changed` by poll and push
-  - [x] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
+  - [ ] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
         dark and from the keyboard
+        _Audit 2026-12-18: the view exists and is tested for loading nothing. No record shows that
+        it was tried in a browser, in light and dark, or from the keyboard._
   - [x] 2.8.10 Leak and canary tests over every feature, for every scope
   - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
 
-- [x] 2.6 Draft the specification proposals
-  - [x] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
+- [ ] 2.6 Draft the specification proposals
+  - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
         ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,
         each an additive optional change with Markdown and JSON-LD examples
+        _Audit 2026-12-18: the five issue texts are on `main`. The five ADRs are not on `main` of
+        `MIF`: they are in its pull request 375, corrected after a review found fifteen defects,
+        and await the owner._
   - [x] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
         `metadata`, so that releasing the proposals (scale task S0.2) changes only the source of
         those values
   - _Requirements: 19.1, 19.2, 20.3; Design: Upstream changes U2, Decision log D32_
 
-- [x] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
+- [ ] 2.7 Phase 2 gate: parity tests pass; path correctness on 2-hop questions at least 0.8;
       access-control and canary tests at zero on the fixture
+      _Audit 2026-12-18: there is no phase 2 gate report. Its figures first appear in the phase 3
+      reports (path correctness 0.900 of 50 and 1.000 of 160; forbidden documents 0). 272 of 1,182
+      neighborhoods could not be compared with the plugin, which cuts its answers short._
   - _Requirements: 7.5, 14.2; Design: Gates_
 
 ## Phase 3: Graph expansion, routing, and claim checks
@@ -366,22 +403,32 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 3.2.3 One-hop typed expansion for arm 5
   - _Requirements: 8.3, 8.4, 8.5; Design: Pipeline and routing_
 
-- [x] 3.3 Wire context assembly, claim checks, and abstention
+- [ ] 3.3 Wire context assembly, claim checks, and abstention
   - [x] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
         2,000-token cut
-  - [x] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
+        _Audit 2026-12-18: true when done. Since D56 nothing is cut at 2,000 tokens: an answer is
+        paged._
+  - [ ] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
         `check_claims` with `answer` and `cited`, returning `checks`, each sentence's `checked`
         flag and supporting citations, and unresolved identifiers
-  - [x] 3.3.3 Abstention rule and `abstain_threshold` tuning
+        _Audit 2026-12-18: the port and its tests exist. Three groups of the plugin's claim tests
+        were not transcribed (`docs/reference/plugin-parity.md`), and the defect of 2.8.1 is in
+        this tool._
+  - [ ] 3.3.3 Abstention rule and `abstain_threshold` tuning
+        _Audit 2026-12-18: no threshold was set: no score of the reranker told questions with an
+        answer from those without one (`routing.toml`). The server's verdict was then removed
+        (D64)._
   - _Requirements: 10.1 to 10.4; Design: Context assembly, Claim check, Abstention_
 
-- [x] 3.4 Tune on the tuning split only
+- [ ] 3.4 Tune on the tuning split only
   - [x] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
         switches per question type
-  - [x] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
+  - [ ] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
+        _Audit 2026-12-18: `routing.toml` has the chosen values. Nothing tuned was written to
+        `models.toml`._
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
-- [x] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
+- [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
       (temporal questions on the proving vault, D33; multi-hop on both vaults pooled, D34) it
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
@@ -389,6 +436,11 @@ Its acceptance, task 4.5, is the entry condition of the
       (every threshold was met; the regression gate failed on one metric of the proving vault,
       `eval/reports/phase-3.md`, and the owner's decision D56 recorded the three baselines again,
       which pass; the abstention threshold gave way to the facts of D64; closed by D66)
+      _Audit 2026-12-18: the adoption figures meet their thresholds. Abstention on the held-out
+      questions of the real bundle was 0.71 of 41, below the 0.8 that this task asks for on the
+      held-out split; 0.808 is over all 120 questions, tuning included. The regression gate failed
+      and was closed by recording the baselines again (D45, D56), not by a fix. Phase 4 was begun
+      with this gate open._
   - _Requirements: 8.5, 13.5, 14.3, 15.2; Design: Gates, Statistics_
 
 ## Phase 4: Releases and the whole use case on one machine
@@ -420,15 +472,23 @@ Its acceptance, task 4.5, is the entry condition of the
         fixture profile, passing `mif-release check`
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 
-- [x] 4.4 Script and document the use case
+- [ ] 4.4 Script and document the use case
   - [x] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
         `mif-retrieval-eval` driving `mif-retrieval serve --stdio`
   - [x] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
-  - [x] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
+  - [ ] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
         needs nothing beyond the pinned models and the two local clones
+        _Audit 2026-12-18: only `eval/reports/phase-4.md` says that the run of 2026-12-17 was from
+        new clones, and that run failed three gates. No passing run from a fresh clone is
+        recorded._
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_
 
-- [x] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;
+- [ ] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;
       every gate active at phase 4 passes; the report goes to the owner, and the scale tasks may
       start only after the owner records it **(owner; accepted 2026-12-18, D66)**
+      _Audit 2026-12-18: the first run failed three gates. The passing runs pass under other gates:
+      the two served gates on the verdict, which failed at 0.769 and 0.707 against 0.8, were
+      replaced by D64. The run on the code of `main` at `10253c2` passed every gate
+      (`eval/reports/acceptance-2026-12-18.md`). The held-out questions were used in several runs,
+      with defects fixed in between. The owner accepted on 2026-12-18 (D66)._
   - _Requirements: 21.4; Design: Concept acceptance, Gates, Decision log D27_
