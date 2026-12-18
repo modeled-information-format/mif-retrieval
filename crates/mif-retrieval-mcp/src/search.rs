@@ -3,8 +3,8 @@
 use mif_retrieval_core::{DocId, Freshness, Instant, Stage};
 use mif_retrieval_graph::{Direction, FoldOptions, FoldRow, Graph};
 use mif_retrieval_pipeline::{
-    CONTEXT_TOKENS, Candidate, DEPTH, Found, Mode, Piece, PipelineError, Query, Reranked, Searcher,
-    assemble,
+    CONTEXT_TOKENS, Candidate, DEPTH, Found, Mode, Piece, PipelineError, Query, Reranked, Route,
+    Searcher, assemble,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -14,6 +14,7 @@ use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::concept::Source;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
+use crate::pointer::{Pointer, dated, named, pointers};
 use crate::{ToolError, args};
 
 /// The longest question.
@@ -33,6 +34,11 @@ pub struct Says {
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
     folded_superseded: usize,
+    /// The tools that answer more of the question than a search does, when
+    /// it names documents or is about time. Call them for the answer; the
+    /// results below are only the passages nearest to the question.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    better_asked: Vec<Pointer>,
 }
 
 /// A result.
@@ -189,6 +195,15 @@ impl Engine {
         }
         let next = asked.offset.saturating_add(read);
         work.abstained = found.unsupported;
+        // A date that the question has is the instant that was searched for.
+        let read = (asked.as_of.is_none() && found.as_of != now).then_some(found.as_of);
+        let dated = read.or_else(|| dated(&query.text));
+        let temporal = found.route == Some(Route::Temporal);
+        let better_asked = if asked.similar_to.is_none() && asked.offset == 0 {
+            pointers(&named(&graph, &query.text), temporal, dated)
+        } else {
+            Vec::new()
+        };
         let says = Says {
             listed: Listed {
                 as_of: found.as_of,
@@ -207,6 +222,7 @@ impl Engine {
             supported: !found.unsupported,
             reason: found.unsupported.then_some("insufficient-evidence"),
             folded_superseded: folded.folded,
+            better_asked,
         };
         let untrusted = Results { results };
         Answer::of(untrusted.results.len(), &Output { says, untrusted })
