@@ -27,3 +27,13 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
   program by `just docs-reference`.
 - `CONTRIBUTING.md`, `CODEOWNERS`, Dependabot configuration, and the social
   preview image.
+- The Rust gates in `.github/workflows/ci.yml`: formatting, clippy, tests on
+  Linux and macOS, the minimum supported Rust version, the documentation
+  build, `cargo deny`, and the fast evaluation. They take the place of a job
+  that only counted TODO markers, so a pull request is now compiled and tested
+  before it merges.
+
+### Fixed
+
+- The concept design and its task list said the server has eight tools; it has
+  eleven, and both now say so.

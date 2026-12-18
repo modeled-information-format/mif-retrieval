@@ -344,8 +344,9 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [x] 2.5 Serve the tools over standard input and output
   - [x] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
-        tool order, strict schemas, and the eight tools with the inputs in the design's table
-        _Audit 2026-12-18: true when done. The server is on rmcp 3.15 now and has eleven tools._
+        tool order, strict schemas, and the eleven tools with the inputs in the design's table
+        _Audit 2026-12-18: true when done. The server is on rmcp 3.15 now. The task named eight tools
+        when it was written; `trace_impact`, `find_gaps` and `read_concepts` were added since._
   - [x] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
   - [x] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
