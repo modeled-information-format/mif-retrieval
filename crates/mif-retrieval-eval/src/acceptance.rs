@@ -258,9 +258,9 @@ async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<
 }
 
 /// A line with a figure in the text of a result, and the document it is from.
-/// Code makes no claims, and a part of a section has its lines run together.
+/// Code makes no claims, and a passage has its lines run together.
 fn quote(hit: &Value) -> Option<(String, String)> {
-    let text = hit["text"].as_str().filter(|_| hit["section"].is_null())?;
+    let text = hit["text"].as_str().filter(|_| hit["shows"] != "passage")?;
     let (_, text) = text.split_once('>')?;
     let (text, _) = text.rsplit_once("</retrieved-content>")?;
     let mut fenced = false;
@@ -474,8 +474,8 @@ mod tests {
     fn nothing_is_quoted_from_a_part_of_a_section() {
         let text = "<retrieved-content doc=\"a\">Seven days at 8 percent.</retrieved-content>";
         let hit = |part: bool| {
-            let section = part.then(|| json!({"offset": 0, "chars": 90_000}));
-            json!({"id": "urn:mif:a", "section": section, "text": text})
+            let shows = if part { "passage" } else { "block" };
+            json!({"id": "urn:mif:a", "shows": shows, "text": text})
         };
         assert_eq!(
             (quote(&hit(false)).is_some(), quote(&hit(true))),

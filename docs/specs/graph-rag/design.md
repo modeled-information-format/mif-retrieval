@@ -158,7 +158,8 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
 | D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
 | D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
-| D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive | Owner, 2026-12-17 |
+| D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive. The three baselines are recorded again: with whole sections and pages of 8,000 tokens less of a page is evidence and more of the evidence is in it (`eval/reports/whole-text.md`) | Owner, 2026-12-17 |
+| D57 | A search result shows the block that the passage it found is from, in whole lines, and a short section whole; the section and the document are read on request. Passages alone would be cut text: they are cut by size, and many start within a table or a sentence. Whole sections left room for few results | Owner, 2026-12-17 |
 
 ## Architecture
 
@@ -1098,11 +1099,23 @@ title each) count, by the embedder's tokenizer. The count is of the whole text:
 the tokenizer of all-MiniLM-L6-v2 stops at what the model reads, so a long text
 is counted in parts.
 
-- A section is whole (through the `sections` table), and so is each text: none
-  is cut. A section of more than a quarter of the page, 2,000 tokens, would
-  leave no room for the other results. The passage that was found stands for
-  it, whole, and then `section` says where in the document the section starts
-  (`offset`) and how long it is (`chars`), for `get_concept` to read it.
+- A result shows whole lines, and `shows` says which (D57):
+  - `section`: its whole section (through the `sections` table), where that has
+    at most 2,600 characters, as nine sections in ten of the owner's vault do.
+  - `block`: of a longer section, the block that the passage is from: the
+    lines around it up to the blank lines, which is its paragraph, list, or
+    table. Of a block of more than 2,600 characters, only the lines that the
+    passage is from, and above rows of a table its two head lines.
+  - `passage`: the passage that was found, where it is a part of one very long
+    line (the lines it is from have more than 10,400 characters) or its lines
+    are not found.
+  With `block` and `passage`, `section` says where in the document the section
+  starts (`offset`) and how long it is (`chars`), for `get_concept` to read it.
+- A passage is the model's unit, not the reader's: it is cut by size, and in
+  the owner's vault 3,095 passages start within a table, below its head. The
+  lines that a passage is from are found by their letters and digits, without
+  the addresses of links, which a passage does not have: the run of lines with
+  the most of it, where a line of fewer than 12 between two of them belongs.
 - The first result that does not fit ends the page, and `next_offset` says
   where the next goes on. The very first is always there, whatever its length.
 - Relationship lines to other results come first, then the order of
@@ -1112,9 +1125,11 @@ is counted in parts.
 pub fn assemble(index: &Index, graph: &Graph, who: &Principal,
     documents: &[(DocId, Option<PassageKey>)], most: usize,
     count: &dyn Fn(&str) -> usize) -> Result<Vec<Piece>, PipelineError>;
-pub struct Piece { doc, heading, text, longer: Option<Place>, relationships, relationships_total,
+pub struct Piece { doc, heading, text, shown: Shown, longer: Option<Place>, relationships, relationships_total,
     conflicts_with, citations, freshness, tokens }
 pub struct Place { offset, chars }
+pub enum Shown { Section, Block, Passage }
+pub fn block(section: &str, passage: &str) -> (String, Shown);
 ```
 
 **Untrusted envelope** (Requirement 10.5). Every document-derived string is

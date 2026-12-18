@@ -6,7 +6,7 @@ mod context {
 
     use mif_retrieval_core::{DocId, Instant, Principal};
     use mif_retrieval_graph::Graph;
-    use mif_retrieval_pipeline::{MAX_LINES, Piece, Place, assemble};
+    use mif_retrieval_pipeline::{MAX_LINES, Piece, Place, Shown, assemble};
     use mif_retrieval_store::{Index, PassageKey};
     use rusqlite::{Connection, params};
 
@@ -82,17 +82,23 @@ mod context {
     }
 
     #[test]
-    fn a_section_is_whole_unless_it_takes_more_than_its_share() {
-        let index = index("share", &[25, 26, 1], &[]);
+    fn a_short_section_is_whole_and_a_longer_one_is_not() {
+        // The second has more characters than a section that is shown whole,
+        // all in one line, which the passage "a b c d e" is not from.
+        let index = index("share", &[20, 521, 1], &[]);
         let pieces = context(&index, &[1, 2, 3]);
         let shape: Vec<_> = pieces.iter().map(|p| (p.tokens, p.longer)).collect();
         // The first section is "not this", and a line end comes between them.
         let place = Place {
             offset: 9,
-            chars: 129,
+            chars: 2_604,
         };
-        assert_eq!(shape, [(25, None), (5, Some(place)), (1, None)]);
-        assert_eq!(pieces[1].text, "a b c d e");
+        assert_eq!(shape, [(20, None), (5, Some(place)), (1, None)]);
+        assert_eq!(
+            (pieces[1].text.as_str(), pieces[1].shown),
+            ("a b c d e", Shown::Passage)
+        );
+        assert_eq!(pieces[0].shown, Shown::Section);
         assert_eq!(pieces[0].heading.as_deref(), Some("Two"));
         assert_eq!(pieces[0].citations[0].role.as_deref(), Some("source"));
     }

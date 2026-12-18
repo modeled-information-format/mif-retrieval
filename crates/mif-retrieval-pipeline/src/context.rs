@@ -7,12 +7,10 @@ use mif_retrieval_graph::{Graph, MAX_RELATIONSHIPS, Page, Related, RelationshipQ
 use mif_retrieval_store::{Index, PassageKey, StoreError};
 
 use crate::PipelineError;
+use crate::block::{Shown, block};
 
 /// The most tokens of a page of context.
 pub const CONTEXT_TOKENS: usize = 8_000;
-/// The part of the context that one section may take, so that the others have
-/// room: the passage that was found stands for a longer one.
-const SHARE: usize = 4;
 /// The most relationships of a document in it.
 pub const MAX_LINES: usize = 6;
 /// The type of a relationship to a document that says otherwise.
@@ -25,10 +23,12 @@ pub struct Piece {
     pub doc: DocId,
     /// The heading of the section that the text is from.
     pub heading: Option<String>,
-    /// The section that answers best, whole; or the passage that was found,
-    /// whole, where the section has more than a quarter of the context.
+    /// What answers best: a short section whole, or of a longer one whole
+    /// lines around the passage that was found.
     pub text: String,
-    /// Where that longer section is.
+    /// Which of those it is.
+    pub shown: Shown,
+    /// Where the section is, when the text is not all of it.
     pub longer: Option<Place>,
     /// Some of its relationships: those to other documents in the list first.
     pub relationships: Vec<Related>,
@@ -56,10 +56,10 @@ pub struct Place {
 /// Puts together what an agent reads of `documents`, best first, each with the
 /// passage that was found, or none to take its beginning.
 ///
-/// Each gives its whole section, unless that has more than a quarter of the
-/// `most` tokens of the context, which `count` counts; then it gives the whole passage
-/// that was found, and where the section is. No text is cut. The first that does
-/// not fit ends the context, but for the very first, which is always there.
+/// Each gives what [`block`] shows of its section, and where the section is
+/// when that is not all of it. No line is cut. The first that does not fit in
+/// the `most` tokens of the context, which `count` counts, ends it, but for the
+/// very first, which is always there.
 ///
 /// # Errors
 ///
@@ -93,11 +93,8 @@ pub fn assemble(
             count(&format!("{} {}", r.edge_type, to.unwrap_or_default()))
         });
         let lines: usize = lines.sum();
-        let (text, longer) = if count(&read.section) <= most / SHARE {
-            (read.section, None)
-        } else {
-            (read.passage, Some(read.place))
-        };
+        let (text, shown) = block(&read.section, &read.passage);
+        let longer = (shown != Shown::Section).then_some(read.place);
         let tokens = count(&text) + lines;
         if tokens > left && !pieces.is_empty() {
             break;
@@ -107,6 +104,7 @@ pub fn assemble(
             doc: doc.clone(),
             heading: read.heading,
             text,
+            shown,
             longer,
             relationships,
             relationships_total,
