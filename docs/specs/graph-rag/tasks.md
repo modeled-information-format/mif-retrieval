@@ -48,9 +48,9 @@ gate report. Every task runs on a branch in a worktree under
 `worktrees/mif-retrieval-<purpose>/` (or `worktrees/mif-release-<purpose>/`
 or `worktrees/MIF-<purpose>/` for work in those repositories), passes
 `just check`, is reviewed with `/code-review` against its branch diff, and is
-merged into the local `main` with `git merge --no-ff`. Nothing leaves the
-owner's machine before the concept acceptance is recorded (design decision
-D32): no remote, no push, no issue, no pull request, no publish. Design items are named
+merged into `main`: locally with `git merge --no-ff` until 2026-12-18, and
+through a pull request since the repository is on GitHub (design decision D67,
+which ended D32). No tag, release or crate is published. Design items are named
 as they appear in [design.md](design.md); requirement numbers are from
 [requirements.md](requirements.md). Tasks marked **(owner)** need the owner.
 
@@ -64,6 +64,11 @@ Its acceptance, task 4.5, is the entry condition of the
 > unticked below, with what the audit found under it; a task whose wording the code has since
 > left behind keeps its tick and says so. A box is ticked again only when its work is merged,
 > and a gate only when the owner decides it.
+>
+> **Where the gates stand.** The owner accepted the concept and closed the phase 3 gate on
+> 2026-12-18 (D66), before this audit. D66 stays in the record as that decision. Because the
+> audit showed the owner things that they did not know when deciding, gates 3.5 and 4.5 are
+> unticked until the owner decides them again, and the scale tasks do not start before that.
 
 ## Phase 0: Repository, harness, and baseline
 
@@ -489,6 +494,6 @@ Its acceptance, task 4.5, is the entry condition of the
       _Audit 2026-12-18: the first run failed three gates. The passing runs pass under other gates:
       the two served gates on the verdict, which failed at 0.769 and 0.707 against 0.8, were
       replaced by D64. The run on the code of `main` at `10253c2` passed every gate
-      (`eval/reports/acceptance-2026-12-18.md`). The held-out questions were used in several runs,
+      (`eval/reports/acceptance-2026-12-18-main.md`). The held-out questions were used in several runs,
       with defects fixed in between. The owner accepted on 2026-12-18 (D66)._
   - _Requirements: 21.4; Design: Concept acceptance, Gates, Decision log D27_

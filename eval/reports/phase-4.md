@@ -87,6 +87,13 @@ What to hold against it:
 - **The owner's real vault is not part of the acceptance.** The facts were not
   checked there by hand before this report.
 
+## The run on the code of `main` (`10253c2`)
+
+`eval/reports/acceptance-2026-12-18-main.md`. Run on 2026-12-18 after the
+loader was merged, with `mif-release` built from its `main`. Every gate passed.
+The figures of correctness are those of the run above; times differ (index
+build 95 s per 1,000 documents, 89 above).
+
 ## The release path on the owner's vault, and the acceptance (2026-12-18, D66)
 
 Before deciding, the owner had the release path run on their own vault, which

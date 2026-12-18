@@ -19,10 +19,14 @@ What was done about it, in the same pull request as this page:
 - The test that 1.4.2 lacked is added.
 - Decisions D46 to D51 and the three reports of failed tests, which were only on
   a deleted branch, are back in the design and in `eval/reports`.
-- The acceptance report is that of the code on `main` (`10253c2`), which the
-  audit found missing. Every gate passed; the gates are those of D64.
-- The pages that said "no remote" and "the loader is on a local branch" are
-  corrected.
+- The acceptance run of the code on `main` (`10253c2`), which the audit found
+  missing, is in `eval/reports/acceptance-2026-12-18-main.md`. Every gate
+  passed; the gates are those of D64. The report of the earlier run stays.
+- The agent rules, the task list, the design, the requirements and the pages
+  that said "no remote" or "the loader is on a local branch" say what holds
+  since D67.
+- Gates 3.5 and 4.5 are unticked until the owner decides them again; D66
+  stays as the record of the decision of 2026-12-18.
 
 Not done, and open: the reference vectors of the default embedder (1.5.3), a
 trial of the view in a browser (2.8.9), a passing run from a fresh clone

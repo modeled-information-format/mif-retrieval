@@ -15,12 +15,13 @@ edges.
 
 ## Status
 
-In development: phase 4 of the working concept. Indexing, hybrid and graph
+In development: the working concept, whose acceptance is open again. Indexing, hybrid and graph
 search, the MCP server, and the loader for releases exist and are measured;
 [Run the concept](docs/tutorials/run-the-concept.md) walks through them. The owner
 accepted the concept on 2026-12-18 (decision D66). An independent audit of the
-task list on the same day found tasks that are not wholly true as written;
-they are unticked in the [task list](docs/specs/graph-rag/tasks.md), each with
+task list on the same day then found tasks that are not wholly true as written,
+so the acceptance gate is open until the owner decides it again. Those tasks
+are unticked in the [task list](docs/specs/graph-rag/tasks.md), each with
 what was found ([the audit](docs/audits/2026-12-18-task-audit.md)). The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's

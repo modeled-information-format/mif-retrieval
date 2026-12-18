@@ -1,6 +1,6 @@
 # Concept acceptance
 
-2026-12-18, commit `10253c29a9d3a23dcfdca6bbd86c78a07ac7d69e`, macos aarch64.
+2026-12-18, commit `d6b188596e3ccc49712e0ccd2c0bfddca7471bb9`, macos aarch64.
 
 **Every gate passed.** Accepting the concept is the owner's decision.
 
@@ -35,7 +35,7 @@
 | passed | relationships shown by the graph tools: 1.000 of 106 (at least 0.8) |
 | passed | quoted lines found to be stated: 1.000 of 103 (at least 1) |
 | passed | invented figures found not to be: 1.000 of 103 (at least 1) |
-| passed | slowest 5% of searches: 86 ms (at most 800 ms) |
+| passed | slowest 5% of searches: 74 ms (at most 800 ms) |
 
 ## `proving`, all questions in the harness
 
@@ -85,8 +85,8 @@
 | passed | graph: path correctness 1.000 over 160 questions (at least 0.8) |
 | passed | evidence recall 0.989 over 1031 questions (at least 0.8) |
 | passed | abstention 1.000 over 300 questions without an answer (at least 0.8), 0.000 over 1031 with one (at most 0.02) |
-| passed | warm p95 60 ms (at most 800 ms) |
-| passed | warm p95 1.30 times that of pipeline (at most 1.5) |
+| passed | warm p95 28 ms (at most 800 ms) |
+| passed | warm p95 1.34 times that of pipeline (at most 1.5) |
 | passed | index built in 5 s per 1,000 documents (at most 120 s) |
 
 ## `design-patterns-for-ai`, all questions in the harness
@@ -129,6 +129,6 @@
 | passed | graph: path correctness 0.900 over 50 questions (at least 0.8) |
 | passed | evidence recall 0.963 over 296 questions (at least 0.8) |
 | passed | abstention 0.808 over 120 questions without an answer (at least 0.8), 0.000 over 296 with one (at most 0.02) |
-| passed | warm p95 74 ms (at most 800 ms) |
-| passed | warm p95 1.21 times that of pipeline (at most 1.5) |
-| passed | index built in 95 s per 1,000 documents (at most 120 s) |
+| passed | warm p95 62 ms (at most 800 ms) |
+| passed | warm p95 1.19 times that of pipeline (at most 1.5) |
+| passed | index built in 89 s per 1,000 documents (at most 120 s) |

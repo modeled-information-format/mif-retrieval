@@ -1897,7 +1897,8 @@ Qwen3. Qwen3 takes 1.3 to 1.8 s for 10 candidates and 2.6 to 2.9 s for 20, over
 the 800 ms budget, so a search that uses it misses that budget by choice; the
 latency gate holds for the default configuration.
 
-**Where it runs** (D32). Everything runs on the owner's machine. `just check`
+**Where it runs** (D32, ended by D67 on 2026-12-18: the same checks also run
+on GitHub for every pull request). Everything runs on the owner's machine. `just check`
 runs the fast suite on the committed fixture corpus with cached vectors (D24)
 before every merge into the local `main`; the repository's `.githooks`
 (enabled by `just hooks`) run it from Git's `pre-merge-commit` hook.
@@ -2055,7 +2056,9 @@ defaults above (Requirement 19.2).
 All three stay local until the concept acceptance is recorded (D32): U2 as
 draft issue texts under `docs/proposals/` and ADRs on a branch in a `MIF`
 worktree, U3 and U4 on branches in `mif-release` worktrees. Opening their
-issues and pull requests is scale task S0.2.
+issues and pull requests is scale task S0.2. (Since D67 ended D32 on
+2026-12-18, the loader is on `main` of `mif-release`, and the ADRs are in pull
+request 375 of `MIF`.)
 
 ## Risks
 
