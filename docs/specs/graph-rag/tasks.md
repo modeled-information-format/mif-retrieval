@@ -485,15 +485,17 @@ Its acceptance, task 4.5, is the entry condition of the
         fixture profile, passing `mif-release check`
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 
-- [ ] 4.4 Script and document the use case
+- [x] 4.4 Script and document the use case
   - [x] 4.4.1 `just acceptance` running the design's five steps, with the `rmcp` client in
         `mif-retrieval-eval` driving `mif-retrieval serve --stdio`
   - [x] 4.4.2 `docs/tutorials/run-the-concept.md` walking the same steps by hand
-  - [ ] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
+  - [x] 4.4.3 Run `just acceptance` from a fresh `git clone` of the local repository, to show it
         needs nothing beyond the pinned models and the two local clones
-        _Audit 2026-12-18: only `eval/reports/phase-4.md` says that the run of 2026-12-17 was from
-        new clones, and that run failed three gates. No passing run from a fresh clone is
-        recorded._
+        _Audit 2026-12-18: only `eval/reports/phase-4.md` said that the run of 2026-12-17 was from
+        new clones, and that run failed three gates. Since then a run from fresh clones of the
+        code on `main` (`3b78fcf`) passed every gate, 104 of 104, under the gates of D64
+        (`eval/reports/acceptance-2026-12-18-fresh-clones.md`). The two programs came from
+        GitHub; the task was written when the repository was local only._
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_
 
 - [ ] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;
