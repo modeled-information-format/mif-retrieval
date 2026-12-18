@@ -25,6 +25,8 @@ pub struct GraphDoc {
     pub entity_type: Option<String>,
     /// When the document was created.
     pub created: Option<Instant>,
+    /// When the document was last changed.
+    pub modified: Option<Instant>,
     /// When the document was recorded.
     pub recorded_at: Option<Instant>,
     /// When what the document says starts to hold.
@@ -58,6 +60,7 @@ impl GraphDoc {
             concept_type: row.get("concept_type")?,
             entity_type: row.get("entity_type")?,
             created: instant(row, "created")?,
+            modified: instant(row, "modified")?,
             recorded_at: instant(row, "recorded_at")?,
             valid_from: instant(row, "valid_from")?,
             valid_until: instant(row, "valid_until")?,
@@ -99,7 +102,7 @@ impl Index {
         let values: &[(&str, &dyn ToSql)] = named_params! { ":scopes": scopes };
         let mut docs = Vec::new();
         let mut query = tx.prepare_cached(
-            "SELECT id, source, title, namespace, concept_type, entity_type, created, \
+            "SELECT id, source, title, namespace, concept_type, entity_type, created, modified, \
              recorded_at, valid_from, valid_until, lapses_at FROM doc_meta \
              WHERE acl_scope IN (SELECT value FROM json_each(:scopes))",
         )?;

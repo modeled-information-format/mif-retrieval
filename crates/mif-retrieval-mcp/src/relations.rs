@@ -193,6 +193,11 @@ pub struct ChangesSay {
     total: usize,
     superseded: usize,
     ended: usize,
+    created: usize,
+    modified: usize,
+    /// How many changes there are by the entity type of the document.
+    #[schemars(with = "BTreeMap<String, usize>")]
+    entity_types: BTreeMap<Name, usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_offset: Option<usize>,
 }
@@ -243,10 +248,12 @@ pub struct Changed {
     changes: Vec<Change>,
 }
 
-/// A document that was replaced, or that stopped holding.
+/// A document that was replaced, stopped holding, was created, or was changed.
 #[derive(Serialize, JsonSchema)]
 struct Change {
-    /// "superseded" or "ended".
+    /// "superseded", "ended", "created", or "modified". For "modified", `at`
+    /// is when the document was last changed: the index holds one version of
+    /// a document and does not say what changed in it.
     #[schemars(with = "String")]
     kind: ChangeKind,
     #[schemars(with = "String")]
@@ -495,8 +502,9 @@ impl Engine {
             at: None,
         };
         let page = args::page(asked.limit, 50, asked.offset);
+        let kinds: Vec<ChangeKind> = asked.kinds.into_iter().map(ChangeKind::from).collect();
         let found = work.stages.time(Stage::Graph, || {
-            graph.changes(asked.since, until, &filter, page)
+            graph.changes_of(asked.since, until, &kinds, &filter, page)
         });
         let changes = found.changes.into_iter().map(|change| Change {
             kind: change.kind,
@@ -513,6 +521,13 @@ impl Engine {
             total: found.total,
             superseded: found.superseded,
             ended: found.ended,
+            created: found.created,
+            modified: found.modified,
+            entity_types: found
+                .entity_types
+                .into_iter()
+                .map(|(entity_type, n)| (Name(entity_type), n))
+                .collect(),
             next_offset: found.next_offset,
         };
         Answer::of(

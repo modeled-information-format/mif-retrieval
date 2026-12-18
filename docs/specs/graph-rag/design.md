@@ -162,6 +162,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D57 | A search result shows the block that the passage it found is from, in whole lines, and a short section whole; the section and the document are read on request. Passages alone would be cut text: they are cut by size, and many start within a table or a sentence. Whole sections left room for few results | Owner, 2026-12-17 |
 | D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's vault (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
 | D59 | An eleventh tool, `find_gaps`, answers the gaps question over all documents: relationships declared from one side only, targets that no document has, and documents without a relationship that is usual for their entity type. The rules are learned from the documents and stated with their numbers; none is written into the tool | Owner, 2026-12-17 (the four question kinds; "Merge and go on") |
+| D60 | `list_changes` also lists the documents that were created in the period (`created`) and those created before it and last changed in it (`modified`, at the instant of the last change), and counts the changes by kind and by entity type. `kinds` narrows the list; without it every kind is listed, which is more than the plugin's `changesBetween` lists. A vault whose documents are edited in place and seldom superseded had almost nothing to say of a period before this. The index holds one version of a document, so it does not say what changed in one | Owner, 2026-12-17 (the four question kinds; change over time) |
 
 ## Architecture
 
@@ -802,7 +803,7 @@ at the query instant. Primitive semantics port the plugin's
 | `find_path` | max hops 4 (1 to 6), limit 3 (max 5) | Shortest paths only; next nodes by lowercased title, then source path |
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
-| `list_changes` | limit 50 (max 200) | Port of `changesBetween`: time, kind, from, to |
+| `list_changes` | limit 50 (max 200) | Port of `changesBetween`, and the documents created and changed in the period (D60): time, kind (ended, superseded, created, modified), from, to |
 | `trace_impact` | limit 25 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one" |
 | `find_gaps` | limit 25 (max 100) | Gaps by kind (`one-sided`, `broken-target`, `missing-usual`), the surest rule first; see "What the documents lack" |
 
@@ -940,6 +941,8 @@ impl Graph {
     pub fn dependents(&self, texts: &Texts, changed: &DocId, old_lines: &[String],
         include_expired: bool, page: Page) -> Result<Dependents, GraphError>;
     pub fn changes(&self, since: Instant, until: Instant, filter: &Filter, page: Page) -> Changes;
+    pub fn changes_of(&self, since: Instant, until: Instant, kinds: &[ChangeKind], filter: &Filter,
+        page: Page) -> Changes;
     pub fn standing(&self, id: &DocId) -> Option<Standing>;
     pub fn current_version(&self, id: &DocId) -> Option<&DocId>;
     pub fn fold<T>(&self, hits: Vec<(DocId, T)>, options: &FoldOptions) -> Folded<T>;
@@ -1316,7 +1319,7 @@ index.
 | `mif_retrieval_find_path` | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `limit`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
-| `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
+| `mif_retrieval_list_changes` | `since`, `until`, `kinds`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of`; `kinds` is not in the plugin (D60) |
 | `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
 | `mif_retrieval_find_gaps` | `kinds`, `entity_type`, `types`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D59) |
 

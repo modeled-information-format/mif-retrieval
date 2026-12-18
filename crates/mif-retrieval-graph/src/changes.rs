@@ -1,6 +1,6 @@
 //! What changed over a period: a port of the plugin's `changesBetween`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use mif_retrieval_core::{DocId, Instant};
 use mif_retrieval_store::Filter;
@@ -14,13 +14,23 @@ use crate::standing::began;
 const MAX_CHANGES: usize = 200;
 
 /// The kind of a change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChangeKind {
     /// A document stopped holding, and nothing replaced it in the period.
     Ended,
     /// A document was replaced by another.
     Superseded,
+    /// A document was created.
+    Created,
+    /// A document that was created before the period was changed; the
+    /// instant is that of its last change.
+    Modified,
+}
+
+impl ChangeKind {
+    /// The kinds that the plugin lists.
+    pub const PLUGIN: [Self; 2] = [Self::Ended, Self::Superseded];
 }
 
 /// Why a document stopped holding.
@@ -39,9 +49,11 @@ pub enum EndReason {
 pub struct Change {
     /// What happened.
     pub kind: ChangeKind,
-    /// When the replacement began, or the document stopped holding.
+    /// When the replacement began, or the document stopped holding, was
+    /// created, or was last changed.
     pub at: Instant,
-    /// The document that was replaced, or that stopped holding.
+    /// The document that was replaced, stopped holding, was created, or was
+    /// changed.
     pub from: DocId,
     /// The document that replaced it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -64,6 +76,13 @@ pub struct Changes {
     pub superseded: usize,
     /// How many of them are endings.
     pub ended: usize,
+    /// How many of them are documents that were created.
+    pub created: usize,
+    /// How many of them are documents that were changed.
+    pub modified: usize,
+    /// How many there are by the entity type of the document; those of a
+    /// document without one are not counted here.
+    pub entity_types: BTreeMap<String, usize>,
     /// The changes of this page, oldest first.
     pub changes: Vec<Change>,
     /// The offset of the next page, when there is one.
@@ -83,22 +102,55 @@ impl Graph {
     /// `filter` is asked about the documents of a change, apart from its
     /// instant: a supersession is kept when it lets either through.
     pub fn changes(&self, since: Instant, until: Instant, filter: &Filter, page: Page) -> Changes {
+        self.changes_of(since, until, &ChangeKind::PLUGIN, filter, page)
+    }
+
+    /// What changed from `since` to `until`, both included, of the `kinds`,
+    /// or of every kind when there are none: as [`Graph::changes`], and
+    /// every document that was created then, and every document created
+    /// before that was last changed then.
+    pub fn changes_of(
+        &self,
+        since: Instant,
+        until: Instant,
+        kinds: &[ChangeKind],
+        filter: &Filter,
+        page: Page,
+    ) -> Changes {
         let filter = Filter {
             at: None,
             ..filter.clone()
         };
         let lets = |node| self.at_node(node).is_some_and(|doc| filter.lets(doc));
         let mut rows = self.rows(since, until);
-        rows.retain(|&(_, _, from, to)| lets(from) || to.is_some_and(lets));
+        rows.retain(|&(_, kind, from, to)| {
+            (kinds.is_empty() || kinds.contains(&kind)) && (lets(from) || to.is_some_and(lets))
+        });
         rows.sort_unstable();
         let total = rows.len();
-        let ended = rows.iter().filter(|r| r.1 == ChangeKind::Ended).count();
+        let of = |kind| rows.iter().filter(|r| r.1 == kind).count();
+        let counts = [
+            ChangeKind::Ended,
+            ChangeKind::Superseded,
+            ChangeKind::Created,
+        ];
+        let [ended, superseded, created] = counts.map(of);
+        let mut entity_types = BTreeMap::new();
+        let typed = rows
+            .iter()
+            .filter_map(|row| self.at_node(row.2)?.entity_type.clone());
+        for entity_type in typed {
+            *entity_types.entry(entity_type).or_insert(0) += 1;
+        }
         let (rows, next_offset) = page.of(rows, MAX_CHANGES);
         let changes = rows.into_iter().filter_map(|row| self.change(row));
         Changes {
             total,
-            superseded: total - ended,
+            superseded,
             ended,
+            created,
+            modified: total - ended - superseded - created,
+            entity_types,
             changes: changes.collect(),
             next_offset,
         }
@@ -125,6 +177,12 @@ impl Graph {
         rows.extend(ended.filter_map(|(node, doc)| {
             let at = within(doc.window().until)?;
             Some((at, ChangeKind::Ended, node, None))
+        }));
+        rows.extend(docs().filter_map(|(node, doc)| {
+            let created = within(doc.created).map(|at| (at, ChangeKind::Created));
+            let modified = || within(doc.modified).map(|at| (at, ChangeKind::Modified));
+            let (at, kind) = created.or_else(modified)?;
+            Some((at, kind, node, None))
         }));
         rows
     }
