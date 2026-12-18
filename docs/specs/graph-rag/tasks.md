@@ -118,7 +118,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 0.3.3 Validate every fixture with `mif-schema` in a test
   - _Requirements: 13.1, 14.1, 16.1, 16.2, 10.5; Design: Testing strategy, Untrusted envelope_
 
-- [ ] 0.4 Build the gold-set generator
+- [x] 0.4 Build the gold-set generator
   - [x] 0.4.1 `eval/allow-list.toml` of edge types per corpus; typed-path enumeration of length 1
         to 3 with the task 0.2.5 edge reader
   - [x] 0.4.2 The six templates (single fact, bridge, comparison, aggregation, temporal, negative),
@@ -129,11 +129,13 @@ Its acceptance, task 4.5, is the entry condition of the
         collapse to one hop; split by edge-type sequence as the design's split rule says
   - [x] 0.4.4 Generate `eval/gold/fixture.jsonl` and `eval/gold/design-patterns-for-ai-<sha>.jsonl`
         from the commit pinned in `eval/gold.lock`, read through `MIF_RETRIEVAL_GOLD_CORPUS`
-  - [ ] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
+  - [x] 0.4.5 `eval review` command recording accept, reject, or fix per item and per gold entity
         link, and the set-acceptance rule; review a stratified sample of at least 150 items from
         the `design-patterns-for-ai` set **(owner reviews)**
         _Audit 2026-12-18: the command, the rule and 152 records exist (150 accepted). No record
-        carries a reviewer or a time, so that the owner reviewed each item is not shown._
+        carries a reviewer or a time, so that the owner reviewed each item is not shown. Closed
+        by the owner on 2026-12-18 as it is: the owner accepted the set as a whole, when asked,
+        and did not review each item. The records were committed on 2026-12-16._
   - [x] 0.4.6 Build the invented proving vault (`fixtures/proving/build.py`) with the temporal
         properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
         with at least 80 held-out temporal questions
@@ -169,7 +171,8 @@ Its acceptance, task 4.5, is the entry condition of the
       the gold set, and
       baselines for arms 1 to 3 are recorded for both corpora
       _Audit 2026-12-18: the harness and the baselines are there. That the owner accepted the gold
-      set rests on 0.4.5._
+      set rests on 0.4.5, which is closed since: the set was accepted as a whole. The gate itself
+      stays open until the owner decides it._
   - _Requirements: 13, 14; Design: Gates_
 
 ## Phase 1: The index and the baseline upgrades
@@ -344,8 +347,9 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [x] 2.5 Serve the tools over standard input and output
   - [x] 2.5.1 rmcp 3.13 server with revision negotiation (2025-06-18, 2025-11-25, 2026-07-28), fixed
-        tool order, strict schemas, and the eight tools with the inputs in the design's table
-        _Audit 2026-12-18: true when done. The server is on rmcp 3.15 now and has eleven tools._
+        tool order, strict schemas, and the eleven tools with the inputs in the design's table
+        _Audit 2026-12-18: true when done. The server is on rmcp 3.15 now. The task named eight tools
+        when it was written; `trace_impact`, `find_gaps` and `read_concepts` were added since._
   - [x] 2.5.2 The `untrusted` envelope and `retrieved-content` wrapping with delimiter
         neutralization
   - [x] 2.5.3 `mif-retrieval serve --stdio`, opening the index read-only with `query_only`
@@ -431,18 +435,21 @@ Its acceptance, task 4.5, is the entry condition of the
         _Audit 2026-12-18: the port and its tests exist. Three groups of the plugin's claim tests
         were not transcribed (`docs/reference/plugin-parity.md`), so this stays open. The defect
         of 2.8.1, which was in this tool, is mended (`aadf51c`)._
-  - [ ] 3.3.3 Abstention rule and `abstain_threshold` tuning
-        _Audit 2026-12-18: no threshold was set: no score of the reranker told questions with an
-        answer from those without one (`routing.toml`). The server's verdict was then removed
-        (D64)._
+  - [x] ~~3.3.3 Abstention rule and `abstain_threshold` tuning~~
+        _Closed and not done. Audit 2026-12-18: no threshold was set: no score of the reranker
+        told questions with an answer from those without one (`routing.toml`). The server's
+        verdict was then removed (D64). The owner closed the task on 2026-12-18 as overtaken by
+        D64: there is nothing left that a threshold would decide._
   - _Requirements: 10.1 to 10.4; Design: Context assembly, Claim check, Abstention_
 
-- [ ] 3.4 Tune on the tuning split only
+- [x] 3.4 Tune on the tuning split only
   - [x] 3.4.1 Damping 0.5 versus 0.85; typed versus uniform weights; decay, trust, and supersession
         switches per question type
-  - [ ] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
+  - [x] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
         _Audit 2026-12-18: `routing.toml` has the chosen values. Nothing tuned was written to
-        `models.toml`._
+        `models.toml`: nothing that 3.4.1 tuned belongs there, since it only names the search
+        models and which are the default. The owner closed the task on 2026-12-18 on that
+        ground._
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if

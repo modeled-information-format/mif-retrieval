@@ -2,6 +2,9 @@
 name: CI
 
 # Continuous integration: runs on every push and pull_request to main.
+# Runs the gates of `just check` (formatting, clippy, tests, the minimum
+# supported Rust version, the documentation build, cargo-deny, and the fast
+# evaluation), so nothing merges without being compiled and tested.
 # Includes a mandatory pin-check job that fails if any workflow uses a
 # non-SHA action reference — enforcing the supply-chain security invariant
 # that every action must be pinned to a full 40-char commit SHA.
@@ -20,6 +23,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
 jobs:
   # ---------------------------------------------------------------------------
   # Pin check — every `uses:` in this repo MUST be pinned to a full 40-char
@@ -36,25 +43,117 @@ jobs:
       modeled-information-format/.github/.github/workflows/pin-check.yml@f29366f7dbe223fcf14e8994483fec667faa3164
 
   # ---------------------------------------------------------------------------
-  # Lint: basic shell/YAML linting placeholder.
-  # Replace or extend with your project's linter.
+  # The Rust gates. Each job runs one recipe of `just check`, with the command
+  # the justfile has, so a pull request is built and tested before it merges.
+  # Job names and action pins match mif-release's rust.yml.
   # ---------------------------------------------------------------------------
-  lint:
-    name: Lint
+  fmt:
+    name: Format
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        # v4.2.2
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
-      - name: Check for TODO/FIXME markers (informational)
-        run: |
-          set -euo pipefail
-          count=$(grep -rn "TODO\|FIXME\|HACK\|XXX" \
-            --include="*.yml" --include="*.yaml" \
-            --include="*.sh" --include="*.md" \
-            . 2>/dev/null | wc -l || true)
-          echo "Found ${count} TODO/FIXME/HACK/XXX marker(s) (informational only)."
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Run clippy
+        run: >-
+          cargo clippy --workspace --all-targets --all-features
+          -- -D warnings
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Run tests
+        run: cargo test --workspace --all-features
+
+  msrv:
+    name: MSRV (1.95)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.95"
+      - name: Check
+        run: cargo check --workspace --all-features
+
+  doc:
+    name: Documentation
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: "-D warnings"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Build documentation
+        run: cargo doc --workspace --no-deps --all-features
+
+  deny:
+    name: Cargo Deny
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-deny
+      - name: Run cargo-deny
+        run: cargo deny check
+
+  # The fast evaluation of `just check`: the fixture corpus with the vectors
+  # cached in eval/cache, so it downloads no model and needs no credential. It
+  # fails when an arm falls below its baseline or a fast gate does not hold.
+  eval:
+    name: Fast evaluation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Run the fast evaluation
+        run: >-
+          cargo run -q -p mif-retrieval-cli -- eval run --name fixture
+          --corpus fixtures/corpus
+          --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin
+          --rerank 20 --gates fast > /dev/null
 
   # ---------------------------------------------------------------------------
   # Validate: verify workflow YAML is well-formed.

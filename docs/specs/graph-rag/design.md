@@ -102,7 +102,7 @@ This design is the **working concept**: the whole use case on one machine
 3. **The pipeline** filters, retrieves hybrid candidates, optionally expands
    through the graph with personalized PageRank (PPR), fuses, reranks, and
    assembles context with claim checks (Requirements 4 to 10).
-4. **The server** exposes eight typed tools over the Model Context Protocol
+4. **The server** exposes eleven typed tools over the Model Context Protocol
    (MCP) on standard input and output (Requirement 12).
 5. **The evaluation harness** measures every stage against the
    hybrid-plus-reranker baseline on a gold set generated from authored typed
@@ -1462,7 +1462,7 @@ are pinned to `ext-skills` `c040fe2`, `ext-apps` `2026-01-26`, and `ext-events`
 | Feature | Here |
 | --- | --- |
 | Discovery, revisions | `server/discover`; `initialize` for clients of 2025 |
-| Tools | The eight, each with a title, annotations, and an output schema |
+| Tools | The eleven, each with a title, annotations, and an output schema |
 | Resources, templates | Documents, the index itself, the skill, and the view |
 | Prompts | Five |
 | Completion | Arguments of prompts and templates that name a document |
