@@ -135,8 +135,8 @@ pub struct CheckedSentence {
     /// Which documents state one of them, by their place in the list.
     #[serde(skip)]
     pub stated_by: Vec<usize>,
-    /// The figures and dates that no document states.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// The figures and dates that no document states. Written even when
+    /// empty, so a reader gets one shape.
     pub missing: Vec<String>,
 }
 
