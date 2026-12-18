@@ -15,7 +15,7 @@ not listed here is a defect.
 
 | Check | Where | Runs in |
 |---|---|---|
-| The plugin's expectations of traversal, graph tools, validity, relationships, and dependents, over the same notes | `crates/mif-retrieval-graph/tests/parity/` | `just check` |
+| The plugin's expectations of traversal, graph tools, validity, relationships, dependents, and conflicts, over the same notes | `crates/mif-retrieval-graph/tests/parity/` | `just check` |
 | The plugin's golden tables for relationship types and decay curves | `crates/mif-retrieval-core/tests/data/` | `just check` |
 | The answers of both servers to the same questions over the `design-patterns-for-ai` commit in `eval/gold.lock` | `eval/parity/compare.mjs` | `just eval-full` |
 
@@ -77,8 +77,31 @@ it has, whatever the filters and the instant: they show what else is there. And
 has the plugin's rules for what a figure and a date are and for when a document
 states one, and the expectations of `tests/claims.test.ts` about them are
 transcribed beside the code (`claims.rs` and `stated.rs` in
-`crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`. Three
-groups of that file are not, since they are about an author's vault and not
-about an answer: lines that rest on an outside source named by tag, citations
-that the text and the frontmatter disagree on, and the relationship that a text
-states.
+`crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`.
+
+`mif_retrieval_find_conflicts` holds a document to itself and to the documents
+it links (design decision D69). It carries the three groups of that file that
+are about an author's bundle and not about an answer: lines that rest on an
+outside source named by tag, citations that the text and the frontmatter
+disagree on, and the relationship that a text states. Every case and every
+assertion of the three groups is transcribed in
+`crates/mif-retrieval-graph/tests/parity/conflicts.rs`, with these differences:
+
+| Subject | The plugin | mif-retrieval | Why |
+|---|---|---|---|
+| The number of a line | Counted in the body, from 0 | Counted in the document's file, from 1 | As every other answer here gives it |
+| Problems and unverifiable lines | Two lists of a report | One list, with `unverifiable` as a kind | One answer in pages; an unverifiable line still takes the place of its problem |
+| When figures and dates are checked | On request | On request, as in the plugin: when `kinds` names `figure`, `date`, or `unverifiable`. The answer counts in `left_out` what it did not show | Most such lines hold the author's own figures. The transcribed cases ask for those kinds |
+| What a linked document states | Its body and every field of its frontmatter | Its text, title, summary, dates, and the titles of its citations | The rule of `check_claims`, which reads the index |
+| A line that is marked "(computed)" | Its figures are not checked | Checked | The same rule as for an answer; Requirement 10.3 has no exemption |
+| The relationship types that a text may state | Those that the ontology offers for the pair of documents | Those that the graph knows, in kebab form | The index holds the types in use, not the ontology's pairs |
+| A stated relationship | Returned for one document and one target, to propose a type | Reported when it is not declared: `relationship-not-declared`, or `relationship-differs` with the declared types | The check is of a bundle that is written, not of a link being made |
+| A line that opens with a link to another document | A type that starts a clause states a relationship of the document the line is in; nothing is stated when the link itself is the subject | States a relationship of the document it names, also when the link itself is the subject, and is held to what that one declares; the conflict has `about` | An entry of a list of documents says what each of them does. In the transcribed case "[[ledger]] flows to [[billing]]" the ledger declares that, so the case still expects nothing, of the page or of the ledger |
+| "It" or "this rule" as the subject, after a link to another document on the line | The document the line is in | That document or the last document linked before the pronoun: a conflict only when neither declares the stated type, with both in `candidates`. A real conflict is missed when the one that was not meant declares the same relationship to the same target | The words do not tell "P40 is evidence. It builds on P38" from "This pattern extends P01. It builds on P04". The rule that the pronoun means the nearest document was tried on a real bundle on 2026-12-18, gave four false reports, and was replaced. The transcribed cases with a pronoun have no link before it, mean the page, and pass unchanged |
+| A stated `relates-to` | Returned like any type | Borne out by any relationship that is declared to the target; a conflict only when none is, and never `relationship-differs` | It is the most general type, and "relates to" is ordinary English |
+| Citation mismatches "always part of the bundle checks, as information" | A diagnostic of the bundle checks | In the answer of `find_conflicts` when no kind is asked for | There are no bundle checks here; `kinds` narrows the answer |
+| A web address that several documents cite and do not link | One diagnostic for each document | One conflict for the address, with every document in `docs`, up to 50 in one conflict and the rest in the next | The same address repeated says one thing |
+| The words of a diagnostic | "States 60, which no passage about the same thing in load-test states." | The fields of the answer; the `conflicts` command has words of its own | An agent reads fields |
+| A document that the reader may not see | No such notion | No source and no target; a link to it is a link to nothing | Requirement 11 |
+| A document that does not hold | Read | Read only with `include_expired`; as a linked source, always read | As `find_gaps` |
+| Names in the tests | A person, a seller, an encyclopedia | Invented ones, of a seed library | Nothing real is in a fixture |

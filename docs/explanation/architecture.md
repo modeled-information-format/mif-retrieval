@@ -77,8 +77,8 @@ flowchart TB
 | `mif-retrieval-cli` | The `mif-retrieval` binary |
 
 The command line and the server are two doors to the same code. The commands
-`impact`, `connect`, `changes`, and `gaps` call the server's tools and print
-the answer, so a person and an agent get the same one.
+`impact`, `connect`, `changes`, `gaps`, and `conflicts` call the server's
+tools and print the answer, so a person and an agent get the same one.
 
 ## How a question becomes an answer
 
@@ -113,7 +113,7 @@ hold the numbers.
   search states what the documents declare. `mif_retrieval_check_claims` then
   says, for a draft answer, whether the cited documents state the figures and
   dates of each sentence, which is not whether the answer is true.
-- **It does not write.** All eleven tools of the server only read.
+- **It does not write.** All twelve tools of the server only read.
 
 ## Where it runs
 

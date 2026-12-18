@@ -2,7 +2,7 @@
 //! reads, and an argument that is not a field is refused (Requirement 12.4).
 
 use mif_retrieval_core::{DocId, Instant};
-use mif_retrieval_graph::{ChangeKind, Combine, Direction, Follow, GapKind, Page};
+use mif_retrieval_graph::{ChangeKind, Combine, ConflictKind, Direction, Follow, GapKind, Page};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -463,6 +463,65 @@ pub struct FindGaps {
     /// The most gaps, up to 100 [default: 25].
     pub limit: Option<usize>,
     /// How many gaps to skip, for the next page.
+    #[serde(default)]
+    pub offset: usize,
+    /// Answer for this ISO 8601 date or time [default: now].
+    #[schemars(with = "Option<String>")]
+    pub as_of: Option<Instant>,
+}
+
+/// A kind of conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Disagreement {
+    /// A line states a figure that no document it links states.
+    Figure,
+    /// A line states a date that no document it links states.
+    Date,
+    /// Such a line, which names an outside source by a tag that the document
+    /// gives a web address for.
+    Unverifiable,
+    /// A web address in the citations that the text links nowhere.
+    CitationNotLinked,
+    /// A web address that the text links and the citations lack.
+    CitationNotListed,
+    /// The text states a relationship to a document that none is declared to.
+    RelationshipNotDeclared,
+    /// The text states a relationship of another type than the declared ones.
+    RelationshipDiffers,
+}
+
+impl From<Disagreement> for ConflictKind {
+    fn from(kind: Disagreement) -> Self {
+        match kind {
+            Disagreement::Figure => Self::Figure,
+            Disagreement::Date => Self::Date,
+            Disagreement::Unverifiable => Self::Unverifiable,
+            Disagreement::CitationNotLinked => Self::CitationNotLinked,
+            Disagreement::CitationNotListed => Self::CitationNotListed,
+            Disagreement::RelationshipNotDeclared => Self::RelationshipNotDeclared,
+            Disagreement::RelationshipDiffers => Self::RelationshipDiffers,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindConflicts {
+    /// Only these documents, up to 50, by identifier [default: every
+    /// document].
+    pub ids: Option<Vec<String>>,
+    /// The kinds of conflict to find [default: those of citations and of
+    /// relationships]. "figure", "date", and "unverifiable" are found only
+    /// when they are named here.
+    #[serde(default)]
+    pub kinds: Vec<Disagreement>,
+    /// Read documents that are expired or superseded too.
+    #[serde(default)]
+    pub include_expired: bool,
+    /// The most conflicts, up to 100 [default: 25].
+    pub limit: Option<usize>,
+    /// How many conflicts to skip, for the next page.
     #[serde(default)]
     pub offset: usize,
     /// Answer for this ISO 8601 date or time [default: now].

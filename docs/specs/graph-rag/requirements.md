@@ -608,3 +608,48 @@ so that my client can offer all of them and not only tool calls.
 13. Everything that comes from a document SHALL be marked or neutralized in
     each of these features as it is in a tool's answer, and a principal SHALL
     learn nothing through them of a document outside their scopes.
+
+### 24. Find where a document disagrees with itself
+
+**User Story:** As an author of documents, I want to be told where the text of
+a document disagrees with what the document declares, cites, or links, so that
+I can correct the text or the frontmatter before an agent answers from either.
+
+**Acceptance Criteria:**
+
+1. WHEN the caller asks for them, the server SHALL report each line of a
+   document that links one document or more and states a figure or a date
+   that none of them states, with what is missing and the documents it links,
+   by the rule of Requirement 10.3.
+2. IF such a line, or a heading over it, names a source tag that the document
+   defines with a web address, THEN the server SHALL report the line as
+   unverifiable, with the tag and the address, and SHALL NOT report it as a
+   conflict of a figure or a date.
+3. WHERE documents cite web addresses, the server SHALL report each address
+   that a document cites and its text links nowhere, and each address that
+   its text links and its citations lack, once for each address, with every
+   such document that the principal may see.
+4. WHEN the text of a document states a relationship type toward a document it
+   links, and the document that the statement is about does not declare that
+   type to it, the server SHALL report the line with the stated type, the
+   target, and the types that are declared; IF the stated type is
+   `relates-to`, THEN the server SHALL report it only when no relationship
+   to the target is declared.
+5. WHEN a line opens with a link to another document that the principal may
+   see, the server SHALL hold what the line states to what that document
+   declares, and SHALL name that document in the conflict.
+6. WHEN a pronoun is the subject and the line links another document that
+   the principal may see before it, the server SHALL hold what is stated to
+   both the document where the line is and the last such document, SHALL
+   report a conflict only when neither declares it, and SHALL then name both.
+   A conflict is therefore not reported when the one of the two that was not
+   meant declares the same relationship to the same target.
+7. WHEN the answer leaves out conflicts of a kind that the caller did not ask
+   for, the server SHALL say how many there are of each such kind.
+8. The server SHALL give each line whole, with its number in the document's
+   file, and SHALL list the conflicts in an order that depends on the
+   documents alone, page by page, so that the pages joined have every
+   conflict and every document of each.
+9. A document outside the principal's scopes SHALL NOT be a source or a target
+   of a conflict, and the answer SHALL NOT name or count it.
+10. The command line SHALL offer the same answer as a command.

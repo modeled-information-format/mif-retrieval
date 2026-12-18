@@ -7,9 +7,12 @@ mod loading {
     use std::path::Path;
 
     use mif_retrieval_core::{
-        DocId, DocMeta, Edge, EdgeOrigin, Instant, Names, Principal, Section,
+        Citation, DocId, DocMeta, Edge, EdgeOrigin, Instant, Names, Principal, Section,
     };
-    use mif_retrieval_graph::{Direction, Follow, Graph, Page, RelationshipQuery, Standing, Texts};
+    use mif_retrieval_graph::{
+        Beside, ConflictKind, ConflictQuery, Direction, Follow, Graph, Page, RelationshipQuery,
+        Standing, Texts,
+    };
     use mif_retrieval_store::{DocRows, Filter, Index};
     use serde_json::json;
 
@@ -188,6 +191,104 @@ mod loading {
         assert_eq!(lines(&local, &ALL[..1]), [(id(3), 7)]);
         // Texts of more than the graph has change nothing.
         assert_eq!(lines(&local, &ALL), [(id(3), 7)]);
+    }
+
+    /// Document 1 states a cost and links 2, of another scope, which states
+    /// it, and 3, which does not. It says that it uses 2, and cites a page.
+    /// A line of document 4 opens with a link to 2 and says that it uses 3,
+    /// and a line of document 5 links 2 and then says that "it" uses 3,
+    /// which may be said of 5 or of 2.
+    #[test]
+    fn a_document_out_of_scope_is_no_source_and_no_target_of_a_conflict() {
+        use ConflictKind::{CitationNotLinked, Figure, RelationshipNotDeclared};
+        let text = |n: usize, text: &str, edges: Vec<Edge>| {
+            let mut rows = rows(n, ALL[usize::from(n == 2)], edges);
+            rows.sections[0].text = text.to_string();
+            rows
+        };
+        let mut one = text(
+            1,
+            "Costs 40 a day per [x](/d2.md) and [y](/d3.md). Uses [x](/d2.md).",
+            Vec::new(),
+        );
+        one.names.citations = vec![Citation {
+            url: "https://example.test/a".to_string(),
+            title: None,
+            role: None,
+            citation_type: None,
+            relevance: None,
+        }];
+        let two = text(2, "Costs 40 a day, and 7 at night.", Vec::new());
+        // The graph knows the type from a document that all may see.
+        let three = text(3, "Nothing is costed here.", vec![edge(3, "uses", 1, 0)]);
+        let four = text(4, "- [x](/d2.md): a store. Uses [y](/d3.md).", Vec::new());
+        let five = text(5, "See [x](/d2.md). It uses [y](/d3.md).", Vec::new());
+        let index = index("conflicts", &[one, two, three, four, five]);
+        let found = |scopes: &[&str]| {
+            let graph = load(&index, scopes, "2026-06-01");
+            let texts = Texts::load(&index, &who(&ALL)).unwrap();
+            let beside = Beside::load(&index, &who(scopes)).unwrap();
+            let query = ConflictQuery {
+                ids: None,
+                kinds: vec![Figure, CitationNotLinked, RelationshipNotDeclared],
+                include_expired: false,
+                page: PAGE,
+            };
+            graph.conflicts(&texts, &beside, &query)
+        };
+        let listed = |scopes: &[&str]| {
+            let found = found(scopes).conflicts.into_iter();
+            let found = found.map(|c| {
+                let of = c.id.map_or(c.docs, |id| vec![id]);
+                assert!(c.candidates.is_empty() || c.candidates == [id(5), id(2)]);
+                let about = c.about.or_else(|| c.candidates.get(1).cloned());
+                (c.kind, of, c.sources, about, c.target)
+            });
+            found.collect::<Vec<_>>()
+        };
+        let undeclared = |doc: usize, about: Option<DocId>, target: usize| {
+            let of = (RelationshipNotDeclared, vec![id(doc)], vec![]);
+            (of.0, of.1, of.2, about, Some(id(target)))
+        };
+        assert_eq!(
+            listed(&ALL),
+            [
+                undeclared(1, None, 2),
+                // The line of 4 is about 2, which declares nothing to 3.
+                undeclared(4, Some(id(2)), 3),
+                // In 5, "it" is 5 or 2, the last document linked before
+                // it, and neither declares it: both are named.
+                undeclared(5, Some(id(2)), 3),
+                (CitationNotLinked, vec![id(1)], vec![], None, None),
+            ]
+        );
+        // The one that states the cost cannot be seen: it is no source, the
+        // link to it is no link, and nothing is stated toward it. The line
+        // of 4 that opens with a link to it is read as one that opens with
+        // none: it is about 4, and the hidden one is not named. In 5 no
+        // link that can be seen comes before "it", which is then 5 alone.
+        assert_eq!(
+            listed(&ALL[..1]),
+            [
+                (Figure, vec![id(1)], vec![id(3)], None, None),
+                undeclared(4, None, 3),
+                undeclared(5, None, 3),
+                (CitationNotLinked, vec![id(1)], vec![], None, None),
+            ]
+        );
+        let (all, local) = (found(&ALL), found(&ALL[..1]));
+        assert_eq!((all.documents, local.documents), (5, 4));
+        let local = serde_json::to_string(&local).unwrap();
+        assert!(
+            !local.contains(id(2).as_str()) && !local.contains("d2.md\""),
+            "{local}"
+        );
+        // Nor are its summary and citations loaded, or its own conflicts found.
+        let cited = index.cited(&who(&ALL[..1])).unwrap();
+        let ids: Vec<DocId> = cited.into_iter().map(|doc| doc.id).collect();
+        assert_eq!(ids, [id(1), id(3), id(4), id(5)]);
+        let other = found(&ALL[1..]);
+        assert_eq!((other.documents, other.lines, other.total), (1, 0, 0));
     }
 
     #[test]

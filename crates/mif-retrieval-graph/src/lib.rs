@@ -1,7 +1,8 @@
 //! The graph of typed relationships of mif-retrieval, and the questions it
 //! answers exactly: a neighborhood, the shortest paths between two documents,
 //! the relationships of a document, the lines that rest on one that changed,
-//! what changed over a period, and whether documents state what an answer does.
+//! what changed over a period, whether documents state what an answer does,
+//! and where a document's text disagrees with what it declares, cites, or links.
 //!
 //! A [`Graph`] is loaded per query, for one principal and one instant. Its
 //! primitives are ports of the Obsidian plugin's, at the commit in
@@ -12,6 +13,7 @@
 
 mod changes;
 mod claims;
+mod conflicts;
 mod dependents;
 mod error;
 mod facts;
@@ -31,6 +33,10 @@ mod weights;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
+pub use conflicts::{
+    Beside, Conflict, ConflictKind, ConflictQuery, Conflicts, MAX_CONFLICT_DOCS, MAX_CONFLICTS,
+    Outside,
+};
 pub use dependents::{Dependent, Dependents, Stated, Texts, Via};
 pub use error::GraphError;
 pub use facts::{Between, Declared};
@@ -49,5 +55,5 @@ pub use relationships::{
     RelationshipQuery, Relationships, Summary,
 };
 pub use standing::Standing;
-pub use stated::{CheckedSentence, Evidence, check_answer};
+pub use stated::{CheckedSentence, Dates, Evidence, Stating, check_answer};
 pub use weights::TypeWeights;

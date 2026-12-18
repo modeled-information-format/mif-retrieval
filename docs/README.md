@@ -60,7 +60,7 @@ run.
 | Reference | Summary |
 | --- | --- |
 | [Command line](reference/cli.md) | Every command and option of `mif-retrieval`, as its own `--help` prints them |
-| [MCP server](reference/mcp-server.md) | The eleven tools with every argument, the prompts, and the resources, as the server lists them |
+| [MCP server](reference/mcp-server.md) | The twelve tools with every argument, the prompts, and the resources, as the server lists them |
 | [Parity with the Obsidian plugin](reference/plugin-parity.md) | How the graph answers are checked against the plugin's, and every intended difference |
 | [Quality gates and workflows](reference/gates.md) | Every workflow (`ci.yml`, `deploy.yml`, `quality-gates.yml`, `release.yml`, `dast.yml`) — jobs, triggers, predicate types, signing identities, and verification commands |
 

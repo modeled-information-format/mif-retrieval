@@ -99,3 +99,46 @@ with their numbers, and then the gaps. A `one-sided` or `broken-target` gap
 is what the documents say. A `missing-usual` gap is a lead: say how many of
 how many have the relationship, and that this one may differ for a reason.
 
+## mif_retrieval_find_conflicts
+
+Where the text of the documents disagrees with what they declare, cite, or
+link:
+
+```json
+{}
+```
+
+`ids` reads only the documents named, by identifier. Without `kinds` the
+answer has the conflicts of citations and of relationships. A line with a
+figure or a date that no document it links states is found only when `kinds`
+names it, since most such lines hold the author's own figures:
+
+```json
+{"kinds": ["figure", "date", "unverifiable"], "ids": ["urn:mif:00000000-0000-4000-8000-000000000001"]}
+```
+
+`left_out` says how many conflicts of the kinds that were not asked for there
+are. Say so when you report, and ask for them when the question is about
+figures or dates.
+
+Each conflict is a lead to read. A `citation-not-linked` web address (`text`)
+is in the citations of each of `docs` and nowhere in its text; a
+`citation-not-listed` one is in the text of each of `docs` and not in its
+citations. An address of more than 50 documents is in several conflicts, one
+after the other. A `relationship-not-declared` line, given whole, states
+`type` toward `target`, to which the document it is about declares nothing;
+for `relationship-differs` that document declares only `declared`. The line
+is about `about` when it has one, and else about `doc`, where the line is.
+`about` is the document that the line opens with a link to. When the subject
+is "it" or "this rule" after a link to another document, the sentence may be
+about either, and the conflict has `candidates`, both of them, of which
+neither declares the type: read the sentence to see which is meant. Such a
+sentence is no conflict when either declares the type, so a real conflict is
+missed when the one that was not meant declares the same relationship to the
+same target. A stated "relates to" is a conflict only when no relationship
+at all is declared to the target. A `figure` or a `date` is in a
+line that links documents (`sources`), none of which states it (`missing`).
+An `unverifiable` line names an outside source by a tag (`outside`, with its
+web address): it is not wrong, and it cannot be checked here, so hold it to
+that page. Go on at `next_offset`.
+

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
-use crate::{args, claims, concept, concepts, gaps, impact, relations, search, view};
+use crate::{args, claims, concept, concepts, conflicts, gaps, impact, relations, search, view};
 
 /// A tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,11 +21,12 @@ pub enum Tool {
     ListChanges,
     TraceImpact,
     FindGaps,
+    FindConflicts,
 }
 
 impl Tool {
     /// Every tool, as they are listed (Requirement 12.3).
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Search,
         Self::GetConcept,
         Self::ReadConcepts,
@@ -37,6 +38,7 @@ impl Tool {
         Self::ListChanges,
         Self::TraceImpact,
         Self::FindGaps,
+        Self::FindConflicts,
     ];
 
     /// The tool that a client calls `name`.
@@ -58,6 +60,7 @@ impl Tool {
             Self::ListChanges => "mif_retrieval_list_changes",
             Self::TraceImpact => "mif_retrieval_trace_impact",
             Self::FindGaps => "mif_retrieval_find_gaps",
+            Self::FindConflicts => "mif_retrieval_find_conflicts",
         }
     }
 
@@ -124,6 +127,15 @@ impl Tool {
                  documents without a relationship that nearly all of their entity type have. The \
                  rules are learned from the documents and come with their numbers."
             },
+            Self::FindConflicts => {
+                "Where a document's text disagrees with what it declares, cites, or links: a web \
+                 address that is in the citations or in the text and not in both, with every \
+                 document it is so in, and a relationship that a line states and the document \
+                 it is about does not declare. When `kinds` asks for them, also a line with a \
+                 figure or a date that no document it links states; such a line that rests on \
+                 an outside source is unverifiable, not wrong. Each is a lead to read, with its \
+                 line, whole."
+            },
         }
     }
 
@@ -140,6 +152,7 @@ impl Tool {
             Self::ListChanges => schema_for_type::<args::ListChanges>(),
             Self::TraceImpact => schema_for_type::<args::TraceImpact>(),
             Self::FindGaps => schema_for_type::<args::FindGaps>(),
+            Self::FindConflicts => schema_for_type::<args::FindConflicts>(),
         }
     }
 
@@ -156,6 +169,7 @@ impl Tool {
             Self::ListChanges => schema_for_output::<relations::Changes>(),
             Self::TraceImpact => schema_for_output::<impact::Output>(),
             Self::FindGaps => schema_for_output::<gaps::Output>(),
+            Self::FindConflicts => schema_for_output::<conflicts::Output>(),
         }
     }
 
@@ -172,6 +186,7 @@ impl Tool {
             Self::ListChanges => "List what changed",
             Self::TraceImpact => "Trace what a document touches",
             Self::FindGaps => "Find what is missing",
+            Self::FindConflicts => "Find where documents disagree with themselves",
         }
     }
 

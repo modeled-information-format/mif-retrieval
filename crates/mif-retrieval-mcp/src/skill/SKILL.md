@@ -20,6 +20,7 @@ words cannot.
 | What does a change to this touch, and where is there trouble with it? | `mif_retrieval_trace_impact` |
 | Which lines repeat a figure that changes? | `mif_retrieval_list_dependents` |
 | What is missing: links from one side only, links to nothing, documents without what the others have? | `mif_retrieval_find_gaps` |
+| Where does a document's text disagree with what it declares, cites, or links? | `mif_retrieval_find_conflicts` |
 | What was replaced or ended since a date? | `mif_retrieval_list_changes` |
 | Is my answer supported? | `mif_retrieval_check_claims` |
 

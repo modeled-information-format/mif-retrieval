@@ -17,9 +17,9 @@ mod tools {
     use mif_retrieval_store::Index;
     use serde_json::{Value, json};
 
-    use crate::support::{SCOPES, Words, calls, engine, index, principal};
+    use crate::support::{SCOPES, Words, calls, conflicted, engine, index, principal};
 
-    const TOOLS: [&str; 11] = [
+    const TOOLS: [&str; 12] = [
         "search",
         "get_concept",
         "read_concepts",
@@ -31,6 +31,7 @@ mod tools {
         "list_changes",
         "trace_impact",
         "find_gaps",
+        "find_conflicts",
     ];
 
     fn call(engine: &Engine, tool: &str, arguments: Value) -> Result<Value, Refusal> {
@@ -254,6 +255,8 @@ mod tools {
                 json!({"since": "2026-02-01", "until": "2026-01-01"}),
                 "since",
             ),
+            ("find_conflicts", json!({"ids": vec!["x"; 51]}), "ids"),
+            ("find_conflicts", json!({"kinds": ["wrong"]}), "wrong"),
         ] {
             let (detail, _) = refused(tool, arguments);
             assert!(detail.contains(names), "{detail}");
@@ -428,6 +431,294 @@ mod tools {
             })
             .collect();
         assert_eq!(outcomes, [true, false, true, false]);
+    }
+
+    /// The path in the conflicted bundle of the document whose text disagrees.
+    const CONFLICTED_DOC: &str = "_shared/notes/store-costs.md";
+    /// The path there of the document that only the board may see.
+    const CONFLICTED_HIDDEN: &str = "board/notes/board-count.md";
+
+    /// The conflicts of an answer: kind, line, and the rest of each.
+    fn conflicts(body: &Value) -> Vec<(String, Option<u64>, &Value)> {
+        let listed = body["untrusted"]["conflicts"].as_array().unwrap();
+        let listed = listed.iter().map(|c| {
+            let kind = c["kind"].as_str().unwrap().to_string();
+            (kind, c["line"].as_u64(), c)
+        });
+        listed.collect()
+    }
+
+    /// Arguments that ask for every kind of conflict.
+    fn every_kind() -> Value {
+        json!({"kinds": [
+            "figure", "date", "unverifiable", "relationship-not-declared",
+            "relationship-differs", "citation-not-linked", "citation-not-listed",
+        ]})
+    }
+
+    /// The text of a conflict, which is marked as that of a document.
+    fn conflict_text(conflict: &Value) -> String {
+        let text = conflict["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("<retrieved-content doc=\"urn:mif:"),
+            "{text}"
+        );
+        let (_, text) = text.split_once('>').unwrap();
+        text.strip_suffix("</retrieved-content>").unwrap().into()
+    }
+
+    /// Design decision D69: where a document's text disagrees with what it
+    /// declares, cites, or links.
+    #[test]
+    fn conflicts_are_found_with_their_lines_whole_and_what_they_rest_on() {
+        let file = conflicted("conflicts").unwrap();
+        let engine = quiet(&file);
+        // Figures and dates are found when they are asked for; else the
+        // answer says how many there are.
+        let body = call(&engine, "find_conflicts", json!({})).unwrap();
+        let kinds = json!({
+            "relationship-not-declared": 1, "relationship-differs": 2,
+            "citation-not-linked": 1, "citation-not-listed": 1,
+        });
+        assert_eq!((&body["total"], &body["kinds"]), (&json!(5), &kinds));
+        let left_out = json!({"figure": 1, "date": 1, "unverifiable": 1});
+        assert_eq!(body["left_out"], left_out);
+        let rest: Vec<(String, Option<u64>)> =
+            conflicts(&body).into_iter().map(|c| (c.0, c.1)).collect();
+        let body = call(&engine, "find_conflicts", every_kind()).unwrap();
+        assert_eq!((&body["total"], body.get("left_out")), (&json!(8), None));
+        // Four documents, and seven lines of one of them link a document.
+        assert_eq!((&body["documents"], &body["lines"]), (&json!(4), &json!(7)));
+        assert_eq!(
+            (&body["unresolved"], body.get("next_offset")),
+            (&json!([]), None)
+        );
+        let found = conflicts(&body);
+        let order: Vec<(&str, Option<u64>)> = found.iter().map(|c| (&*c.0, c.1)).collect();
+        // The first line of the text is line 25 of the file. The conflicts
+        // of lines come first, then those of citations.
+        assert_eq!(
+            order,
+            [
+                ("figure", Some(26)),
+                ("date", Some(26)),
+                ("unverifiable", Some(27)),
+                ("relationship-not-declared", Some(28)),
+                ("relationship-differs", Some(30)),
+                ("relationship-differs", Some(31)),
+                ("citation-not-linked", None),
+                ("citation-not-listed", None),
+            ]
+        );
+        let asked: Vec<(String, Option<u64>)> =
+            found[3..].iter().map(|c| (c.0.clone(), c.1)).collect();
+        assert_eq!(rest, asked);
+        let text = conflict_text;
+        let (figure, date, outside) = (found[0].2, found[1].2, found[2].2);
+        let whole = "The cold store holds 55 jars a shelf, counted on 2026-03-09 ([[jar-count]]).";
+        assert_eq!((text(figure), text(date)), (whole.into(), whole.into()));
+        assert_eq!(
+            (&figure["missing"], &date["missing"]),
+            (&json!(["55"]), &json!(["2026-03-09"]))
+        );
+        for conflict in [figure, date, outside] {
+            assert_eq!(conflict["doc"]["path"], CONFLICTED_DOC);
+            assert_eq!(conflict["sources"][0]["title"], "jar count");
+            assert_eq!(conflict["sources"].as_array().unwrap().len(), 1);
+        }
+        assert_eq!(outside["missing"], json!(["12"]));
+        assert_eq!(
+            outside["outside"],
+            json!([{"tag": "S1", "url": "https://example.test/prices"}])
+        );
+    }
+
+    /// A stated relationship is held to the document that its line is about,
+    /// and a web address is one conflict with its documents.
+    #[test]
+    fn a_conflict_names_the_document_it_is_about_and_those_it_is_of() {
+        let file = conflicted("conflicts-about").unwrap();
+        let engine = quiet(&file);
+        let body = call(&engine, "find_conflicts", every_kind()).unwrap();
+        let found = conflicts(&body);
+        let text = conflict_text;
+        // No link comes before the first "It", which is then the document
+        // where the line is. The second "It" may be that document or the
+        // one that the line links before it, the jar count, which declares
+        // that it uses the shelf rule: no conflict.
+        let undeclared = found[3].2;
+        assert_eq!(
+            (&undeclared["type"], &undeclared["target"]["title"]),
+            (&json!("feeds"), &json!("jar count"))
+        );
+        assert!(undeclared.get("declared").is_none() && undeclared.get("about").is_none());
+        assert_eq!(
+            text(undeclared),
+            "It feeds [[jar-count]]. It also uses [[shelf-rule]]."
+        );
+        let uses = |target: &str| {
+            let stated = found.iter().filter(|c| c.2["type"] == "uses");
+            let toward = stated.filter(|c| c.2["target"]["title"] == target);
+            toward.map(|c| c.2).collect::<Vec<_>>()
+        };
+        assert_eq!(uses("shelf rule").len(), 0);
+        // "It" after a link to the shelf rule may be either, and neither
+        // declares that it uses the jar count: both are named, the document
+        // where the line is first, with what either declares.
+        let either = found[5].2;
+        assert_eq!(uses("jar count"), [either]);
+        assert_eq!(
+            text(either),
+            "The [[shelf-rule]] is old. It uses [[jar-count]]."
+        );
+        let titles: Vec<&Value> = either["candidates"].as_array().unwrap().iter().collect();
+        assert_eq!(titles.len(), 2);
+        assert_eq!(
+            (&titles[0]["path"], &titles[1]["title"]),
+            (&json!(CONFLICTED_DOC), &json!("shelf rule"))
+        );
+        assert_eq!(
+            (either.get("about"), &either["declared"]),
+            (None, &json!(["supports"]))
+        );
+        // A line that opens with a link to another document is about that
+        // one, and is held to what that one declares.
+        let named = found[4].2;
+        assert_eq!(
+            text(named),
+            "- [[shelf-rule]]: the rule. Feeds [[jar-count]]."
+        );
+        assert_eq!(
+            (&named["doc"]["path"], &named["about"]["title"]),
+            (&json!(CONFLICTED_DOC), &json!("shelf rule"))
+        );
+        assert_eq!(
+            (
+                &named["type"],
+                &named["target"]["title"],
+                &named["declared"]
+            ),
+            (&json!("feeds"), &json!("jar count"), &json!(["supports"]))
+        );
+        // A web address is one conflict, with every document it is of, by
+        // path.
+        let (unlinked, unlisted) = (found[6].2, found[7].2);
+        assert_eq!(text(unlinked), "https://example.test/ledger");
+        assert_eq!(text(unlisted), "https://example.test/shelves");
+        let paths = |conflict: &Value| -> Vec<String> {
+            let docs = conflict["docs"].as_array().unwrap().iter();
+            docs.map(|doc| doc["path"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(
+            paths(unlinked),
+            [
+                "_shared/notes/jar-count.md",
+                CONFLICTED_DOC,
+                CONFLICTED_HIDDEN
+            ]
+        );
+        assert_eq!(paths(unlisted), [CONFLICTED_DOC]);
+        for conflict in [unlinked, unlisted] {
+            let has = |key: &str| conflict.get(key).is_some();
+            assert!(!has("line") && !has("missing") && !has("sources") && !has("type"));
+            assert!(!has("doc") && !has("about"));
+        }
+    }
+
+    #[test]
+    fn conflicts_come_in_pages_and_for_the_documents_and_kinds_asked_for() {
+        let file = conflicted("conflicts-pages").unwrap();
+        let engine = quiet(&file);
+        let body = call(&engine, "find_conflicts", json!({})).unwrap();
+        let kinds = body["kinds"].clone();
+        // Two pages joined are the whole.
+        let page = |limit: usize, offset: usize| {
+            let arguments = json!({"limit": limit, "offset": offset});
+            let body = call(&engine, "find_conflicts", arguments).unwrap();
+            assert_eq!((&body["total"], &body["kinds"]), (&json!(5), &kinds));
+            let found = body["untrusted"]["conflicts"].as_array().unwrap().clone();
+            (found, body["next_offset"].clone())
+        };
+        let (first, next) = page(3, 0);
+        assert_eq!((first.len(), &next), (3, &json!(3)));
+        let (second, next) = page(100, 3);
+        assert_eq!(next, Value::Null);
+        let whole = body["untrusted"]["conflicts"].as_array().unwrap();
+        assert_eq!(&[first, second].concat(), whole);
+
+        // Only the kinds and the documents that are asked for.
+        let id = |title: &str| {
+            let concept = call(&engine, "get_concept", json!({"concept": title})).unwrap();
+            concept["untrusted"]["concept"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let absent = "urn:mif:00000000-0000-4000-8000-00000000dead";
+        let asked = json!({"ids": [id("jar count"), absent, "jar count"]});
+        let body = call(&engine, "find_conflicts", asked).unwrap();
+        // A conflict of a citation has only the documents that are asked for.
+        assert_eq!((&body["total"], &body["documents"]), (&json!(1), &json!(1)));
+        let found = conflicts(&body);
+        assert_eq!(found[0].2["docs"].as_array().unwrap().len(), 1);
+        assert_eq!(found[0].2["docs"][0]["title"], "jar count");
+        assert_eq!(body["unresolved"], json!([absent, "jar count"]));
+        let asked = json!({"ids": [id("store costs")], "kinds": ["date", "citation-not-listed"]});
+        let body = call(&engine, "find_conflicts", asked).unwrap();
+        let kinds: Vec<String> = conflicts(&body).into_iter().map(|c| c.0).collect();
+        assert_eq!(kinds, ["date", "citation-not-listed"]);
+        assert_eq!((&body["total"], &body["documents"]), (&json!(2), &json!(1)));
+    }
+
+    /// A linked document that the caller may not see is no source, and
+    /// nothing of the answer names or counts it.
+    #[test]
+    fn a_hidden_document_is_no_source_of_a_conflict_and_is_not_named() {
+        let file = conflicted("conflicts-hidden").unwrap();
+        let all = documents(&file);
+        let hidden = all.iter().find(|(_, (path, _))| path == CONFLICTED_HIDDEN);
+        let (hidden, _) = hidden.unwrap();
+        let line = "The board set 90 jars ([[board-count]], [[jar-count]]).";
+        let about = |scopes: &[&str]| {
+            let engine = engine(&file, scopes, |_| {}).unwrap();
+            let body = call(&engine, "find_conflicts", json!({"kinds": ["figure"]})).unwrap();
+            let found = body["untrusted"]["conflicts"].as_array().unwrap();
+            let found = found
+                .iter()
+                .find(|c| c["text"].as_str().unwrap().contains(line));
+            (body["documents"].clone(), found.cloned(), body.to_string())
+        };
+        // The board's document states the figure.
+        let (documents, found, _) = about(&SCOPES);
+        assert_eq!((documents, found), (json!(4), None));
+        let (documents, found, body) = about(&SCOPES[..1]);
+        let found = found.unwrap();
+        assert_eq!((documents, &found["missing"]), (json!(3), &json!(["90"])));
+        let sources: Vec<&Value> = found["sources"].as_array().unwrap().iter().collect();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["title"], "jar count");
+        assert!(!body.contains(hidden.as_str()) && !body.contains(CONFLICTED_HIDDEN));
+        assert!(!body.contains("board count"), "{body}");
+        // Nor is it among the documents of a web address that it cites too.
+        let ledger = |scopes: &[&str]| {
+            let engine = engine(&file, scopes, |_| {}).unwrap();
+            let body = call(&engine, "find_conflicts", json!({})).unwrap();
+            let found = body["untrusted"]["conflicts"].as_array().unwrap();
+            let found = found.iter().find(|c| c["kind"] == "citation-not-linked");
+            let docs = found.unwrap()["docs"].as_array().unwrap().len();
+            (docs, body["total"].clone(), body.to_string())
+        };
+        assert_eq!(ledger(&SCOPES).0, 3);
+        let (docs, total, body) = ledger(&SCOPES[..1]);
+        assert_eq!((docs, total), (2, json!(5)));
+        assert!(!body.contains(hidden.as_str()) && !body.contains(CONFLICTED_HIDDEN));
+        assert!(!body.contains("board count"), "{body}");
+        // Asked for by its identifier, it is as one that is not there.
+        let engine = engine(&file, &SCOPES[..1], |_| {}).unwrap();
+        let body = call(&engine, "find_conflicts", json!({"ids": [hidden]})).unwrap();
+        assert_eq!(body["unresolved"], json!([hidden]));
+        assert_eq!((&body["total"], &body["documents"]), (&json!(0), &json!(0)));
     }
 
     /// Counts ten tokens for each word, so that few documents fit.

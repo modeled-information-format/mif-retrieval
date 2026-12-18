@@ -100,9 +100,10 @@ view-trial out="target/view-trial":
 # Write docs/reference/cli.md and docs/reference/mcp-server.md from the program itself
 docs-reference:
     cargo build -q -p mif-retrieval-cli
-    index="$(mktemp -d)/fixture.db" && \
-        target/debug/mif-retrieval index fixtures/corpus --index "$index" --log-level off > /dev/null && \
-        node site/scripts/gen-reference.mjs target/debug/mif-retrieval "$index"
+    program="$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/mif-retrieval" && \
+        index="$(mktemp -d)/fixture.db" && \
+        "$program" index fixtures/corpus --index "$index" --log-level off > /dev/null && \
+        node site/scripts/gen-reference.mjs "$program" "$index"
 
 # Build the documentation site into site/dist and check every link in it
 docs-site:

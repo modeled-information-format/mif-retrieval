@@ -1,7 +1,7 @@
 //! `mif_retrieval_check_claims`.
 
-use mif_retrieval_core::{DocId, Instant, Stage};
-use mif_retrieval_graph::{CheckedSentence, Evidence, check_answer};
+use mif_retrieval_core::{DocId, Stage};
+use mif_retrieval_graph::{CheckedSentence, Dates, Evidence, Stating, check_answer};
 use mif_retrieval_store::DocRows;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -103,24 +103,18 @@ impl Engine {
 /// What a document states: its text, and its metadata, each field by itself.
 fn stated(rows: &DocRows) -> Evidence {
     let meta = &rows.meta;
-    let dates = [
-        ("created", meta.created),
-        ("modified", meta.modified),
-        ("valid from", meta.valid_from),
-        ("valid until", meta.valid_until),
-        ("recorded", meta.recorded_at),
-    ];
-    let mut fields: Vec<String> = dates
-        .into_iter()
-        .filter_map(|(name, date)| Some(format!("{name}: {}", date?)))
-        .collect();
-    fields.extend(meta.title.clone());
-    fields.extend(meta.summary.clone());
-    fields.extend(rows.names.citations.iter().filter_map(|c| c.title.clone()));
-    let texts = rows.sections.iter().map(|section| section.text.as_str());
-    let texts = texts.chain(fields.iter().map(String::as_str));
-    // The date in the name of its file comes first, as in a meeting note.
-    let name = meta.source.rsplit('/').next().unwrap_or_default();
-    let named = name.get(..10).and_then(|date| Instant::parse(date).ok());
-    Evidence::new(texts, named.or(meta.valid_from).or(meta.created))
+    Evidence::of(&Stating {
+        source: &meta.source,
+        title: meta.title.as_deref(),
+        summary: meta.summary.as_deref(),
+        dates: Dates {
+            created: meta.created,
+            modified: meta.modified,
+            valid_from: meta.valid_from,
+            valid_until: meta.valid_until,
+            recorded_at: meta.recorded_at,
+        },
+        citations: &rows.names.citations,
+        sections: &rows.sections,
+    })
 }

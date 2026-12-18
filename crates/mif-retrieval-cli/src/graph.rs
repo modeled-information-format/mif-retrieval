@@ -1,5 +1,6 @@
-//! `mif-retrieval impact`, `connect`, `changes`, and `gaps`: the questions
-//! that the relationships answer, asked from the command line. Each calls
+//! `mif-retrieval impact`, `connect`, `changes`, `gaps`, and `conflicts`: the
+//! questions that the relationships and the lines answer, asked from the
+//! command line. Each calls
 //! the tool that the server offers and writes its answer, whole.
 
 use std::fmt::Write;
@@ -249,6 +250,61 @@ impl GapsArgs {
     }
 }
 
+/// A kind of conflict.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Disagreement {
+    Figure,
+    Date,
+    Unverifiable,
+    CitationNotLinked,
+    CitationNotListed,
+    RelationshipNotDeclared,
+    RelationshipDiffers,
+}
+
+#[derive(Debug, Args)]
+pub struct ConflictsArgs {
+    #[command(flatten)]
+    common: Common,
+    /// Only this document, by identifier. May be repeated, up to 50 times
+    /// [default: every document].
+    #[arg(long, value_name = "ID")]
+    id: Vec<String>,
+    /// Only this kind of conflict. May be repeated [default: those of
+    /// citations and of relationships; figure, date, and unverifiable are
+    /// found only when they are named].
+    #[arg(long, value_enum, value_name = "KIND")]
+    kind: Vec<Disagreement>,
+    /// Documents that do not hold now too.
+    #[arg(long)]
+    include_expired: bool,
+    /// Answer for this date or time [default: now].
+    #[arg(long, value_name = "DATE")]
+    as_of: Option<Instant>,
+}
+
+impl ConflictsArgs {
+    pub fn run(self) -> Result<String, CommandError> {
+        let name = |kind: &Disagreement| match kind {
+            Disagreement::Figure => "figure",
+            Disagreement::Date => "date",
+            Disagreement::Unverifiable => "unverifiable",
+            Disagreement::CitationNotLinked => "citation-not-linked",
+            Disagreement::CitationNotListed => "citation-not-listed",
+            Disagreement::RelationshipNotDeclared => "relationship-not-declared",
+            Disagreement::RelationshipDiffers => "relationship-differs",
+        };
+        let asked = json!({
+            "ids": (!self.id.is_empty()).then_some(self.id),
+            "kinds": self.kind.iter().map(name).collect::<Vec<_>>(),
+            "include_expired": self.include_expired,
+            "as_of": self.as_of,
+        });
+        self.common
+            .call("mif_retrieval_find_conflicts", arguments(asked), conflicts)
+    }
+}
+
 /// The text of `value` without the tags that say which document it is from.
 fn plain(value: &Value) -> &str {
     let text = value.as_str().unwrap_or_default();
@@ -461,11 +517,176 @@ fn gaps(answer: &Value) -> String {
     out
 }
 
+/// The documents of a list, by title and path, with semicolons between.
+fn all_named(docs: &Value) -> String {
+    let docs = docs.as_array().into_iter().flatten().map(named);
+    docs.collect::<Vec<_>>().join("; ")
+}
+
+/// The answer of `find_conflicts`, for a person.
+fn conflicts(answer: &Value) -> String {
+    let mut out = format!(
+        "{} conflicts in {} documents, of which {} lines link a document",
+        answer["total"], answer["documents"], answer["lines"]
+    );
+    let kinds = counted(&answer["kinds"]);
+    if !kinds.is_empty() {
+        let _ = write!(out, ": {kinds}");
+    }
+    out.push('\n');
+    let left_out = answer["left_out"].as_object();
+    if let Some(left_out) = left_out.filter(|counts| !counts.is_empty()) {
+        let all: u64 = left_out.values().filter_map(Value::as_u64).sum();
+        let kinds = counted(&answer["left_out"]);
+        let _ = writeln!(out, "{all} not shown: {kinds}; ask with --kind");
+    }
+    let unresolved = listed(&answer["unresolved"]);
+    if !unresolved.is_empty() {
+        let _ = writeln!(out, "No such document: {unresolved}");
+    }
+    let found = &answer["untrusted"];
+    for conflict in found["conflicts"].as_array().into_iter().flatten() {
+        let kind = plain(&conflict["kind"]);
+        let _ = write!(out, "\n[{kind}]");
+        if conflict["doc"].is_object() {
+            let _ = write!(out, " {}", named(&conflict["doc"]));
+        }
+        if let Some(line) = conflict["line"].as_u64() {
+            let _ = write!(out, ", line {line}");
+        }
+        let _ = writeln!(out, "\n    {}", plain(&conflict["text"]));
+        // Every document of a web address, each on a line of its own.
+        let docs = conflict["docs"].as_array().into_iter().flatten();
+        let docs: Vec<String> = docs
+            .map(|doc| format!("\n        {}", named(doc)))
+            .collect();
+        let docs = format!("{} documents:{}", docs.len(), docs.concat());
+        let missing = listed(&conflict["missing"]);
+        let sources = all_named(&conflict["sources"]);
+        let says = match kind {
+            "figure" | "date" => format!("states {missing}, which none of these states: {sources}"),
+            "unverifiable" => {
+                let outside = conflict["outside"].as_array().into_iter().flatten();
+                let outside = outside
+                    .map(|source| format!("{} ({})", plain(&source["tag"]), plain(&source["url"])));
+                format!(
+                    "states {missing}, which none of these states: {sources}\n    rests on an \
+                     outside source, to hold it to by hand: {}",
+                    outside.collect::<Vec<_>>().join("; ")
+                )
+            },
+            "citation-not-linked" => {
+                format!("is in the citations, and the text links it nowhere, of {docs}")
+            },
+            "citation-not-listed" => {
+                format!("is linked in the text, and the citations lack it, of {docs}")
+            },
+            _ => {
+                let about = &conflict["about"];
+                let candidates = all_named(&conflict["candidates"]);
+                // Who is held to it, and how to say that they declare nothing,
+                // or only something else.
+                let (of, none, only) = if about.is_object() {
+                    let of = format!(" of {}", named(about));
+                    (of, "that document declares no", "that document declares")
+                } else if candidates.is_empty() {
+                    let (none, only) = ("the document declares no", "the document declares");
+                    (String::new(), none, only)
+                } else {
+                    let of =
+                        format!(" of one of these, which the sentence may be about: {candidates};");
+                    (of, "neither declares a", "they declare")
+                };
+                let stated = format!(
+                    "states {}{of} toward {}",
+                    plain(&conflict["type"]),
+                    named(&conflict["target"])
+                );
+                let declared = listed(&conflict["declared"]);
+                if declared.is_empty() {
+                    format!("{stated}, to which {none} relationship")
+                } else {
+                    format!("{stated}, to which {only} only {declared}")
+                }
+            },
+        };
+        let _ = writeln!(out, "    {says}");
+    }
+    next(&mut out, &answer["next_offset"], "--offset");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{changes, connect, counted, impact, plain};
+    use super::{changes, conflicts, connect, counted, impact, plain};
+
+    #[test]
+    fn a_conflict_is_written_with_every_field_and_its_line_whole() {
+        let long = "word ".repeat(2_000);
+        let doc = json!({"title": "Map", "path": "map.md"});
+        let grower = json!({"title": "Grower", "path": "people/grower.md"});
+        let answer = json!({
+            "total": 5, "documents": 2, "lines": 9, "next_offset": 4,
+            "kinds": {"figure": 1, "unverifiable": 1, "citation-not-listed": 1,
+                "relationship-differs": 1, "relationship-not-declared": 1},
+            "left_out": {"date": 1, "citation-not-linked": 170},
+            "unresolved": ["urn:mif:x"],
+            "untrusted": {"conflicts": [
+                {"kind": "figure", "doc": doc, "line": 9, "text": long,
+                    "missing": ["40", "250"], "sources": [grower, doc]},
+                {"kind": "unverifiable", "doc": doc, "line": 11, "text": "Costs 40 (S3).",
+                    "missing": ["40"], "sources": [grower],
+                    "outside": [{"tag": "S3", "url": "https://example.test/prices"}]},
+                {"kind": "citation-not-listed", "docs": [doc, grower],
+                    "text": "https://example.test/c"},
+                {"kind": "relationship-differs", "doc": doc, "line": 14,
+                    "text": "Flows to [[grower]].", "type": "flows-to",
+                    "declared": ["bounded-by", "uses"], "target": grower},
+                {"kind": "relationship-not-declared", "doc": doc, "line": 15,
+                    "text": "- [[grower]]: flows to [[map]].", "type": "flows-to",
+                    "about": grower, "target": doc},
+                {"kind": "relationship-differs", "doc": doc, "line": 16,
+                    "text": "See [[grower]]. It flows to [[map]].", "type": "flows-to",
+                    "candidates": [doc, grower], "declared": ["uses"], "target": doc},
+            ]},
+        });
+        let out = conflicts(&answer);
+        assert!(out.starts_with(
+            "5 conflicts in 2 documents, of which 9 lines link a document: 1 citation-not-listed, "
+        ));
+        assert!(
+            out.contains("\n171 not shown: 170 citation-not-linked, 1 date; ask with --kind\n")
+        );
+        assert!(out.contains("No such document: urn:mif:x\n"));
+        assert!(out.contains(&format!("[figure] Map (map.md), line 9\n    {long}\n")));
+        assert!(out.contains(
+            "    states 40, 250, which none of these states: Grower (people/grower.md); Map (map.md)\n"
+        ));
+        assert!(out.contains(
+            "    rests on an outside source, to hold it to by hand: S3 (https://example.test/prices)\n"
+        ));
+        assert!(out.contains(
+            "[citation-not-listed]\n    https://example.test/c\n    is linked in the text, and \
+             the citations lack it, of 2 documents:\n        Map (map.md)\n        Grower \
+             (people/grower.md)\n"
+        ));
+        assert!(out.contains(
+            "[relationship-not-declared] Map (map.md), line 15\n    - [[grower]]: flows to \
+             [[map]].\n    states flows-to of Grower (people/grower.md) toward Map (map.md), to \
+             which that document declares no relationship\n"
+        ));
+        assert!(out.contains(
+            "    states flows-to of one of these, which the sentence may be about: Map (map.md); \
+             Grower (people/grower.md); toward Map (map.md), to which they declare only uses\n"
+        ));
+        assert!(out.contains(
+            "    states flows-to toward Grower (people/grower.md), to which the document declares \
+             only bounded-by, uses\n"
+        ));
+        assert!(out.ends_with("More: run again with --offset 4\n"));
+    }
 
     #[test]
     fn text_is_written_without_the_tags_of_its_document() {

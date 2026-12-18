@@ -277,6 +277,7 @@ impl Engine {
             Tool::ListChanges => self.changes(arguments, now, work),
             Tool::TraceImpact => self.impact(arguments, now, work),
             Tool::FindGaps => self.gaps(arguments, now, work),
+            Tool::FindConflicts => self.conflicts(arguments, now, work),
         }
     }
 

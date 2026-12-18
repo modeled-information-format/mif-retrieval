@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::client::{Client, Tried};
 
-const TOOLS: [&str; 11] = [
+const TOOLS: [&str; 12] = [
     "mif_retrieval_search",
     "mif_retrieval_get_concept",
     "mif_retrieval_read_concepts",
@@ -27,6 +27,7 @@ const TOOLS: [&str; 11] = [
     "mif_retrieval_list_changes",
     "mif_retrieval_trace_impact",
     "mif_retrieval_find_gaps",
+    "mif_retrieval_find_conflicts",
 ];
 
 fn main() -> Tried<()> {
@@ -116,7 +117,7 @@ fn without_initialize(file: &Path) -> Tried<()> {
     let tools = client.ask("tools/list", &meta("2026-07-28"))?;
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(11),
+        Some(12),
         "{tools}"
     );
     let refused = client.ask("tools/list", &meta("1999-01-01"))?;
@@ -183,6 +184,60 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
         claims.iter().any(lacking),
         "no unsupported sentence: {claims:?}"
     );
+    client.end()?;
+    conflicts_fit_their_schema(&schemas["mif_retrieval_find_conflicts"])
+}
+
+/// The fixture corpus has no conflict, so a bundle that has one of each kind
+/// is asked: every field of a conflict was held to the schema.
+fn conflicts_fit_their_schema(schema: &jsonschema::Validator) -> Tried<()> {
+    let file = support::conflicted("stdio-conflicts")?;
+    let mut client = Client::start(&file, &support::SCOPES)?;
+    client.hello("2025-11-25")?;
+    let absent = "urn:mif:00000000-0000-4000-8000-00000000dead";
+    let mut seen = std::collections::BTreeSet::new();
+    for arguments in [
+        json!({}),
+        json!({"limit": 2}),
+        json!({"kinds": ["figure", "date", "unverifiable"]}),
+        json!({"ids": [absent], "kinds": ["figure"], "include_expired": true}),
+    ] {
+        let call = json!({"name": "mif_retrieval_find_conflicts", "arguments": arguments});
+        let answer = client.ask("tools/call", &call)?;
+        let answer = &answer["result"]["structuredContent"];
+        let wrong: Vec<String> = schema.iter_errors(answer).map(|e| e.to_string()).collect();
+        assert!(
+            wrong.is_empty() && answer.is_object(),
+            "{call}: {wrong:?} in {answer}"
+        );
+        let conflicts = answer["untrusted"]["conflicts"].as_array();
+        let conflicts = conflicts.into_iter().flatten().chain([answer]);
+        let keys = conflicts
+            .filter_map(Value::as_object)
+            .flat_map(|c| c.keys());
+        seen.extend(keys.cloned());
+        if answer["unresolved"] != json!([]) {
+            seen.insert("an unresolved id".to_string());
+        }
+    }
+    for key in [
+        "doc",
+        "docs",
+        "about",
+        "candidates",
+        "left_out",
+        "line",
+        "missing",
+        "sources",
+        "outside",
+        "type",
+        "declared",
+        "target",
+        "next_offset",
+        "an unresolved id",
+    ] {
+        assert!(seen.contains(key), "no answer has {key}: {seen:?}");
+    }
     client.end()?;
     Ok(())
 }

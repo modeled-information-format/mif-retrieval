@@ -15,9 +15,17 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
 - The workspace of nine crates: `mif-retrieval-core`, `-models`, `-ingest`,
   `-store`, `-graph`, `-pipeline`, `-mcp`, `-eval`, and `-cli`.
 - The `mif-retrieval` binary: `index`, `search`, `impact`, `connect`,
-  `changes`, `gaps`, `serve`, `entities`, and `eval`.
-- A Model Context Protocol server over standard input and output with eleven
+  `changes`, `gaps`, `conflicts`, `serve`, `entities`, and `eval`.
+- A Model Context Protocol server over standard input and output with twelve
   read-only tools, five prompts, and the documents of the index as resources.
+- `mif_retrieval_find_conflicts` and the `conflicts` command: where a
+  document's text disagrees with what it declares, cites, or links. Citation
+  conflicts are one for each web address, a stated relationship is held to
+  the document that the sentence is about (the one a line opens with a link
+  to; "it" after a link may mean either document, and is a conflict only
+  when neither declares it), a stated `relates-to` is borne
+  out by any declared relationship, and figures and dates are checked on
+  request.
 - The evaluation harness, with gold sets generated from the documents' typed
   relationships, and the fast evaluation in `just check`.
 - The two spec sets under `docs/specs/`, with the owner's decision log.

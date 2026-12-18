@@ -17,7 +17,7 @@ mod text;
 pub use changes::{ChangeKind, ChangeLog, Content, DocChange};
 pub use entities::EntityRow;
 pub use error::StoreError;
-pub use graph::{GraphDoc, is_below};
+pub use graph::{Cited, GraphDoc, is_below};
 pub use index::Index;
 pub use meta::{Meanings, Writer};
 pub use rank::{RankSource, kept};

@@ -46,6 +46,11 @@ enum Command {
     /// targets that are no document, and what documents of a type usually
     /// have.
     Gaps(graph::GapsArgs),
+    /// Where a document's text disagrees with what it declares, cites, or
+    /// links: web addresses that the citations and the text do not share,
+    /// relationships that the text states and are not declared, and with
+    /// `--kind`, figures and dates that no linked document states.
+    Conflicts(graph::ConflictsArgs),
     /// Serve the index of a bundle to an agent, over the Model Context
     /// Protocol.
     Serve(serve::ServeArgs),
@@ -98,6 +103,7 @@ fn main() -> ExitCode {
         Command::Connect(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Changes(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Gaps(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Conflicts(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Serve(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Entities(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Eval(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),

@@ -21,6 +21,7 @@ A command that reads an index takes the folder of the bundle (`<ROOT>`) or
 | [`mif-retrieval connect`](#mif-retrieval-connect) | How two documents are connected: by relationships, and by the lines that are about both |
 | [`mif-retrieval changes`](#mif-retrieval-changes) | What was created, changed, replaced, and ended in a period |
 | [`mif-retrieval gaps`](#mif-retrieval-gaps) | What the documents lack: relationships declared on one side only, targets that are no document, and what documents of a type usually have |
+| [`mif-retrieval conflicts`](#mif-retrieval-conflicts) | Where a document's text disagrees with what it declares, cites, or links: web addresses that the citations and the text do not share, relationships that the text states and are not declared, and with `--kind`, figures and dates that no linked document states |
 | [`mif-retrieval serve`](#mif-retrieval-serve) | Serve the index of a bundle to an agent, over the Model Context Protocol |
 | [`mif-retrieval entities merges`](#mif-retrieval-entities-merges) | List the entities that may be one, and what was decided of them |
 | [`mif-retrieval entities accept`](#mif-retrieval-entities-accept) | Accept a proposal: the two entities are one from now on |
@@ -40,16 +41,17 @@ The mif-retrieval binary
 Usage: mif-retrieval <COMMAND>
 
 Commands:
-  index     Bring the index of a bundle up to date with its documents
-  search    Search the index of a bundle
-  impact    What the other documents say of one document: what a change to it touches, conflicts first
-  connect   How two documents are connected: by relationships, and by the lines that are about both
-  changes   What was created, changed, replaced, and ended in a period
-  gaps      What the documents lack: relationships declared on one side only, targets that are no document, and what documents of a type usually have
-  serve     Serve the index of a bundle to an agent, over the Model Context Protocol
-  entities  Entities that may be one: list, accept, and take back
-  eval      Evaluation: gold sets, arms, and gates
-  help      Print this message or the help of the given subcommand(s)
+  index      Bring the index of a bundle up to date with its documents
+  search     Search the index of a bundle
+  impact     What the other documents say of one document: what a change to it touches, conflicts first
+  connect    How two documents are connected: by relationships, and by the lines that are about both
+  changes    What was created, changed, replaced, and ended in a period
+  gaps       What the documents lack: relationships declared on one side only, targets that are no document, and what documents of a type usually have
+  conflicts  Where a document's text disagrees with what it declares, cites, or links: web addresses that the citations and the text do not share, relationships that the text states and are not declared, and with `--kind`, figures and dates that no linked document states
+  serve      Serve the index of a bundle to an agent, over the Model Context Protocol
+  entities   Entities that may be one: list, accept, and take back
+  eval       Evaluation: gold sets, arms, and gates
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help
@@ -251,6 +253,34 @@ Options:
       --kind <KIND>                Only this kind of gap. May be repeated [default: all] [possible values: one-sided, broken-target, missing-usual]
       --entity-type <TYPE>         Only documents of this entity type. May be repeated
       --type <TYPE>                Only this relationship type. May be repeated
+      --include-expired            Documents that do not hold now too
+      --as-of <DATE>               Answer for this date or time [default: now]
+  -h, --help                       Print help
+```
+
+## `mif-retrieval conflicts`
+
+```text
+Where a document's text disagrees with what it declares, cites, or links: web addresses that the citations and the text do not share, relationships that the text states and are not declared, and with `--kind`, figures and dates that no linked document states
+
+Usage: mif-retrieval conflicts [OPTIONS] [ROOT]
+
+Arguments:
+  [ROOT]  The folder of the bundle. It may be left out when `--index` names the index
+
+Options:
+      --index <FILE>               The index file [default: the one that `index` writes]
+      --config <FILE>              The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
+      --models <FILE>              The search models [default: the built-in ones]
+      --scope <SCOPE>              Search as one who may read this scope, such as local/_shared. May be repeated [default: the configuration file's `principal.scopes`, or else local/_local and local/_shared]
+      --rerank-candidates <COUNT>  Rerank this many of the best documents: 0, 10 or 20 [default: the configuration file's `rerank_candidates`, or else 0]
+      --reranker <NAME>            The reranker, by its name in the search models [default: the configuration file's `reranker`, or else the one those select]
+      --routing <FILE>             What each kind of question is searched for with [default: the configuration file's `routing`, or else the built-in one]
+      --limit <COUNT>              The most results on a page [default: the tool's]
+      --offset <COUNT>             How many results to skip, for the next page [default: 0]
+      --json                       Write the tool's answer as JSON
+      --id <ID>                    Only this document, by identifier. May be repeated, up to 50 times [default: every document]
+      --kind <KIND>                Only this kind of conflict. May be repeated [default: those of citations and of relationships; figure, date, and unverifiable are found only when they are named] [possible values: figure, date, unverifiable, citation-not-linked, citation-not-listed, relationship-not-declared, relationship-differs]
       --include-expired            Documents that do not hold now too
       --as-of <DATE>               Answer for this date or time [default: now]
   -h, --help                       Print help

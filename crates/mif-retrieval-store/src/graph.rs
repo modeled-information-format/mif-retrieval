@@ -1,7 +1,7 @@
 //! What the graph is built from: the documents a principal may see and the
 //! edges between them.
 
-use mif_retrieval_core::{DocId, Edge, Instant, Principal, Section, Window};
+use mif_retrieval_core::{Citation, DocId, Edge, Instant, Principal, Section, Window};
 use rusqlite::{Row, ToSql, named_params};
 
 use crate::meta::{instant, parsed, scopes};
@@ -67,6 +67,17 @@ impl GraphDoc {
             lapses_at: instant(row, "lapses_at")?,
         })
     }
+}
+
+/// What a document states beside its text and its dates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cited {
+    /// The document's identifier.
+    pub id: DocId,
+    /// The summary.
+    pub summary: Option<String>,
+    /// The citations, as authored.
+    pub citations: Vec<Citation>,
 }
 
 /// Whether `namespace` is `space` or lies below it.
@@ -152,5 +163,39 @@ impl Index {
             }
         }
         Ok(texts)
+    }
+
+    /// The summary and the citations, in order, of every document that `who`
+    /// may see, by document. A document without either is there too.
+    pub fn cited(&self, who: &Principal) -> Result<Vec<Cited>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT d.id AS doc_id, d.summary, c.url, c.title, c.role, c.citation_type, \
+               c.relevance FROM doc_meta d LEFT JOIN citations c ON c.doc_id = d.id \
+             WHERE d.acl_scope IN (SELECT value FROM json_each(:scopes)) \
+             ORDER BY d.id, c.ord",
+        )?;
+        let mut rows = query.query(named_params! { ":scopes": scopes(who) })?;
+        let mut cited: Vec<Cited> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: DocId = parsed(row, "doc_id")?;
+            if cited.last().is_none_or(|last| last.id != id) {
+                cited.push(Cited {
+                    id,
+                    summary: row.get("summary")?,
+                    citations: Vec::new(),
+                });
+            }
+            let url: Option<String> = row.get("url")?;
+            if let (Some(url), Some(last)) = (url, cited.last_mut()) {
+                last.citations.push(Citation {
+                    url,
+                    title: row.get("title")?,
+                    role: row.get("role")?,
+                    citation_type: row.get("citation_type")?,
+                    relevance: row.get("relevance")?,
+                });
+            }
+        }
+        Ok(cited)
     }
 }

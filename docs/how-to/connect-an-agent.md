@@ -64,7 +64,7 @@ document. To keep it, add `--log-file <FILE>`; to drop it, `--log-level off`.
 
 ## Check that it works
 
-Ask the agent to list the server's tools. There are eleven, each named
+Ask the agent to list the server's tools. There are twelve, each named
 `mif_retrieval_…`; [MCP server](../reference/mcp-server.md) lists them with
 their arguments. Then ask it a question that the documents answer, and look for
 the identifiers (`urn:mif:…`) of the documents in its answer.

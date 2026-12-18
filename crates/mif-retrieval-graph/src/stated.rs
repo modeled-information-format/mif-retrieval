@@ -2,9 +2,10 @@
 //! of the plugin's `ClaimChecker.line`, on sentences and the documents that the
 //! answer cites.
 
+use std::borrow::Borrow;
 use std::sync::LazyLock;
 
-use mif_retrieval_core::Instant;
+use mif_retrieval_core::{Citation, Instant, Section};
 use serde::Serialize;
 
 use crate::claims::{content_stems, figures, stems};
@@ -55,7 +56,64 @@ pub struct Evidence {
     when: Option<Instant>,
 }
 
+/// The dates in a document's metadata.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dates {
+    /// When it was created.
+    pub created: Option<Instant>,
+    /// When it was last changed.
+    pub modified: Option<Instant>,
+    /// When what it says starts to hold.
+    pub valid_from: Option<Instant>,
+    /// When what it says stops holding.
+    pub valid_until: Option<Instant>,
+    /// When it was recorded.
+    pub recorded_at: Option<Instant>,
+}
+
+/// What a document has, to state something with: its text and its metadata.
+#[derive(Debug, Clone, Copy)]
+pub struct Stating<'d> {
+    /// Its path in the bundle.
+    pub source: &'d str,
+    /// Its title.
+    pub title: Option<&'d str>,
+    /// Its summary.
+    pub summary: Option<&'d str>,
+    /// Its dates.
+    pub dates: Dates,
+    /// What it cites.
+    pub citations: &'d [Citation],
+    /// Its sections.
+    pub sections: &'d [Section],
+}
+
 impl Evidence {
+    /// What a document states: its text, and its metadata, each field by
+    /// itself. It is about the date in the name of its file, as a meeting
+    /// note is, or else about when it starts to hold or was created.
+    pub fn of(doc: &Stating<'_>) -> Self {
+        let dates = [
+            ("created", doc.dates.created),
+            ("modified", doc.dates.modified),
+            ("valid from", doc.dates.valid_from),
+            ("valid until", doc.dates.valid_until),
+            ("recorded", doc.dates.recorded_at),
+        ];
+        let mut fields: Vec<String> = dates
+            .into_iter()
+            .filter_map(|(name, date)| Some(format!("{name}: {}", date?)))
+            .collect();
+        fields.extend(doc.title.map(str::to_string));
+        fields.extend(doc.summary.map(str::to_string));
+        fields.extend(doc.citations.iter().filter_map(|c| c.title.clone()));
+        let texts = doc.sections.iter().map(|section| section.text.as_str());
+        let texts = texts.chain(fields.iter().map(String::as_str));
+        let name = doc.source.rsplit('/').next().unwrap_or_default();
+        let named = name.get(..10).and_then(|date| Instant::parse(date).ok());
+        Self::new(texts, named.or(doc.dates.valid_from).or(doc.dates.created))
+    }
+
     /// What the lines of `texts` state, in a document that is about `when`.
     pub fn new<'t>(texts: impl IntoIterator<Item = &'t str>, when: Option<Instant>) -> Self {
         let lines = texts.into_iter().flat_map(|text| text.split('\n'));
@@ -148,13 +206,15 @@ pub fn check_answer(answer: &str, cited: &[Evidence]) -> Vec<CheckedSentence> {
         .collect()
 }
 
-fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
+/// Holds one sentence, or one line of a document, to what `cited` state.
+pub(crate) fn check<E: Borrow<Evidence>>(text: &str, cited: &[E]) -> CheckedSentence {
     let found = figures(text);
     let words = stems(text);
     let mut stated_by = std::collections::BTreeSet::new();
     let mut missing = Vec::new();
     let mut hold = |claim: &String, states: &dyn Fn(&Evidence) -> bool| {
-        let places = cited.iter().enumerate().filter(|(_, e)| states(e));
+        let places = cited.iter().enumerate();
+        let places = places.filter(|(_, e)| states((*e).borrow()));
         let places: Vec<usize> = places.map(|(place, _)| place).collect();
         if places.is_empty() && !missing.contains(claim) {
             missing.push(claim.clone());
@@ -297,6 +357,6 @@ mod tests {
             ]
         );
         assert_eq!(checked[2].missing, ["99"]);
-        assert!(!check("Throughput was 45 requests.", &[]).supported);
+        assert!(!check::<Evidence>("Throughput was 45 requests.", &[]).supported);
     }
 }

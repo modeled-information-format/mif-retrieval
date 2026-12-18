@@ -27,7 +27,7 @@ The Markdown documents stay the only source of truth. `mif-retrieval` builds a
 SQLite index from what they declare (text, typed relationships, entities,
 validity, provenance, and citations) and answers queries with hybrid lexical
 and dense retrieval, an optional personalized PageRank stage over the authored
-graph, reranking, and claim checks. It serves eleven typed tools over the Model
+graph, reranking, and claim checks. It serves twelve typed tools over the Model
 Context Protocol. Graph stages are adopted per question type only where they
 beat the hybrid baseline on a gold set generated from the documents' own typed
 edges.
@@ -85,6 +85,7 @@ Nothing is on crates.io, so `cargo install mif-retrieval-cli` does not work.
 | `mif-retrieval connect <root> <document> --to <document>` | Shows how two documents are connected: the paths of relationships between them, and the lines that are about both |
 | `mif-retrieval changes <root> --since <date>` | Lists what was created, changed, replaced, and ended in a period |
 | `mif-retrieval gaps <root>` | Lists what the documents lack: relationships declared on one side only, targets that are no document, and what documents of a type usually have |
+| `mif-retrieval conflicts <root>` | Lists where a document's text disagrees with what it declares, cites, or links: web addresses that the citations and the text do not share, relationships that the text states and are not declared, and with `--kind`, figures and dates that no linked document states |
 | `mif-retrieval serve <root> --stdio` | Serves that index to an agent over the Model Context Protocol |
 | `mif-retrieval entities merges <root>` | Lists the entities that may be one, for `entities accept` and `entities unmerge` to settle |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
@@ -93,9 +94,10 @@ Nothing is on crates.io, so `cargo install mif-retrieval-cli` does not work.
 
 Every command that reads an index takes `--index <file>` in place of `<root>`,
 for an index that was loaded from a release. `impact`, `connect`, `changes`,
-and `gaps` name a document by its identifier, path, or title, write every
-line whole, and take `--limit` and `--offset` for pages and `--json` for the
-answer as the server gives it.
+`gaps`, and `conflicts` write every line whole, and take `--limit` and
+`--offset` for pages and `--json` for the answer as the server gives it.
+`impact` and `connect` name a document by its identifier, path, or title, and
+`conflicts` by its identifier.
 Commands are listed here as they are added.
 
 ## Documentation
