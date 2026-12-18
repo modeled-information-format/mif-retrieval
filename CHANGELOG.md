@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Nothing is released yet: there is no tag, no release, and no crate on
+crates.io. Everything the repository holds is under `[Unreleased]`.
+
+## [Unreleased]
+
+### Added
+
+- The workspace of nine crates: `mif-retrieval-core`, `-models`, `-ingest`,
+  `-store`, `-graph`, `-pipeline`, `-mcp`, `-eval`, and `-cli`.
+- The `mif-retrieval` binary: `index`, `search`, `impact`, `connect`,
+  `changes`, `gaps`, `serve`, `entities`, and `eval`.
+- A Model Context Protocol server over standard input and output with eleven
+  read-only tools, five prompts, and the documents of the index as resources.
+- The evaluation harness, with gold sets generated from the documents' typed
+  relationships, and the fast evaluation in `just check`.
+- The two spec sets under `docs/specs/`, with the owner's decision log.
+- A documentation site, built from `docs/` with Astro and Starlight in `site/`
+  and published to GitHub Pages by `.github/workflows/deploy.yml`.
+- Reference pages for the command line and the server, written from the
+  program by `just docs-reference`.
+- `CONTRIBUTING.md`, `CODEOWNERS`, Dependabot configuration, and the social
+  preview image.
