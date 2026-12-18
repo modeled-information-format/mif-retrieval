@@ -1,3 +1,8 @@
+---
+title: 'Proposal: `inverse` and `weight` on Relationship Definitions'
+description: 'A proposal to the MIF specification: let a relationship definition in an ontology name its inverse and its weight.'
+---
+
 # Proposal: `inverse` and `weight` on Relationship Definitions
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:

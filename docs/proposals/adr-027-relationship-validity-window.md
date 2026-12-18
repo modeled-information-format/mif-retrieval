@@ -1,3 +1,8 @@
+---
+title: 'Proposal: Validity of a Relationship, in its `metadata`'
+description: 'A proposal to the MIF specification: let a relationship say when it holds, in its metadata.'
+---
+
 # Proposal: Validity of a Relationship, in its `metadata`
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:

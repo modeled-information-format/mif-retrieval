@@ -1,3 +1,8 @@
+---
+title: 'Proposal: One Formula for Exponential Decay'
+description: 'A proposal to the MIF specification: give exponential decay one formula, a true half-life.'
+---
+
 # Proposal: One Formula for Exponential Decay
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
