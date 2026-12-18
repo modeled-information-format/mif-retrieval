@@ -88,6 +88,15 @@ eval-full: test-models eval-sanity
 acceptance:
     eval/acceptance/run.sh
 
+# Try the graph view in headless Chrome, in light and dark and from the keyboard
+view-trial out="target/view-trial":
+    cargo build -q --release -p mif-retrieval-cli
+    cd eval/view-trial && npm ci --silent
+    program="$(cd "${CARGO_TARGET_DIR:-target}/release" && pwd)/mif-retrieval" && \
+        index="$(mktemp -d)/fixture.db" && \
+        "$program" index fixtures/corpus --index "$index" --log-level off > /dev/null && \
+        node eval/view-trial/trial.mjs "$program" "$index" {{out}}
+
 # Write docs/reference/cli.md and docs/reference/mcp-server.md from the program itself
 docs-reference:
     cargo build -q -p mif-retrieval-cli

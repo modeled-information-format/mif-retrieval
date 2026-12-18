@@ -215,19 +215,21 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 1.4.3 Write `sections` and `passages` (the triggers fill `passage_fts`)
   - _Requirements: 4.3; Design: Contextual headers_
 
-- [ ] 1.5 Implement the models
+- [x] 1.5 Implement the models
   - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
         `dirs::cache_dir()/mif/models`, and the tensor-name check at load
   - [x] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
         (card prompt read once per question, yes/no softmax, markers in a passage read as
         text), and
         `MiniLmCrossEncoder` (BERT plus the classifier layer). Without `Qwen3Embedding` (D9)
-  - [ ] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
+  - [x] 1.5.3 Generate reference vectors and scores for 20 texts with each model's published Python
         reference, commit them, and test cosine of at least 0.999 (scores within 1e-3) and
         repeat-call stability for `Qwen3Reranker`
-        _Audit 2026-12-18: `reference.json` has vectors of one embedding model,
-        gte-modernbert-base, and scores of both rerankers. There are none for the default MiniLM
-        embedder. The tests run only under `just test-models`._
+        _Audit 2026-12-18: `reference.json` had vectors of one embedding model,
+        gte-modernbert-base, and none for the default MiniLM embedder. They are added, from the
+        example on the model's card, and `the_default_embedder_gives_the_reference_vectors`
+        compares them: the cosine is 1.000 for 19 of the 20 texts and 0.999999 for one. The
+        tests still run only under `just test-models`, since they load models._
   - [x] 1.5.4 Model mismatch refusal at query time
   - [x] 1.5.5 `just eval-cache` writing what the embedder and `MiniLmCrossEncoder` say about the
         fixture, each answer under the digest of its text, and `eval-ci` running the pipeline on
@@ -366,10 +368,13 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 2.8.6 Subscriptions, for clients of 2025 and 2026
   - [x] 2.8.7 The skill
   - [x] 2.8.8 Schema version 2 with `doc_changes`, and the event `document.changed` by poll and push
-  - [ ] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
+  - [x] 2.8.9 The view for `expand_neighborhood` and `find_path`, tried in a browser in light and
         dark and from the keyboard
-        _Audit 2026-12-18: the view exists and is tested for loading nothing. No record shows that
-        it was tried in a browser, in light and dark, or from the keyboard._
+        _Audit 2026-12-18: the view exists and is tested for loading nothing. No record showed
+        that it was tried in a browser. Since then `just view-trial` runs it in headless Chrome
+        against a real server, in light and dark and from the keyboard only: 38 of 38 checks
+        passed (`eval/reports/view-trial-2026-12-18.md`). No person tried it, and no client such
+        as Claude Desktop; the report says what the trial does not show._
   - [x] 2.8.10 Leak and canary tests over every feature, for every scope
   - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
 
