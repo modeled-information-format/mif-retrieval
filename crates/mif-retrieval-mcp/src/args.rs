@@ -336,6 +336,12 @@ pub struct FindPath {
     /// does.
     #[serde(default)]
     pub include_text: bool,
+    /// With `include_text`, the most lines that are about both documents, up
+    /// to 100 [default: 10].
+    pub lines_limit: Option<usize>,
+    /// How many of those lines to skip, for their next page.
+    #[serde(default)]
+    pub lines_offset: usize,
     /// The most hops, from 1 to 6 [default: 4].
     pub max_hops: Option<usize>,
     /// Only these relationship types.

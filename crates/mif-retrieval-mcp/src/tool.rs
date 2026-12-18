@@ -94,7 +94,8 @@ impl Tool {
                 "How two documents are connected: the shortest paths between them, those through \
                  documents that hold before those through meetings and logs, each with the \
                  relationships that lead from one document to the next; with include_text, also \
-                 the line that links each document to the next."
+                 the line that links each document to the next, and the lines anywhere that are \
+                 about both documents, linked or not, conflicts first."
             },
             Self::ListDependents => {
                 "The lines in other documents that rest on statements of one document that \

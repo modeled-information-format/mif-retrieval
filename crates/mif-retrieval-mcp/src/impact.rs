@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use mif_retrieval_core::{Instant, Stage};
-use mif_retrieval_graph::{ImpactKind, Texts};
+use mif_retrieval_graph::{Graph, ImpactKind, Said, Texts};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -41,7 +41,7 @@ pub struct Found {
 
 /// A line of another document.
 #[derive(Serialize, JsonSchema)]
-struct Stated {
+pub struct Stated {
     /// "conflict": it cites or names the document and speaks of trouble.
     /// "possible-conflict": it does neither, has terms of the document, and
     /// speaks of trouble; a lead to read, not a finding. "states": it cites
@@ -76,6 +76,31 @@ struct Stated {
     repeated_in: Vec<DocRef>,
 }
 
+/// The lines as an answer has them.
+pub fn stated(graph: &Graph, said: Vec<Said>) -> Vec<Stated> {
+    let names = |list: Vec<String>| list.into_iter().map(Name).collect();
+    let lines = said.into_iter().filter_map(|said| {
+        Some(Stated {
+            kind: said.kind,
+            doc: DocRef::of(graph, &said.id)?,
+            line: said.line,
+            heading: said.heading.map(Name),
+            head: said.head.map(Name),
+            text: Text {
+                doc: said.id,
+                text: said.text,
+            },
+            cites: said.cites,
+            trouble: names(said.trouble),
+            shared_terms: names(said.shared_terms),
+            declares: names(said.declares),
+            declared_by: names(said.declared_by),
+            repeated_in: DocRef::all(graph, &said.repeated_in),
+        })
+    });
+    lines.collect()
+}
+
 impl Engine {
     pub(crate) fn impact(
         &self,
@@ -93,26 +118,7 @@ impl Engine {
             graph.impact(&texts, &id, asked.include_expired, page)
         })?;
         let names = |list: Vec<String>| list.into_iter().map(Name).collect();
-        let lines = found.said.into_iter().filter_map(|said| {
-            Some(Stated {
-                kind: said.kind,
-                doc: DocRef::of(&graph, &said.id)?,
-                line: said.line,
-                heading: said.heading.map(Name),
-                head: said.head.map(Name),
-                text: Text {
-                    doc: said.id,
-                    text: said.text,
-                },
-                cites: said.cites,
-                trouble: names(said.trouble),
-                shared_terms: names(said.shared_terms),
-                declares: names(said.declares),
-                declared_by: names(said.declared_by),
-                repeated_in: DocRef::all(&graph, &said.repeated_in),
-            })
-        });
-        let lines: Vec<Stated> = lines.collect();
+        let lines = stated(&graph, found.said);
         let says = Says {
             listed: Listed {
                 as_of: graph.at(),

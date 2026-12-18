@@ -108,3 +108,20 @@ fn a_path_through_what_holds_comes_before_one_through_what_happened() {
     let none = [(g.id("pump.md").clone(), g.id("tank.md").clone())];
     assert_eq!(g.graph.stated(&texts, &none), [None]);
 }
+
+/// Two documents that no relationship and no link joins are joined by what
+/// is written of both.
+#[test]
+fn lines_about_both_join_what_no_link_joins() {
+    let (g, texts) = vault();
+    let page = crate::support::FIRST;
+    let ends = (g.id("pump.md"), g.id("tank.md"));
+    let found = g.graph.together(&texts, ends, false, page).unwrap();
+    // The visit links both, on two lines: no one line is about both.
+    assert_eq!((found.total, found.within), (0, 0));
+
+    let ends = (g.id("pump.md"), g.id("rule.md"));
+    let found = g.graph.together(&texts, ends, false, page).unwrap();
+    let lines: Vec<_> = found.said.iter().map(|s| (g.name(&s.id), s.line)).collect();
+    assert_eq!((lines, found.within), (vec![("pump.md", 9)], 1));
+}
