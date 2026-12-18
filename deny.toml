@@ -28,10 +28,10 @@ ignore = [
     # there is no upgrade path from within this workspace.
     "RUSTSEC-2024-0436",
     # `chrono` is flagged unmaintained with no fixed release ("all versions
-    # are affected"); this is a maintenance notice, not a vulnerability. Its
-    # removal is not possible from within this workspace: beyond the direct
-    # use in mif-cli/mif-mcp/mif-rh/mif-rh-cli it is a transitive dependency
-    # of `rmcp` and `schemars`. Revisit when rmcp/schemars move off chrono.
+    # are affected"); this is a maintenance notice, not a vulnerability. This
+    # workspace uses it directly for dates, in the core, store, pipeline and
+    # eval crates. Moving to another date crate is the way out and has not
+    # been done. osv-scanner.toml ignores the same two.
     "RUSTSEC-2026-0543",
 ]
 
