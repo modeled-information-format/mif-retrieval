@@ -148,6 +148,16 @@ struct Draft {
     from: From,
 }
 
+impl Draft {
+    /// What the index holds of a document, as it is.
+    fn held(rows: DocRows) -> Self {
+        Self {
+            meta: rows.meta.clone(),
+            from: From::Index(Box::new(rows)),
+        }
+    }
+}
+
 enum From {
     /// Its file, as it was just read.
     File(Box<Reading>),
@@ -303,6 +313,7 @@ impl Indexer<'_> {
         };
         build.index_changed = unchanged != before;
         if trial {
+            build.index_changed |= update.definitions_differ(&ontologies)?;
             return Ok(());
         }
         build.built_at = meta.built_at;
@@ -456,12 +467,14 @@ impl Indexer<'_> {
             if let Some(error) = taken {
                 return Err(error);
             }
+            // What the batch does not hold stays as it is, its scope too: the
+            // rules of whoever loads a batch are for the batch.
             let in_batch: BTreeSet<DocId> = handed.into_keys().cloned().collect();
             for (_, id) in recorded {
                 let rows = writer
                     .rows(id)?
                     .filter(|rows| !in_batch.contains(&rows.meta.id));
-                drafts.extend(rows.and_then(|rows| self.keep(rows, report)));
+                drafts.extend(rows.map(Draft::held));
             }
         }
         // Earlier rows are kept only until a valid file has the identifier.
@@ -556,7 +569,7 @@ impl Indexer<'_> {
         meta.acl_scope = scope.clone();
         Some(Draft {
             meta,
-            from: From::Index(Box::new(rows)),
+            ..Draft::held(rows)
         })
     }
 
@@ -735,22 +748,9 @@ impl Update<'_> {
         ontologies: &HashMap<String, OntologyDefinition>,
         before: &Meanings,
     ) -> Result<Meanings, IngestError> {
-        let mut described: BTreeMap<String, &str> = BTreeMap::new();
-        let definitions: BTreeMap<_, _> = ontologies.iter().collect();
-        for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
-            if let Some(text) = said.get("description").and_then(|text| text.as_str()) {
-                described.entry(kebab(name)).or_insert(text);
-            }
-        }
-        let texts = |name: &str| {
-            // An ontology may leave the prefix out that a document writes.
-            let short = name.rsplit(':').next().unwrap_or(name);
-            let said = described.get(name).or_else(|| described.get(short));
-            let words = short.replace('-', " ");
-            let full = said.map(|said| format!("{words}: {said}"));
-            std::iter::once(words).chain(full)
-        };
+        let described = described(ontologies);
         let types = self.writer.edge_types()?;
+        let texts = |name: &str| meaning_texts(&described, name);
         let all: BTreeSet<String> = types.iter().flat_map(|name| texts(name)).collect();
         let mut vectors: BTreeMap<&str, &Vec<f32>> = BTreeMap::new();
         if self.comparable {
@@ -766,10 +766,37 @@ impl Update<'_> {
             Some((text, vector))
         };
         let each = types.into_iter().map(|name| {
-            let vectors = texts(&name).filter_map(of).collect();
+            let vectors = texts(&name).into_iter().filter_map(of).collect();
             (name, vectors)
         });
         Ok(each.collect())
+    }
+
+    /// Whether a load would write other meanings of relationship types, or
+    /// other entity types, than the index holds. Nothing is embedded for it:
+    /// the texts say it. It goes by the relationship types that the index
+    /// holds now, which is all of them when no document differs.
+    fn definitions_differ(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<bool, IngestError> {
+        if !self.comparable {
+            return Ok(true);
+        }
+        let described = described(ontologies);
+        let held = self.writer.meanings()?;
+        for name in self.writer.edge_types()? {
+            let wanted: BTreeSet<String> = meaning_texts(&described, &name).into_iter().collect();
+            let has = held.get(&name).map(|texts| texts.keys().cloned().collect());
+            if has != Some(wanted) {
+                return Ok(true);
+            }
+        }
+        let (mut wanted, _) = types(ontologies);
+        wanted.sort();
+        let held = self.writer.entity_types()?;
+        let held: Vec<TypeText> = held.into_iter().map(|(text, _)| text).collect();
+        Ok(wanted != held)
     }
 
     /// Writes the entity types of `ontologies`, if they are not the same.
@@ -792,6 +819,30 @@ impl Update<'_> {
         all.sort_by(|(a, _), (b, _)| a.cmp(b));
         Ok(self.writer.put_entity_types(&all, &aliases)?)
     }
+}
+
+/// What the ontologies say each relationship type is, by its name in kebab
+/// case.
+fn described(ontologies: &HashMap<String, OntologyDefinition>) -> BTreeMap<String, &str> {
+    let mut described: BTreeMap<String, &str> = BTreeMap::new();
+    let definitions: BTreeMap<_, _> = ontologies.iter().collect();
+    for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
+        if let Some(text) = said.get("description").and_then(|text| text.as_str()) {
+            described.entry(kebab(name)).or_insert(text);
+        }
+    }
+    described
+}
+
+/// The texts that say what the relationship type `name` means: the words of
+/// its name, and those with its description.
+fn meaning_texts(described: &BTreeMap<String, &str>, name: &str) -> Vec<String> {
+    // An ontology may leave the prefix out that a document writes.
+    let short = name.rsplit(':').next().unwrap_or(name);
+    let said = described.get(name).or_else(|| described.get(short));
+    let words = short.replace('-', " ");
+    let full = said.map(|said| format!("{words}: {said}"));
+    std::iter::once(words).chain(full).collect()
 }
 
 /// The texts of a document that have a vector: passages, and then entities.
