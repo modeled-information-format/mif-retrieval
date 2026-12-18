@@ -381,13 +381,14 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 3.4.2 Write the chosen values to `routing.toml` and `models.toml`
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
-- [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
+- [x] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
       (temporal questions on the proving vault, D33; multi-hop on both vaults pooled, D34) it
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
-      (open: every threshold is met, and the regression gate fails on one metric of the proving
-      vault, which needs an owner decision; `eval/reports/phase-3.md`)
+      (every threshold was met; the regression gate failed on one metric of the proving vault,
+      `eval/reports/phase-3.md`, and the owner's decision D56 recorded the three baselines again,
+      which pass; the abstention threshold gave way to the facts of D64; closed by D66)
   - _Requirements: 8.5, 13.5, 14.3, 15.2; Design: Gates, Statistics_
 
 ## Phase 4: Releases and the whole use case on one machine
@@ -427,7 +428,7 @@ Its acceptance, task 4.5, is the entry condition of the
         needs nothing beyond the pinned models and the two local clones
   - _Requirements: 21.1 to 21.3; Design: Concept acceptance_
 
-- [ ] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;
+- [x] 4.5 Concept acceptance gate: `just acceptance` passes on one machine with no cloud service;
       every gate active at phase 4 passes; the report goes to the owner, and the scale tasks may
-      start only after the owner records it **(owner)**
+      start only after the owner records it **(owner; accepted 2026-12-18, D66)**
   - _Requirements: 21.4; Design: Concept acceptance, Gates, Decision log D27_

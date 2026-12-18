@@ -86,3 +86,36 @@ What to hold against it:
   was not confirmed.
 - **The owner's real vault is not part of the acceptance.** The facts were not
   checked there by hand before this report.
+
+## The release path on the owner's vault, and the acceptance (2026-12-18, D66)
+
+Before deciding, the owner had the release path run on their own vault, which
+no run had done: the acceptance builds a release of the invented vault only.
+It ran on a copy of the vault's committed state, with `mif-release` built from
+the local branch that has the loader.
+
+| | |
+|---|---|
+| Records in the release, by the vault's own profile | 243 |
+| Documents in the index built from the folder | 1,838 |
+| `check`, `build`, `verify` | passed |
+| `plan` | 243 records and the index to create |
+| `apply` | 29 s |
+| `drift` after it | nothing |
+| Records the same as in the folder's index: title, path | 243 of 243 |
+| Passages of those records, release and folder | 4,656 and 4,656 |
+| Typed relationships that they declare, release and folder | 3,612 and 3,612 |
+| Of those, to a document that the index holds, release and folder | 2,902 and 3,296 |
+| Relationships declared to those records by documents outside the release | 1,853, none of them in the release's index |
+
+What to hold against it:
+
+- **A release holds what its profile selects.** Here that is two entity types
+  of many. The index loaded from it cannot answer about anything else, and the
+  answers on impact and connections rest on the documents that are left out.
+- **The loader is on a local branch.** No installed `mif-release` has it until
+  the crates of this repository are published.
+- **One vault, one release.** A second release, with changes and retirements,
+  was not loaded there.
+
+**The owner accepted the concept on 2026-12-18.**

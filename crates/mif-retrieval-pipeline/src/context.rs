@@ -89,7 +89,7 @@ pub fn assemble(
                 .map_or_else(String::new, |d| d.name().to_string())
         };
         let lines = relationships.iter().map(|r| {
-            let to = r.to.as_ref().map(&name).or_else(|| r.target.clone());
+            let to = r.to.as_ref().map(name).or_else(|| r.target.clone());
             count(&format!("{} {}", r.edge_type, to.unwrap_or_default()))
         });
         let lines: usize = lines.sum();
