@@ -33,7 +33,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/pin-check.yml@f29366f7dbe223fcf14e8994483fec667faa3164
+      modeled-information-format/.github/.github/workflows/pin-check.yml@905734d8acae211c2695e37c66920ceca0928f20
 
   # ---------------------------------------------------------------------------
   # Lint: basic shell/YAML linting placeholder.
@@ -45,7 +45,7 @@ jobs:
     steps:
       - name: Checkout repository
         # v4.2.2
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Check for TODO/FIXME markers (informational)
         run: |
@@ -68,4 +68,4 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@f29366f7dbe223fcf14e8994483fec667faa3164
+      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@905734d8acae211c2695e37c66920ceca0928f20
