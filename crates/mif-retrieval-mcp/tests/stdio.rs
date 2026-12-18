@@ -148,6 +148,7 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
     let (documents, _) = index.graph(&who)?;
     let other = &documents.last().ok_or("no documents")?.id;
     let all = documents.iter().filter(|document| document.id != *other);
+    let mut claims = Vec::new();
     for (tool, arguments) in all.flat_map(|d| support::calls(d.id.as_str(), other.as_str())) {
         let name = format!("mif_retrieval_{tool}");
         let call = json!({"name": name, "arguments": arguments});
@@ -161,7 +162,27 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
             wrong.is_empty() && answer.is_object(),
             "{call}: {wrong:?} in {answer}"
         );
+        if tool == "check_claims" {
+            claims.push(answer.clone());
+        }
     }
+    // Both kinds of answer were held to the schema: one whose every sentence
+    // is supported, and one with a sentence that is not.
+    let all = claims
+        .iter()
+        .find(|answer| answer["supported"] == json!(true));
+    let all = all.ok_or("no supported answer")?;
+    for sentence in all["sentences"].as_array().ok_or("no sentences")? {
+        assert_eq!(sentence["missing"], json!([]), "{all}");
+    }
+    let lacking = |answer: &Value| {
+        let sentences = answer["sentences"].as_array();
+        sentences.is_some_and(|s| s.iter().any(|s| s["missing"] != json!([])))
+    };
+    assert!(
+        claims.iter().any(lacking),
+        "no unsupported sentence: {claims:?}"
+    );
     client.end()?;
     Ok(())
 }

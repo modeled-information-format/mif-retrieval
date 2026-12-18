@@ -163,6 +163,12 @@ pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
             "check_claims",
             json!({"answer": "It was 12 litres on 2025-02-01.", "cited": [id, other]}),
         ),
+        // Every sentence supported: nothing is missing, and the answer must
+        // still have the shape its schema gives.
+        (
+            "check_claims",
+            json!({"answer": "It was a mild day. Nobody counted.", "cited": [id]}),
+        ),
         ("list_changes", json!({"since": "2000-01-01", "limit": 200})),
         (
             "trace_impact",

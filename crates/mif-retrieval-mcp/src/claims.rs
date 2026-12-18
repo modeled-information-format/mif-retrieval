@@ -46,8 +46,8 @@ struct Verdict {
     checked: bool,
     /// Whether the documents state all of them.
     supported: bool,
-    /// The figures and dates that no document states.
-    #[serde(default)]
+    /// The figures and dates that no document states; empty when they
+    /// state all of them.
     missing: Vec<String>,
 }
 
