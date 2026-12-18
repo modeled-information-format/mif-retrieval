@@ -30,7 +30,15 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
   several lines is read as one, a paragraph that
   opens with a link to no document states nothing without a subject, a
   relationship that has ended is not declared, and types that read the same
-  in a sentence are one.
+  in a sentence are one. An entry of a list under an entry that opens with
+  a link, and the text under a heading that is a link, are about the linked
+  document above them. A clause without a subject states a relationship
+  only in the words of the type itself, and states nothing under a label of
+  other words than the name of the document, at the opening of a paragraph
+  or in its middle, or when a verb such as "are" comes right after its
+  target. Web addresses are compared
+  without the case of the host and the section after `#`, and the address
+  of a Markdown link ends where its destination ends.
 - The evaluation harness, with gold sets generated from the documents' typed
   relationships, and the fast evaluation in `just check`.
 - The two spec sets under `docs/specs/`, with the owner's decision log.

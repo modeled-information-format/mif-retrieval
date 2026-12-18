@@ -177,7 +177,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
-| D69 | A twelfth tool, `find_conflicts`, and the command `conflicts`, answer where a document's text disagrees with what the document declares, cites, or links. It is the three checks of the plugin that mif-retrieval lacked, built as one: a web address that the citations and the text do not share (`citation-not-linked`, `citation-not-listed`); a relationship that the text states toward a document it links and that is not declared (`relationship-not-declared`, `relationship-differs`); and a line that links documents and states a figure or a date that none of them states (`figure`, `date`), reported as `unverifiable` and not as a conflict when the line or a heading over it names, by a source tag, an outside source that the document gives a web address for. They are one tool because all three are conflicts inside a bundle, of a document with itself and with what it links, and "gaps and conflicts" is a kind of question that the platform must answer; `check_claims` stays the check of a draft answer. The line check uses the rule of `check_claims`, with no exemption for a line marked "(computed)". After a run on a bundle of 206 documents, where 49 of 50 relationship conflicts were false, 170 figure conflicts were nearly all the author's own figures, and 274 citation conflicts repeated a few addresses, the owner decided three things. A line that opens with a link to another document is about that document, and what it states is held to what that one declares (`about`). The kinds `figure`, `date`, and `unverifiable` are found only when `kinds` names them, as the plugin shows them only on request, and the answer counts in `left_out` what was not asked for. And a citation conflict is one for each kind and web address, with every document it is of (`docs`). After a second run, where the three relationship conflicts that remained were all false, the owner decided that a stated `relates-to`, the most general type, is borne out by any relationship that is declared to the target, and that "it" or "this rule" as the subject is the nearest document that the line links before it. That rule for pronouns was tried on the same bundle on 2026-12-18, gave four false reports where the pronoun meant the page ("This pattern extends P01. It builds on P04"), and was replaced the same day: a pronoun after a link to another document may mean the page or that document, and its statement is a conflict only when neither declares it (`candidates`). The limit is accepted: a real conflict is missed when the other of the two happens to declare the same relationship to the same target. A review on 2026-12-18 found nine gaps, and the owner had each mended. Three change what a reader sees: a paragraph that opens with a link to no document the reader may see (a broken link, a link to somewhere outside, a link to a hidden document) states nothing with a clause that has no subject, where it was blamed on the page; the lines of a paragraph are joined before its sentences are read, so that a sentence over several lines keeps its subject and its denial; and a declared relationship that has ended, or has not started, at the instant is not declared, as `find_gaps` reads it, unless `include_expired`. The other six: the document's name is its subject whatever marks the name has; a document without a title is named by its file; relationship types that read the same in a sentence are one statement (`alike`); an empty `ids` is no list; the `Relationships` mirror ends at a heading of its level or above, and a line of code is no heading; and a cited web address is read as one in the text is, the scheme in whatever case. The run after the review gave three false reports of one form, "X, which supersedes Y" over two lines, read as the page superseding Y. The owner decided that "which" before a type is the document linked right before it, held to as a paragraph that opens with a link is (`about`), and that it states nothing when no link to a document that may be seen stands right before it. Two corrections came with it: a line right after a list entry belongs to the entry whether it is set in or not, as Markdown reads it; and in a paragraph that opens with a link to no document that may be seen, a pronoun states nothing unless a link to a document comes before it. One false report was left, of "A, B, and X, which supersedes C, and D", where D is the next entry of the list and was read as a second target. It was written down as a limit; the owner refused the limit on 2026-12-18 and had the end of the clause mended: the clause of "which" ends at the first comma after the type. A first mending did so only for a document that is an entry of a list of links, and left two shapes that the words cannot tell apart ("X, which supersedes A, B, and C", where B and C may be the next entries of a list that X opens; and a list with something that is no link). The owner accepts no false report, so the clause now always ends there, and in "X, which supersedes A, B, and C" only A is read. For the same reason, in any other clause a link after a comma that words follow is no target, and a link with a colon after it in the middle of a paragraph is not read as said of the document the paragraph opens with | Owner, 2026-12-18 ("Build all three"; "Hold the named document to it"; "Only when asked for"; "Group by address"; "Nearest document named before it", replaced by "Report only if no reading fits"; "Yes, any declared one satisfies it"; of the review: "Fix it", "Fix: state nothing", "Same as no list", "Fix: treat them as one", "Fix it", "Join the paragraph first", "Fix it", "Ended is not declared", "Fix: use the file's name"; of "which": "Hold the document named right before it"; of the limit: "Why should I accept this flaw in your work?") |
+| D69 | A twelfth tool, `find_conflicts`, and the command `conflicts`, answer where a document's text disagrees with what the document declares, cites, or links. It is the three checks of the plugin that mif-retrieval lacked, built as one: a web address that the citations and the text do not share (`citation-not-linked`, `citation-not-listed`); a relationship that the text states toward a document it links and that is not declared (`relationship-not-declared`, `relationship-differs`); and a line that links documents and states a figure or a date that none of them states (`figure`, `date`), reported as `unverifiable` and not as a conflict when the line or a heading over it names, by a source tag, an outside source that the document gives a web address for. They are one tool because all three are conflicts inside a bundle, of a document with itself and with what it links, and "gaps and conflicts" is a kind of question that the platform must answer; `check_claims` stays the check of a draft answer. The line check uses the rule of `check_claims`, with no exemption for a line marked "(computed)". After a run on a bundle of 206 documents, where 49 of 50 relationship conflicts were false, 170 figure conflicts were nearly all the author's own figures, and 274 citation conflicts repeated a few addresses, the owner decided three things. A line that opens with a link to another document is about that document, and what it states is held to what that one declares (`about`). The kinds `figure`, `date`, and `unverifiable` are found only when `kinds` names them, as the plugin shows them only on request, and the answer counts in `left_out` what was not asked for. And a citation conflict is one for each kind and web address, with every document it is of (`docs`). After a second run, where the three relationship conflicts that remained were all false, the owner decided that a stated `relates-to`, the most general type, is borne out by any relationship that is declared to the target, and that "it" or "this rule" as the subject is the nearest document that the line links before it. That rule for pronouns was tried on the same bundle on 2026-12-18, gave four false reports where the pronoun meant the page ("This pattern extends P01. It builds on P04"), and was replaced the same day: a pronoun after a link to another document may mean the page or that document, and its statement is a conflict only when neither declares it (`candidates`). The limit is accepted: a real conflict is missed when the other of the two happens to declare the same relationship to the same target. A review on 2026-12-18 found nine gaps, and the owner had each mended. Three change what a reader sees: a paragraph that opens with a link to no document the reader may see (a broken link, a link to somewhere outside, a link to a hidden document) states nothing with a clause that has no subject, where it was blamed on the page; the lines of a paragraph are joined before its sentences are read, so that a sentence over several lines keeps its subject and its denial; and a declared relationship that has ended, or has not started, at the instant is not declared, as `find_gaps` reads it, unless `include_expired`. The other six: the document's name is its subject whatever marks the name has; a document without a title is named by its file; relationship types that read the same in a sentence are one statement (`alike`); an empty `ids` is no list; the `Relationships` mirror ends at a heading of its level or above, and a line of code is no heading; and a cited web address is read as one in the text is, the scheme in whatever case. The run after the review gave three false reports of one form, "X, which supersedes Y" over two lines, read as the page superseding Y. The owner decided that "which" before a type is the document linked right before it, held to as a paragraph that opens with a link is (`about`), and that it states nothing when no link to a document that may be seen stands right before it. Two corrections came with it: a line right after a list entry belongs to the entry whether it is set in or not, as Markdown reads it; and in a paragraph that opens with a link to no document that may be seen, a pronoun states nothing unless a link to a document comes before it. One false report was left, of "A, B, and X, which supersedes C, and D", where D is the next entry of the list and was read as a second target. It was written down as a limit; the owner refused the limit on 2026-12-18 and had the end of the clause mended: the clause of "which" ends at the first comma after the type. A first mending did so only for a document that is an entry of a list of links, and left two shapes that the words cannot tell apart ("X, which supersedes A, B, and C", where B and C may be the next entries of a list that X opens; and a list with something that is no link). The owner accepts no false report, so the clause now always ends there, and in "X, which supersedes A, B, and C" only A is read. For the same reason, in any other clause a link after a comma that words follow is no target, and a link with a colon after it in the middle of a paragraph is not read as said of the document the paragraph opens with. A second review on 2026-12-18 found nine more wrong reports, and the owner decided each. (1) The marks of a quote, the head of a callout, and a task box before the link that a paragraph opens with are read like the marker of a plain list entry. (2) An entry of a list that is set in under another, and the text under a heading that is a link, are about the linked document above them, held as an opening link is (`about`); when that link is to no document that may be seen, nothing is stated; an entry or a paragraph with its own opening link or its own subject keeps its own. (3) A paragraph that opens with a label of other words than the name of the page ("- **Gateway**: uses [[billing]]"), and a row of a table whose first cell has such words, are about something else, and a clause without a subject states nothing there; the name of the page as the label still means the page. (4) A clause without a subject states a relationship only in the form of the type itself ("Uses", not "Use" or "Using"); with a subject every form is read. (5) Links after a comma that "and" or "or" joins are one run, and when words follow the run none of it is a target. (6) The address of a Markdown link ends at the `)` that closes its destination, and a bare address ends at a pipe and at a tilde. (7) Addresses are compared with the scheme and the host in small letters and without the section after `#`; the conflict has the address as it is cited, and the case of the path is kept. (8) The most general type is known by its words, so `related-to` and `farm:relates-to` are general as `relates-to` is. (9) A modal after "this" ("This will supersede") is no noun, and the sentence states nothing. Three shapes that could still give a false report were then closed the same day, since the owner accepts no known false report: a clause in the middle of a paragraph that opens with a label is read as a paragraph that opens with one (other words: nothing is stated; one link: held to that document); links after a comma that commas, "and", or "or" join are one run, and words after the run make none of it a target; and a clause without a subject states nothing when a finite verb comes right after its target ("Conflicts with [[billing]] are common") | Owner, 2026-12-18 ("Build all three"; "Hold the named document to it"; "Only when asked for"; "Group by address"; "Nearest document named before it", replaced by "Report only if no reading fits"; "Yes, any declared one satisfies it"; of the review: "Fix it", "Fix: state nothing", "Same as no list", "Fix: treat them as one", "Fix it", "Join the paragraph first", "Fix it", "Ended is not declared", "Fix: use the file's name"; of "which": "Hold the document named right before it"; of the limit: "Why should I accept this flaw in your work?"; of the second review: "Fix it", "The linked document above it", "State nothing", "Only the type's own form", "Fix it", "Fix it", "Host case and section ignored", "Fix both") |
 
 ## Architecture
 
@@ -976,14 +976,30 @@ and `%%` comments are no text. The section goes on through the headings
 under it and ends at the next heading of its level or above, as in
 `prose_lines`, and a `#` line of fenced code is no heading. An address is
 read without the punctuation that the sentence added, and with a closing
-parenthesis only when one inside it opens. A cited address is read by the
-rule of an address in the text before the two are compared: it ends at an
-apostrophe, a quote, a backtick, `]`, `<`, or `>`, where one in a sentence
-would, so that `https://example.test/wiki/Zeno's_paradoxes` in the citations
-and the same address linked in the text are one. The limit: two cited
-addresses that differ only after such a mark are one. The scheme is `http`
-or `https` in whatever case, and is compared and given in small letters. A
-cited address that the text does not link is given as the citation has it.
+parenthesis only when one inside it opens. The address of a Markdown link
+ends where its destination ends: at the `)` that closes the link, which is
+not one that a `(` in the address opens, at whitespace, which a title
+follows, and at `<` or `>`. So `|[site](https://example.test/a)|`,
+`[a](u)/[b](v)`, `[a](u){:target="_blank"}`, and a link with a backslash or
+a dash right after it have the address alone. An address that stands bare
+ends at an apostrophe, a quote, a backtick, `]`, `<`, `>`, a pipe, or a
+tilde, so that one in a cell of a table or in text that is struck out
+(`~~https://example.test/a~~`) is read without those marks. A cited address
+is the same as one in the text when it equals it whole, or as an address
+that stands bare is read, so that `https://example.test/wiki/Zeno's_paradoxes`
+in the citations and the same address in the text are one, linked or bare.
+The limit: a cited address is also taken as linked when the text has, bare,
+an address that equals it up to such a mark.
+
+Two addresses are compared with the scheme and the host in small letters
+and without the section after `#`: `https://GitHub.com/org/repo` is
+`https://github.com/org/repo`, and `.../page#part` is `.../page`. The path
+and the query are compared as they are written, so `/Page` and `/page` are
+two. One address that a document cites twice in two such spellings is cited
+once. The conflict has the address as it is cited, or as the text has it,
+with only the scheme in small letters; when several documents share an
+address in different spellings, the conflict has the spelling of the first
+of them by source path.
 A conflict of a citation is one for each kind and web address: its
 `text` is the address, and `docs` has every document it is so in, by source
 path, where one conflict for each document would say the same thing many
@@ -1002,6 +1018,39 @@ in kebab form. Types that a sentence has in the same words, `relates-to` and
 `related-to`, or `uses` and `farm:uses`, are one statement: it is borne out
 when any of them is declared, and a conflict names the first of them in
 UTF-16 code units as its type and has the others in `alike`.
+
+**Without a subject, only the form of the type.** A clause that has no
+subject states a relationship only in the words of the type itself, as its
+name has them, with a hyphen or whitespace between: "Uses [[billing]]" for
+`uses`, "Flows to", "Cured by", "Part of". Words such as "is" or "also" may
+stand before them. Another form of the first word states nothing there: "1.
+Use [[billing]] to take the payment" is a step, "Implementing [[billing]]
+took a year" is about the work, and "Parts of [[billing]] are slow" is a
+plural noun. With a subject (the name of the document, the link that the
+paragraph opens with, "which", or a pronoun) every form is read. Types that
+are one statement each have their own form, so with `flow-to` and `flows-to`
+both "Flow to" and "Flows to" are read.
+
+**A verb after the target.** The own words of a type may also be a noun
+phrase: with a type `conflicts-with`, "Conflicts with [[billing]] are
+common" is a sentence about conflicts. So a clause without a subject states
+nothing when a finite verb comes right after its target, with only closing
+emphasis marks and asides in parentheses between: "is", "are", "was",
+"were", "be", "has", "have", "had", "do", "does", "did", "will", "would",
+"shall", "should", "can", "could", "may", "might", "must", and their forms
+with "n't", and "cannot". The opening words were then the subject of that
+verb. The targets are the links after the type with only joining words and
+commas between them, and the verb after the last of them counts for all:
+"Flows to [[a]], [[b]] are old" states nothing of a or b. "Uses [[billing]]
+for payments" and "Uses [[billing]], which is old" are read. A clause with
+a subject is not asked: "Orders flows to [[billing]] is ..." is no sentence
+that an author writes.
+
+**What may or will be.** After "this", a word such as "will", "would",
+"should", "shall", "may", "might", "could", "can", "must", or "cannot" is
+no noun: "This will supersede [[billing]] when ratified" states nothing, as
+"It may supersede" and "Orders will supersede" state nothing, since only
+words such as "is" or "also" may stand between a subject and the type.
 
 **Paragraphs.** A sentence may run over several lines, so the lines of a
 paragraph are joined before its clauses are read: "This pattern does not"
@@ -1026,10 +1075,12 @@ Whose relationship it is depends on the subject:
 | The name of the document where the line is: its title, or the name of its file without `.md` when it has no title | That document |
 | "It" or "this rule", with words such as "is" or "also" after, when the paragraph links no other document before it | The document where the line is, as in the plugin |
 | "It" or "this rule", when the paragraph links another document before it, in whatever sentence | The document where the line is, or the last document linked before the pronoun: which of them cannot be told |
-| "It" or "this rule", when the paragraph opens with a link to no document that may be seen and links no document before the pronoun | Nothing is stated |
+| "It" or "this rule", when the paragraph is about no document that may be seen (see below) and links no document before the pronoun | Nothing is stated |
+| "It" or "this rule", when the paragraph links no document before it and stands under an entry of a list or a heading that is about another document (see below) | The document where the line is, or that other document: which of them cannot be told |
 | "Which", with words such as "is" or "also" after, when a link to a document stands right before it ("[[ledger]], which flows to [[billing]]") | That document; the document where the line is when the link is to that one |
 | "Which" with no link to a document that may be seen right before it | Nothing is stated |
-| Nothing | The document that the paragraph opens with a link to; the document where the line is when the paragraph opens with no link, or with one to that document; nothing is stated when it opens with a link to no document that may be seen |
+| Nothing, and the type is in its own form | What the paragraph is about (see below): the document that it opens with a link to; or else the document that the entry or the heading over it is about; or else the document where the line is. Nothing is stated when it is about no document that may be seen |
+| Nothing, and the type is in another form | Nothing is stated |
 | Only the link that the paragraph opens with, with words such as "is" or "also" after ("[[ledger]] flows to [[billing]]") | That document |
 | Anything else | Nothing is stated |
 
@@ -1041,9 +1092,12 @@ the end of a clause cuts those words, so that "Pattern: Retry" and
 name such as "No" denies nothing.
 
 A paragraph opens with a link when the first thing in it, after only the
-marker of a list entry, the pipe that opens a cell of a table, emphasis
-marks, and whitespace, is a link: an entry of a list of documents says what
-each of them does, not what the page does. When that link is broken, leads
+marks of a quote (`>`, also several), the head of a callout (`[!note]`), the
+marker of a list entry, a task box (`[ ]`, `[x]`), the pipe that opens a
+cell of a table, emphasis marks, and whitespace, is a link: an entry of a
+list of documents says what each of them does, not what the page does. The
+same marks before the name of the document, or before a type that starts a
+clause, are no words. When that link is broken, leads
 outside the bundle, or is to a document that the principal may not see, the
 entry is about something that is not known here, and a clause without a
 subject states nothing: "- [RFC 9110](https://example.test/rfc9110):
@@ -1053,6 +1107,76 @@ a document comes before it, and then it may mean that document or the page
 as in any other paragraph. A clause whose subject is the name of the
 document is of the document. An embedded file is no link. In the plugin
 both a pronoun and a type without a subject always mean the page.
+
+**A label.** A paragraph that opens with no link may open with a label. The
+label is what stands before a colon in the first clause of the paragraph,
+after the marks above, where whitespace or the end of the paragraph follows
+the colon, with emphasis marks that close around it or not ("**Gateway:**
+the door", "Gateway: the door", "- **Gateway**: the door"). In a row of a
+table, the label is the first cell, when a cell follows it. A label is read
+as the words before a type are. What it says:
+
+| The label | The paragraph is about |
+|---|---|
+| The name of the document | The document where the line is |
+| Words such as "is" or "also", if any, and then a relationship type in any form ("**Flows to:** [[billing]]", a first cell "Flows to [[billing]]") | Nothing is said by the label: the paragraph is read as one without a label |
+| No letter and no digit, and no link | Nothing is said by the label |
+| Any other words, or words with a link ("Gateway", "Scope", "Status", "See [[ledger]]") | Something that is no document: a clause without a subject states nothing, and so does a pronoun with no link to a document before it, as in a paragraph that opens with a link to no document that may be seen |
+
+When the first clause has several such colons, the paragraph is about the
+page if what stands before any of them is the name of the document
+("Pattern: Retry: uses [[billing]]"), and else the first of them is the
+label. This is a choice: "Gateway: uses [[billing]]" and "Scope: bounded by
+[[billing]]" are the same words to the tool, the first is about a thing
+that is no document, and a wrong report is worse than one that is missed.
+So a line such as "Related: extends [[P01]]" is not checked.
+
+A clause in the middle of a paragraph, or a later cell of a row, may open
+with a label too: "The door is old. Gateway: uses [[billing]]." Its label
+is what stands before the last such colon of the clause before the type,
+from the start of the clause or from the colon before it. It says for that
+clause what the label of a paragraph says for the paragraph: the name of
+the document says the page, a relationship type or no letter and no digit
+says nothing, and any other words say something that is no document, so
+that a clause without a subject states nothing, and a pronoun with no link
+to a document before it states nothing. A label that is one link, with
+emphasis marks or not, is about the linked document, and the clause is held
+to it as a paragraph that opens with the link is ("The door is old.
+[[ledger]]: flows to [[billing]]" is said of the ledger); a link to the
+page says the page, and a link to no document that may be seen says no
+document. A label of words with a link among them says no document,
+whatever the words are: in "- [[a]]: flows to [[b]], [[c]]: bounded by
+[[d]]", what follows the second colon is said of c and is not read.
+
+**Under an entry or a heading.** A paragraph whose opening says nothing of
+what it is about (it opens with no link and no label that says something)
+is about what stands over it:
+
+1. The nearest entry of a list that it is set in under and whose opening
+   says something: a link to a document that may be seen (that document), a
+   link to the page or a label that is its name (the page), a link to no
+   document that may be seen or a label of other words (no document: nothing
+   is stated). An entry is over a paragraph when its marker is set in less
+   far than the first line of the paragraph, in the same quote or outside
+   any, with no heading and no line that is set in as little as the marker
+   between them. Entries that say nothing are passed over, so an entry
+   under an entry under "- [[ledger]]: the store." is about the ledger. A
+   paragraph that is no entry and is set in under an entry is of the entry
+   in the same way, as Markdown reads it. A tab counts as four spaces.
+2. Or else the nearest heading over it whose whole content, without
+   emphasis marks and closing `#`, is one link, and whose section the
+   paragraph is in: `## [[ledger]]` is over the text down to the next
+   heading of its level or above, through the headings under it that are no
+   link. A link to a document that may be seen says that document, a link
+   to the page says the page, and any other link says no document: nothing
+   is stated. A heading that has words beside the link says nothing.
+3. Or else the document where the line is.
+
+A statement so read is held as one of a paragraph that opens with a link
+is: `about` names the document. A paragraph with its own opening link, its
+own label that says something, or a subject in the clause keeps its own. A
+pronoun with no link before it in such a paragraph may mean the document
+over it or the page, and has both in `candidates`.
 
 **Which.** "[[Built-In Grading]], which supersedes [[Assisted Grading]]"
 says it of the document linked right before "which", not of the page. Only
@@ -1085,7 +1209,13 @@ three. Two shapes in such a clause are not read, since the link may be the
 subject of a clause of its own. A link after a comma that words follow,
 before the next comma, the next link, or the end of the clause, is no
 target: "Flows to [[a]], [[b]] holds the rest" says nothing of b, and so
-"cured by [[a]], and [[b]] done properly" does not check b. And a link
+"cured by [[a]], and [[b]] done properly" does not check b. Links after a
+comma that commas, "and", or "or" join, in any mix, are one run, and the
+words are looked for after the run: "flows to [[a]], [[b]], and [[c]] hold
+the rest" says nothing of b and c, and so "cured by [[a]], [[b]], and [[c]]
+done properly" checks a only. A run that ends the clause, or that a comma
+follows, is a list of targets: "Cured by [[a]], [[b]], and [[c]]." has all
+three. And a link
 with a colon after it in the middle of a paragraph ("..., [[b]]: bounded by
 [[c]]") is a label of its own: what follows is said of b, not of the
 document that the paragraph opens with, and is not read.
@@ -1097,8 +1227,13 @@ sentence is written, and `about` names the document when it is another one.
 A target that is the document the statement is about states nothing.
 `relates-to` is the most general type, and "relates to" is ordinary English:
 a stated `relates-to` is borne out by any relationship that is declared to
-the target, and is a conflict only when none is. Every other type must be
-the one that is declared.
+the target, and is a conflict only when none is. A type is the most general
+one by its words, not by its name alone: when a sentence has it in the same
+words as `relates-to`, which is "relate", "relates", "related", or
+"relating" and then "to", with a namespace or without. So `related-to`,
+`farm:relates-to`, and `RelatedTo` are general each on its own, in a graph
+that does not know `relates-to`. Every other type must be the one that is
+declared.
 
 **A pronoun that may mean either.** "P40 is evidence about a version. It
 builds on P38" is about P40; "This pattern extends P01. It builds on P04" is

@@ -117,13 +117,14 @@ struct Disagreeing {
     #[schemars(default)]
     alike: Vec<Name>,
     /// The document that the statement is about, when it is not `doc`: the
-    /// paragraph opens with a link to it, or it is linked right before
-    /// "which" ("[[ledger]], which flows to [[billing]]").
+    /// paragraph, or the clause, opens with a link to it, or stands under
+    /// an entry of a list or a heading that is a link to it, or it is linked
+    /// right before "which" ("[[ledger]], which flows to [[billing]]").
     #[serde(skip_serializing_if = "Option::is_none")]
     about: Option<DocRef>,
     /// The documents that the sentence may be about, when its subject is
     /// "it" or "this rule" and the paragraph links another document before
-    /// it:
+    /// it, or stands under an entry or a heading that is a link to one:
     /// `doc`, then that document. The sentence may be about either, and
     /// neither declares the stated type. Read the sentence to see which.
     #[serde(skip_serializing_if = "Vec::is_empty")]

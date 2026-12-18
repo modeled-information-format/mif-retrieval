@@ -630,14 +630,21 @@ I can correct the text or the frontmatter before an agent answers from either.
    its text links and its citations lack, once for each address, with every
    such document that the principal may see. An address in the citations
    SHALL be read by the rule of an address in the text before the two are
-   compared, with the scheme in whatever case.
+   compared, with the scheme in whatever case. The address of a Markdown
+   link SHALL end where its destination ends, and an address that stands
+   bare SHALL end at a pipe and at a tilde too. Two addresses SHALL be the
+   same when they differ only in the case of the scheme and the host and in
+   the section after `#`; the case of the path SHALL be kept, and the
+   conflict SHALL have the address as it is cited.
 4. WHEN the text of a document states a relationship type toward a document it
    links, and the document that the statement is about does not declare that
    type to it, the server SHALL report the line with the stated type, the
    target, and the types that are declared; IF the stated type is
    `relates-to`, THEN the server SHALL report it only when no relationship
-   to the target is declared. Types that read the same in a sentence SHALL
-   count as one type, which any of them bears out.
+   to the target is declared; a type that a sentence has in the same words
+   as `relates-to`, such as `related-to` or `farm:relates-to`, SHALL be read
+   in the same way. Types that read the same in a sentence SHALL count as
+   one type, which any of them bears out.
 5. WHEN a paragraph opens with a link to another document that the principal
    may see, the server SHALL hold what the paragraph states to what that
    document declares, and SHALL name that document in the conflict. IF it
@@ -681,5 +688,36 @@ I can correct the text or the frontmatter before an agent answers from either.
     [[C]]" only A is therefore read.
 17. In any other clause, a link after a comma that words follow SHALL NOT be
     read as a target, since it may be the subject of a clause of its own.
+    Links after a comma that commas, "and", or "or" join SHALL be one run:
+    when words follow the run, none of it SHALL be read as a target. A run
+    that ends the clause SHALL be read as a list of targets.
 16. A line right after a list entry, with no empty line between, SHALL be
     read as part of that entry, whether it is set in or not.
+18. The marks of a quote, the head of a callout, and a task box before the
+    link that a paragraph opens with SHALL be read as the marker of a list
+    entry is: the paragraph opens with the link.
+19. WHEN a paragraph says nothing of what it is about and is set in under an
+    entry of a list that opens with a link, or is in the section of a
+    heading that is a link, the server SHALL hold a clause without a subject
+    to what the linked document declares, and SHALL name that document in
+    the conflict; IF the link is to no document that the principal may see,
+    THEN nothing SHALL be stated. A paragraph with its own opening link or a
+    clause with its own subject SHALL keep its own.
+20. IF a paragraph opens with a label of other words than the name of the
+    document where it is, or is a row of a table whose first cell has such
+    words, THEN a clause without a subject SHALL state nothing in it. The
+    name of the document as the label SHALL mean that document. A wrong
+    report is worse than one that is missed, so a line such as "Scope:
+    bounded by [[billing]]" is therefore not checked. A clause in the
+    middle of a paragraph that opens with a label SHALL be read in the same
+    way; WHEN its label is one link to a document that the principal may
+    see, the clause SHALL be held to that document.
+21. A clause without a subject SHALL state a relationship only in the words
+    of the type itself ("Uses" for `uses`, not "Use" or "Using"). With a
+    subject, every form of the type SHALL be read.
+22. A sentence whose subject is followed by a word of what may or will be
+    ("This will supersede", "It may use") SHALL state nothing.
+23. A clause without a subject SHALL state nothing when a finite verb comes
+    right after its target, or after the last of its targets ("Conflicts
+    with [[billing]] are common"): its opening words were the subject of
+    that verb.

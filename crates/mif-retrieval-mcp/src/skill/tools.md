@@ -126,9 +126,12 @@ Each conflict is a lead to read. A `citation-not-linked` web address (`text`)
 is in the citations of each of `docs` and nowhere in its text; a
 `citation-not-listed` one is in the text of each of `docs` and not in its
 citations. An address of more than 50 documents is in several conflicts, one
-after the other. A cited address is read as one in the text is, so it ends
-at an apostrophe, a quote, or a bracket: two cited addresses that differ
-only after such a mark count as one. A `relationship-not-declared` line,
+after the other. Two addresses are the same when they differ only in the
+case of the scheme and the host or in the section after `#`; the path is
+compared as written, and `text` has the address as it is cited. A cited
+address also counts as linked when the text has it bare up to an
+apostrophe, a quote, a bracket, a pipe, or a tilde, where a bare address
+ends. A `relationship-not-declared` line,
 given whole, states
 `type` toward `target`, to which the document it is about declares nothing;
 for `relationship-differs` that document declares only `declared`. A
@@ -139,14 +142,31 @@ is the first of them, `alike` has the others, and none of them is declared.
 A relationship that has ended at `as_of` is not declared, unless
 `include_expired` is set. The line
 is about `about` when it has one, and else about `doc`, where the line is.
-`about` is the document that the paragraph opens with a link to, or the one
-linked right before "which" ("[[ledger]], which flows to [[billing]]"). The
+`about` is the document that the paragraph opens with a link to (or a
+clause in it: "[[ledger]]: flows to [[billing]]"), the one
+that an entry of a list or a heading that is a link (`## [[ledger]]`) over
+the paragraph names, or the one linked right before "which" ("[[ledger]],
+which flows to [[billing]]"). The
 clause of "which" ends at its first comma, since a comma may close the
 clause or part two targets and a wrong report is worse than a missed one:
 in "[[X]], which supersedes [[A]], [[B]], and [[C]]" only A is checked, so
 read B and C yourself. In any other clause a list of targets is read whole,
 but a link after a comma that words follow ("cured by [[a]], and [[b]] done
-properly") is not checked. A paragraph
+properly") is not checked. Some sentences are not checked at all, since a
+wrong report is worse than a missed one. A clause without a subject states
+a relationship only in the words of the type itself: "Uses [[billing]]" is
+read, "Use [[billing]]" and "Using [[billing]]" are not. A paragraph that
+opens with a label of other words than the name of the document ("Scope:
+bounded by [[billing]]", "**Gateway:** uses [[billing]]"), a clause in the
+middle of a paragraph that opens with such a label, and a row of a table
+whose first cell has such words, state nothing without a subject. A clause
+without a subject also states nothing when "is", "are", "has", "will", or
+another such verb comes right after its target ("Conflicts with [[billing]]
+are common"). After a comma, links with words after them are not checked
+("cured by [[a]], [[b]], and [[c]] done properly" checks a only). And
+a sentence of what may or will be ("This will supersede [[billing]]") states
+nothing. Read such lines yourself when the question is about them. A
+paragraph
 that opens with a broken link, a link to somewhere outside, or a link to a
 document you may not see states nothing with a clause that has no subject or
 a pronoun as its subject, so a list of outside sources is not held against
@@ -157,7 +177,8 @@ neither declares the type: read the sentence to see which is meant. Such a
 sentence is no conflict when either declares the type, so a real conflict is
 missed when the one that was not meant declares the same relationship to the
 same target. A stated "relates to" is a conflict only when no relationship
-at all is declared to the target. A `figure` or a `date` is in a
+at all is declared to the target, whatever the type is named (`relates-to`,
+`related-to`, `farm:relates-to`). A `figure` or a `date` is in a
 line that links documents (`sources`), none of which states it (`missing`).
 An `unverifiable` line names an outside source by a tag (`outside`, with its
 web address): it is not wrong, and it cannot be checked here, so hold it to

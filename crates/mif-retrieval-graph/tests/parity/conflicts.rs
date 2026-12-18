@@ -15,6 +15,10 @@
 //! states the relationships of that document, not of the one it is in. A
 //! pronoun after a link to another document may mean that document or the
 //! one it is in, and states a conflict only when neither declares the type.
+//! Two cases of the plugin that state a relationship state nothing here,
+//! "- Scope: bounded by [[billing]]" and "| Output | flowing to [[billing]]
+//! |": a label of other words than the name of the page is about something
+//! else, and a clause without a subject states only the form of the type.
 
 use mif_retrieval_core::{Citation, DocId, Section, read_document};
 use mif_retrieval_graph::{
@@ -454,8 +458,13 @@ fn a_type_is_read_at_the_start_of_a_clause_or_with_the_document_as_subject() {
         Some(("flows-to".to_string(), line.to_string()))
     );
     assert_eq!(stated("**Flows to:** [[ledger]] and [[billing]]."), flows);
+    // The plugin reads "- Scope: bounded by [[billing]]; the rest is ours."
+    // too. Here a label of other words than the name of the page says that
+    // the line is about something else (the second review, finding 3), so
+    // the case is among those that state nothing, below. The name of the
+    // page as the label is read.
     assert_eq!(
-        stated("- Scope: bounded by [[billing]]; the rest is ours."),
+        stated("- Orders: bounded by [[billing]]; the rest is ours."),
         bounded
     );
     assert_eq!(
@@ -467,10 +476,12 @@ fn a_type_is_read_at_the_start_of_a_clause_or_with_the_document_as_subject() {
         stated("Orders supersedes [[billing]]."),
         Some("supersedes".to_string())
     );
-    assert_eq!(
-        stated("| Output | flowing to [[billing]] | nightly |"),
-        flows
-    );
+    // The plugin reads "| Output | flowing to [[billing]] | nightly |" too.
+    // Here a clause without a subject states only the form of the type
+    // (finding 4), and a row whose first cell has other words is about
+    // something else (finding 3). The form of the type in a row whose
+    // first cell is the name of the page is read.
+    assert_eq!(stated("| Orders | flows to [[billing]] | nightly |"), flows);
 }
 
 /// The plugin's "states nothing when the type is negated, passive, about
@@ -489,6 +500,11 @@ fn nothing_is_stated_when_the_type_is_denied_passive_or_of_another_subject() {
         "It is bounded by the same rules as [[billing]].",
         "Related to [[billing]].",
         "Not true: supersedes [[billing]].",
+        // What the plugin reads and this tool does not: see the cases above.
+        "- Scope: bounded by [[billing]]; the rest is ours.",
+        "| Output | flowing to [[billing]] | nightly |",
+        "| Output | flows to [[billing]] | nightly |",
+        "| Orders | flowing to [[billing]] | nightly |",
         "Never mind. Supersedes [[billing]]?",
         "```\nflows to [[billing]]\n```",
         // The section mirrors the frontmatter: it is no text, and what it
@@ -1836,15 +1852,24 @@ fn a_link_after_a_comma_that_words_follow_is_no_target() {
             ledger(),
         ),
         (
-            "Flows to [[billing]], [[archive]] is bounded by [[types]].",
+            "Flows to [[billing]], [[archive]] holds what is bounded by [[types]].",
             None,
         ),
         (
-            "Flows to [[billing]], and [[archive]] is kept, [[types]] too.",
+            "Flows to [[billing]], and [[archive]] stays, [[types]] too.",
             None,
         ),
     ] {
         assert_eq!(toward(body, ""), [(about, BILLING.to_string())], "{body}");
+    }
+    // With "is" right after the last link of a clause without a subject,
+    // the whole clause may be a sentence about something else, and nothing
+    // is read (the three shapes closed after the second review, C).
+    for body in [
+        "Flows to [[billing]], [[archive]] is bounded by [[types]].",
+        "Flows to [[billing]], and [[archive]] is kept, [[types]] too.",
+    ] {
+        assert_eq!(toward(body, ""), [], "{body}");
     }
     // A list of targets is still read whole, with asides and joiners.
     for body in [
@@ -1860,4 +1885,465 @@ fn a_link_after_a_comma_that_words_follow_is_no_target() {
         toward("Flows to [[billing]] in the east, as said.", "").len(),
         1
     );
+}
+
+// --- the second review, 2026-12-18 ---------------------------------------------
+
+/// The ledger, which the cases here are about.
+const LEDGER: &str = "caps/ledger.md";
+
+/// Finding 1: the marks of a quote, the head of a callout, and a task box
+/// before the link that a paragraph opens with are no text.
+#[test]
+fn quote_marks_and_a_task_box_before_an_opening_link_are_no_text() {
+    for body in [
+        "> - [[ledger]]: a store. Flows to [[billing]].",
+        "- [x] [[ledger]]: done. Flows to [[billing]].",
+        "> > - [ ] [[ledger]] flows to [[billing]].",
+        "> [!note] [[ledger]]: a store. Flows to [[billing]].",
+        "> 1. [X] **[[ledger]]** also flows to [[billing]].",
+    ] {
+        assert_eq!(
+            toward(body, ""),
+            [(Some(LEDGER.to_string()), BILLING.to_string())],
+            "{body}"
+        );
+        assert_eq!(toward(body, LEDGER_FLOWS), [], "{body}");
+    }
+    // The same marks before a clause without a subject, and before the
+    // title, are no words either.
+    for body in [
+        "> - Flows to [[billing]].",
+        "- [ ] Flows to [[billing]].",
+        "> [!tip] Orders flows to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [(None, BILLING.to_string())], "{body}");
+    }
+}
+
+/// Finding 2: an entry of a list that is set in under another, and the text
+/// under a heading that is a link, are about the document linked above them.
+#[test]
+fn a_sub_entry_and_the_text_under_a_linked_heading_are_about_the_document_above() {
+    let about = |about: Option<String>, target: &str| (about, target.to_string());
+    let types = || Some("caps/types.md".to_string());
+    for (body, expected) in [
+        (
+            "- [[ledger]]: the store.\n  - Flows to [[billing]].",
+            vec![about(Some(LEDGER.to_string()), BILLING)],
+        ),
+        // Through an entry between them that says nothing of its own.
+        (
+            "- [[ledger]]: the store.\n  - What it does\n    - Flows to [[billing]].",
+            vec![about(Some(LEDGER.to_string()), BILLING)],
+        ),
+        // A paragraph that is set in under the entry is of the entry.
+        (
+            "- [[ledger]]: the store.\n\n  Flows to [[billing]].",
+            vec![about(Some(LEDGER.to_string()), BILLING)],
+        ),
+        (
+            "## [[ledger]]\n\nFlows to [[billing]].\n\n### Notes\n\n- Bounded by [[archive]].\n\n\
+             ## Other\n\nSupersedes [[types]].",
+            vec![
+                about(Some(LEDGER.to_string()), BILLING),
+                about(Some(LEDGER.to_string()), "caps/archive.md"),
+                about(None, "caps/types.md"),
+            ],
+        ),
+        (
+            "# **[Ledger](ledger.md)** #\n\n| Flows to [[billing]] |",
+            vec![about(Some(LEDGER.to_string()), BILLING)],
+        ),
+        // The link above is to no document that may be seen: nothing.
+        ("- [[nowhere]]: a store.\n  - Flows to [[billing]].", vec![]),
+        ("## [[nowhere]]\n\nFlows to [[billing]].", vec![]),
+        (
+            "- [site](https://example.test/a): a store.\n  - Flows to [[billing]].",
+            vec![],
+        ),
+        // Its own opening link and its own subject are kept.
+        (
+            "- [[ledger]]: the store.\n  - [[types]]: flows to [[billing]].",
+            vec![about(types(), BILLING)],
+        ),
+        (
+            "## [[ledger]]\n\n- [[types]] flows to [[billing]].\n- Orders flows to [[archive]].",
+            vec![about(types(), BILLING), about(None, "caps/archive.md")],
+        ),
+        (
+            "- [[ledger]]: the store.\n  - [[orders]]: flows to [[billing]].",
+            vec![about(None, BILLING)],
+        ),
+        // The next entry of the list, and what follows the list, are not
+        // under the entry; a heading that is more than a link names nothing.
+        (
+            "- [[ledger]]: the store.\n- Flows to [[billing]].",
+            vec![about(None, BILLING)],
+        ),
+        (
+            "- [[ledger]]: the store.\n\nFlows to [[billing]].",
+            vec![about(None, BILLING)],
+        ),
+        (
+            "## About [[ledger]]\n\nFlows to [[billing]].",
+            vec![about(None, BILLING)],
+        ),
+        (
+            "## [[ledger]]\n\n## [[orders]]\n\nFlows to [[billing]].",
+            vec![about(None, BILLING)],
+        ),
+    ] {
+        assert_eq!(toward(body, ""), expected, "{body}");
+    }
+    // A pronoun under the entry may mean its document or the page.
+    let b = bundle(&caps(
+        "- [[ledger]]: the store.\n  - It flows to [[billing]].",
+        "",
+        "",
+    ));
+    let found = b.conflicts(&[ORDERS], &[]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(b.g.names(&found[0].candidates), [ORDERS, "caps/ledger.md"]);
+    let held = "- [[ledger]]: the store.\n  - It flows to [[billing]].";
+    assert_eq!(
+        bundle(&caps(held, "", LEDGER_FLOWS)).conflicts(&[ORDERS], &[]),
+        []
+    );
+}
+
+/// Finding 3: a paragraph that opens with a label of other words than the
+/// name of the page, and a row of a table whose first cell has such words,
+/// are about something that is no document.
+#[test]
+fn a_paragraph_under_a_label_of_other_words_states_nothing_without_a_subject() {
+    for body in [
+        "- **Gateway**: flows to [[billing]] for payments.",
+        "Gateway: flows to [[billing]].",
+        "**Gateway:** the door. Flows to [[billing]].",
+        "| Gateway | Flows to [[billing]] |",
+        "| See [[ledger]] | Flows to [[billing]] |",
+        "- Gateway: the door. It flows to [[billing]].",
+        "- Gateway:\n  - Flows to [[billing]].",
+        "> - [ ] _Gateway_: flows to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [], "{body}");
+    }
+    // The name of the page as the label is the page, and so is a label that
+    // names the relationship, an empty first cell, and a colon that comes
+    // after the first clause.
+    for body in [
+        "Orders: flows to [[billing]].",
+        "- **Orders**: the desk. Flows to [[billing]].",
+        "| Orders | Flows to [[billing]] |",
+        "**Flows to:** [[billing]].",
+        "| Flows to [[billing]] | nightly |",
+        "|  | Flows to [[billing]] |",
+        "Flows to [[billing]]. Note: nightly.",
+        "- Gateway: the door. Orders flows to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [(None, BILLING.to_string())], "{body}");
+    }
+}
+
+/// Finding 4: a clause without a subject states a relationship only in the
+/// words of the type itself. With a subject, every form is read.
+#[test]
+fn a_clause_without_a_subject_states_only_the_form_of_the_type() {
+    for body in [
+        "1. Flow to [[billing]] to take the payment.",
+        "Flowing to [[billing]] took a year.",
+        "Flowed to [[billing]].",
+        "Supersede [[billing]] when ready.",
+        "Is superseding [[billing]].",
+        "- [[ledger]]: the book. Flow to [[billing]] to pay.",
+        "**Flowing to:** [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [], "{body}");
+    }
+    for body in [
+        "Flows to [[billing]].",
+        "Also flows-to the [[billing]].",
+        "Orders superseded [[billing]].",
+        "It is flowing to [[billing]].",
+        "This desk flow to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [(None, BILLING.to_string())], "{body}");
+    }
+    for body in [
+        "[[ledger]] flowed to [[billing]].",
+        "See [[ledger]], which superseded [[billing]].",
+        "- [[ledger]]: the book. Flows to [[billing]].",
+    ] {
+        assert_eq!(
+            toward(body, ""),
+            [(Some(LEDGER.to_string()), BILLING.to_string())],
+            "{body}"
+        );
+    }
+}
+
+/// Finding 5: links after a comma that "and" or "or" join are one run, and
+/// words after the run make all of it the subject of what follows.
+#[test]
+fn a_run_of_links_after_a_comma_that_words_follow_is_no_target() {
+    for body in [
+        "- [[ledger]]: flows to [[billing]], [[archive]] and [[types]] hold the rest.",
+        "- [[ledger]]: flows to [[billing]], [[archive]] or the [[types]] hold the rest.",
+        "- [[ledger]]: flows to [[billing]], and [[archive]] and [[types]] (both old) stay.",
+    ] {
+        assert_eq!(
+            toward(body, ""),
+            [(Some(LEDGER.to_string()), BILLING.to_string())],
+            "{body}"
+        );
+    }
+    // A verb such as "are" right after the last link makes the whole clause
+    // a sentence about something else (shape C, below): nothing is read.
+    let kept =
+        "- [[ledger]]: flows to [[billing]], and [[archive]] and [[types]] (both old) are kept.";
+    assert_eq!(toward(kept, ""), []);
+    for body in [
+        "- [[ledger]]: flows to [[billing]], [[archive]] and [[types]].",
+        "- [[ledger]]: flows to [[billing]], [[archive]] or [[types]], as said before.",
+    ] {
+        assert_eq!(toward(body, "").len(), 3, "{body}");
+    }
+}
+
+/// Finding 6: the address of a Markdown link ends where its destination
+/// does, and a bare address ends at a pipe and at a tilde.
+#[test]
+fn the_address_of_a_link_ends_where_its_destination_ends() {
+    let cited = "citations:\n  - url: https://example.test/a\n";
+    for body in [
+        "|[site](https://example.test/a)|",
+        "| x |[site](https://example.test/a)|[[y]]|",
+        "[a](https://example.test/a){:target=\"_blank\"}",
+        "[a](https://example.test/a)\\\nnext line",
+        "[a](https://example.test/a)-and on",
+        "[a](https://example.test/a \"The title\")",
+        "[a](<https://example.test/a>)",
+        "~~https://example.test/a~~",
+        "|https://example.test/a|",
+    ] {
+        assert_eq!(mismatches(cited, body), [], "{body}");
+    }
+    assert_eq!(
+        mismatches(
+            CITED,
+            "[a](https://example.test/a)/[b](https://example.test/b)"
+        ),
+        []
+    );
+}
+
+/// Finding 7: two addresses are the same when they differ in the case of
+/// the scheme and the host and in the section after "#". The path is
+/// compared as it is, and the conflict has the address as it is cited.
+#[test]
+fn addresses_are_compared_without_host_case_and_section() {
+    let cites = |url: &str| format!("citations:\n  - url: {url}\n");
+    for (cited, linked) in [
+        ("https://GitHub.com/org/repo", "https://github.com/org/repo"),
+        ("https://github.com/org/repo", "HTTPS://GITHUB.COM/org/repo"),
+        (
+            "https://example.test/page",
+            "https://example.test/page#part",
+        ),
+        (
+            "\"https://example.test/page#part\"",
+            "https://example.test/page",
+        ),
+        (
+            "\"https://example.test/page/#a\"",
+            "[p](https://Example.test/page#b)",
+        ),
+    ] {
+        let body = format!("See {linked} here.");
+        assert_eq!(mismatches(&cites(cited), &body), [], "{cited} {linked}");
+    }
+    assert_eq!(
+        mismatches(
+            &cites("https://example.test/Page"),
+            "See https://example.test/page."
+        ),
+        [
+            (CitationNotLinked, "https://example.test/Page".to_string()),
+            (CitationNotListed, "https://example.test/page".to_string()),
+        ]
+    );
+    assert_eq!(
+        mismatches(&cites("\"https://GitHub.com/org/repo#top\""), "Nothing."),
+        [(
+            CitationNotLinked,
+            "https://GitHub.com/org/repo#top".to_string()
+        )]
+    );
+    // One address in two spellings is cited once.
+    let twice = "citations:\n  - url: https://GitHub.com/org/repo\n  \
+                 - url: \"https://github.com/org/repo#top\"\n";
+    assert_eq!(
+        mismatches(twice, "Nothing."),
+        [(CitationNotLinked, "https://GitHub.com/org/repo".to_string())]
+    );
+}
+
+/// Finding 8: a type is the most general one by its words: "relates to" in
+/// any form, with a namespace or without.
+#[test]
+fn the_general_type_is_known_by_its_words() {
+    let states = |general: &str, orders: &'static str, body: &'static str| {
+        let extra =
+            format!("relationships:\n  - {{type: \"{general}\", target: /caps/archive.md}}\n");
+        let mut list = caps(body, orders, "").to_vec();
+        list.push(("caps/general.md", "# General\n", &extra));
+        let b = bundle(&list);
+        b.conflicts(&[ORDERS], &[]).len()
+    };
+    let bounded = "relationships:\n  - {type: bounded-by, target: /caps/billing.md}\n";
+    // Without a subject, each in its own form; with one, in any.
+    for (general, own) in [
+        ("related-to", "Related to [[billing]]."),
+        ("farm:relates-to", "Relates to [[billing]]."),
+        ("RelatedTo", "Is related to [[billing]]."),
+        ("relates-to", "Relates to [[billing]]."),
+        ("farm:relating_to", "Relating to [[billing]]."),
+    ] {
+        for body in [own, "Orders is related to [[billing]]."] {
+            assert_eq!(states(general, bounded, body), 0, "{general} {body}");
+            assert_eq!(states(general, "", body), 1, "{general} {body}");
+        }
+    }
+}
+
+/// Finding 9: "this will" is no "this" with a noun: a sentence of what may
+/// or will be states nothing.
+#[test]
+fn a_modal_after_this_or_it_states_nothing() {
+    for body in [
+        "This will supersede [[billing]] when ratified.",
+        "This would flow to [[billing]].",
+        "This should flow to [[billing]].",
+        "This shall flow to [[billing]].",
+        "This may flow to [[billing]].",
+        "This might flow to [[billing]].",
+        "This could flow to [[billing]].",
+        "This can flow to [[billing]].",
+        "This must flow to [[billing]].",
+        "This cannot flow to [[billing]].",
+        "This won't flow to [[billing]].",
+        "This will not flow to [[billing]].",
+        "This pattern will supersede [[billing]].",
+        "It will supersede [[billing]].",
+        "It should flow to [[billing]].",
+        "It may now flow to [[billing]].",
+        "Orders will supersede [[billing]].",
+        "[[ledger]] will flow to [[billing]].",
+    ] {
+        assert_eq!(which(body, ""), [], "{body}");
+    }
+    assert_eq!(
+        stated("This canister flows to [[billing]]."),
+        Some("flows-to".to_string())
+    );
+    assert_eq!(stated("This will flows to [[billing]]."), None);
+}
+
+// --- three shapes closed after the second review, 2026-12-18 ---------------------
+
+/// Shape A: a clause that opens with a label states what the label says,
+/// wherever in the paragraph it stands. A label of other words than the
+/// name of the page is about something that is no document.
+#[test]
+fn a_label_in_the_middle_of_a_paragraph_is_read_as_one_that_opens_it() {
+    for body in [
+        "The door is old. Gateway: flows to [[billing]].",
+        "The door is old. **Gateway:** flows to [[billing]].",
+        "The door is old. Gateway: it flows to [[billing]].",
+        "- [[ledger]]: the store, Gateway: flows to [[billing]].",
+        "| Orders | Gateway: flows to [[billing]] |",
+        "The door is old. [[nowhere]]: flows to [[billing]].",
+        "The door is old. See [[ledger]]: flows to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [], "{body}");
+    }
+    // A label that is a link to a document is held to that document.
+    for body in [
+        "The door is old. [[ledger]]: flows to [[billing]].",
+        "The door is old. **[Ledger](ledger.md)**: also flows to [[billing]].",
+        "| Orders | [[ledger]]: flows to [[billing]] |",
+    ] {
+        assert_eq!(
+            toward(body, ""),
+            [(Some(LEDGER.to_string()), BILLING.to_string())],
+            "{body}"
+        );
+        assert_eq!(toward(body, LEDGER_FLOWS), [], "{body}");
+    }
+    // The name of the page as the label, a link to the page, and a subject
+    // after the label are the page.
+    for body in [
+        "The door is old. Orders: flows to [[billing]].",
+        "The door is old. **Orders:** flows to [[billing]].",
+        "**Orders:** flows to [[billing]].",
+        "The door is old. [[orders]]: flows to [[billing]].",
+        "The door is old. Gateway: Orders flows to [[billing]].",
+    ] {
+        assert_eq!(toward(body, ""), [(None, BILLING.to_string())], "{body}");
+    }
+}
+
+/// Shape B: links after a comma that commas, "and", or "or" join are one
+/// run, and words after the run make none of it a target.
+#[test]
+fn a_run_of_links_that_commas_join_and_words_follow_is_no_target() {
+    for body in [
+        "- [[ledger]]: flows to [[billing]], [[archive]], [[types]] hold the rest.",
+        "- [[ledger]]: flows to [[billing]], [[archive]], and [[types]] hold the rest.",
+        "- [[ledger]]: flows to [[billing]], [[archive]] (old), or [[types]] hold the rest.",
+    ] {
+        assert_eq!(
+            toward(body, ""),
+            [(Some(LEDGER.to_string()), BILLING.to_string())],
+            "{body}"
+        );
+    }
+    // A run that ends the clause is a list of targets.
+    for body in [
+        "- [[ledger]]: flows to [[billing]], [[archive]], and [[types]].",
+        "- [[ledger]]: flows to [[billing]], [[archive]], [[types]]; the rest is old.",
+        "- [[ledger]]: flows to [[billing]], [[archive]], or [[types]], as said before.",
+    ] {
+        assert_eq!(toward(body, "").len(), 3, "{body}");
+    }
+}
+
+/// Shape C: when a finite verb comes right after the target of a clause
+/// without a subject, the words of the type were the subject of that verb.
+#[test]
+fn a_verb_right_after_the_target_of_a_clause_without_a_subject_states_nothing() {
+    for body in [
+        "Flows to [[billing]] are common.",
+        "Flows to **[[billing]]** is fine.",
+        "Flows to [[billing]] and [[archive]] aren't rare.",
+        "Flows to [[billing]], [[archive]] were old.",
+        "Flows to [[billing]] (the new one) can't be seen.",
+        "Flows to [[billing]] cannot be seen.",
+        "Flows to [[billing]] will be kept.",
+        "- [[ledger]]: the book. Flows to [[billing]] have grown.",
+    ] {
+        assert_eq!(toward(body, ""), [], "{body}");
+    }
+    for body in [
+        "Flows to [[billing]] for payments.",
+        "Flows to [[billing]], which is old.",
+        "Flows to [[billing]] (it is old).",
+        "Flows to [[billing]] and is kept.",
+        "Flows to [[billing]] issues aside.",
+        // With a subject the rule is not asked.
+        "Orders flows to [[billing]] is what they say.",
+    ] {
+        assert_eq!(toward(body, ""), [(None, BILLING.to_string())], "{body}");
+    }
 }
