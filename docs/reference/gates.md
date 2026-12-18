@@ -18,8 +18,17 @@ Trigger: every push and pull request to `main`; `workflow_dispatch`.
 | Job | Purpose |
 |---|---|
 | `pin-check` | Thin caller of `pin-check.yml`; fails closed if any `uses:` references an action by tag or branch instead of a full 40-char SHA |
-| `lint` | Counts TODO/FIXME/HACK/XXX markers in YAML, shell, and Markdown (informational; never fails) |
+| `fmt` (Format) | `cargo fmt --all -- --check` |
+| `clippy` (Clippy) | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
+| `test` (Test (ubuntu-latest), Test (macos-latest)) | `cargo test --workspace --all-features` on Linux and on macOS |
+| `msrv` (MSRV (1.95)) | `cargo check --workspace --all-features` with Rust 1.95, the minimum supported version |
+| `doc` (Documentation) | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS="-D warnings"` |
+| `deny` (Cargo Deny) | `cargo deny check` |
+| `eval` (Fast evaluation) | The fast evaluation of `just check`: the fixture corpus with the cached vectors, so no model is downloaded |
 | `validate-workflows` | Thin caller of `reusable-actionlint.yml`; validates workflow YAML syntax |
+
+The Rust jobs run the recipes of `just check` with the commands the `justfile`
+has, and `msrv` runs `just msrv`.
 
 ---
 
