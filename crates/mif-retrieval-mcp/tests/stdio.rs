@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::client::{Client, Tried};
 
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 11] = [
     "mif_retrieval_search",
     "mif_retrieval_get_concept",
     "mif_retrieval_read_concepts",
@@ -26,6 +26,7 @@ const TOOLS: [&str; 10] = [
     "mif_retrieval_check_claims",
     "mif_retrieval_list_changes",
     "mif_retrieval_trace_impact",
+    "mif_retrieval_find_gaps",
 ];
 
 fn main() -> Tried<()> {
@@ -115,7 +116,7 @@ fn without_initialize(file: &Path) -> Tried<()> {
     let tools = client.ask("tools/list", &meta("2026-07-28"))?;
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(10),
+        Some(11),
         "{tools}"
     );
     let refused = client.ask("tools/list", &meta("1999-01-01"))?;

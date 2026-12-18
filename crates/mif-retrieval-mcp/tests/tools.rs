@@ -19,7 +19,7 @@ mod tools {
 
     use crate::support::{SCOPES, Words, calls, engine, index, principal};
 
-    const TOOLS: [&str; 10] = [
+    const TOOLS: [&str; 11] = [
         "search",
         "get_concept",
         "read_concepts",
@@ -30,6 +30,7 @@ mod tools {
         "check_claims",
         "list_changes",
         "trace_impact",
+        "find_gaps",
     ];
 
     fn call(engine: &Engine, tool: &str, arguments: Value) -> Result<Value, Refusal> {

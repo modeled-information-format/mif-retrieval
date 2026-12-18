@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod dependents;
 #[cfg(test)]
+mod gaps;
+#[cfg(test)]
 mod impact;
 #[cfg(test)]
 mod listing;
