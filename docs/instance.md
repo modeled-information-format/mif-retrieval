@@ -1,3 +1,9 @@
+---
+diataxis_type: reference
+title: Template instance record
+description: How this repository was instantiated from mif-repo-template, and what has changed since.
+---
+
 # mif-retrieval — template instance record
 
 This project was instantiated from

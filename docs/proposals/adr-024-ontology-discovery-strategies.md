@@ -1,3 +1,8 @@
+---
+title: 'Proposal: Discovery Strategies in an Ontology'
+description: 'A proposal to the MIF specification: let an ontology state the strategies an agent follows through its documents.'
+---
+
 # Proposal: Discovery Strategies in an Ontology
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:

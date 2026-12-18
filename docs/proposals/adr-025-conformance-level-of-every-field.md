@@ -1,3 +1,8 @@
+---
+title: 'Proposal: A Conformance Level for Every Concept Field'
+description: 'A proposal to the MIF specification: state the conformance level of every concept field.'
+---
+
 # Proposal: A Conformance Level for Every Concept Field
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:

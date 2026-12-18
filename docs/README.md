@@ -7,7 +7,8 @@ description: Index of the mif-retrieval documentation, organized by Diátaxis ty
 # mif-retrieval documentation
 
 Documentation for `mif-retrieval`, organized by
-[Diátaxis](https://diataxis.fr/) type.
+[Diátaxis](https://diataxis.fr/) type. The same pages are served, with search,
+at <https://modeled-information-format.github.io/mif-retrieval/>.
 
 ---
 
@@ -33,6 +34,7 @@ Lessons. Follow one from start to end to learn by doing.
 
 | Tutorial | Summary |
 | --- | --- |
+| [Index a folder and ask it](tutorials/first-index-and-question.md) | Build the program, index the invented seed library in this repository, and ask it as two readers and at two dates |
 | [Run the concept](tutorials/run-the-concept.md) | From a folder of Markdown to a release, an index, and answers, as a person and as an agent asks |
 
 ---
@@ -43,6 +45,8 @@ Task-oriented. Follow these when you want to accomplish a specific goal.
 
 | Guide | Summary |
 | --- | --- |
+| [Connect an agent](how-to/connect-an-agent.md) | Serve an index to an agent over the Model Context Protocol |
+| [Build the documentation site](how-to/build-the-docs-site.md) | Build, preview, and check the site that serves these pages |
 | [Instantiate with Copier](how-to/instantiate-with-copier.md) | How this repository was generated from its template, and how to pull future improvements with `copier update` |
 
 ---
@@ -55,18 +59,21 @@ run.
 
 | Reference | Summary |
 | --- | --- |
+| [Command line](reference/cli.md) | Every command and option of `mif-retrieval`, as its own `--help` prints them |
+| [MCP server](reference/mcp-server.md) | The eleven tools with every argument, the prompts, and the resources, as the server lists them |
 | [Parity with the Obsidian plugin](reference/plugin-parity.md) | How the graph answers are checked against the plugin's, and every intended difference |
-| [Quality gates and workflows](reference/gates.md) | Every workflow (`ci.yml`, `quality-gates.yml`, `release.yml`, `dast.yml`) — jobs, triggers, predicate types, signing identities, and verification commands |
+| [Quality gates and workflows](reference/gates.md) | Every workflow (`ci.yml`, `deploy.yml`, `quality-gates.yml`, `release.yml`, `dast.yml`) — jobs, triggers, predicate types, signing identities, and verification commands |
 
 ---
 
 ## Explanation
 
-Discursive background. Read these to understand why the release pipeline is structured
-the way it is.
+Discursive background. Read these to understand why the retrieval and the
+release pipeline are structured the way they are.
 
 | Explanation | Summary |
 | --- | --- |
+| [Architecture](explanation/architecture.md) | Why the index is derived, what each crate does, and how a question becomes an answer |
 | [The attested pipeline model](explanation/attested-pipeline.md) | The build→attest→verify→publish invariant, the SLSA Build L3 seam, why fail-closed verification matters, and how merge-time and release-time gates differ |
 
 ---
