@@ -1,3 +1,9 @@
+---
+diataxis_type: reference
+title: Template instance record
+description: How this repository was instantiated from mif-repo-template, and what has changed since.
+---
+
 # mif-retrieval — template instance record
 
 This project was instantiated from
@@ -18,12 +24,10 @@ conditions that skip gates in the template repository itself.
 
 ## Local until accepted (design decision D32)
 
-Until the owner records the concept acceptance (concept task 4.5), everything
-stays on the owner's machine. This repository has no Git remote and no GitHub
-repository, `git remote` prints nothing, and nothing is pushed, opened as an
-issue or pull request, or published. The template's workflows are kept as
-generated and do not run. Gates run through `just check` and `just eval-full`.
-Creating the GitHub repository, pushing, and wiring CI are scale task S0.2
+This held until 2026-12-18. Decision D67 ended it: the repository is on GitHub,
+public, and its workflows run on every pull request. No tag, release or crate
+is published. The `main` branch has no branch protection yet; that and the
+rest of the hardening are scale task S0.2
 ([scale tasks](specs/graph-rag-scale/tasks.md)).
 
 Pull later improvements from the template with `copier update` — see

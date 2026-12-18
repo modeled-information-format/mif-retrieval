@@ -514,7 +514,9 @@ and released the same way.
    owner's machine: this repository SHALL have no Git remote and SHALL NOT be
    created on GitHub; changes to `MIF` and `mif-release` SHALL stay on local
    branches in worktrees; and nothing SHALL be pushed, opened as an issue or
-   pull request, or published.
+   pull request, or published. (Ended on 2026-12-18 by design decision D67:
+   the repository is on GitHub and public, and the changes to `mif-release`
+   and `MIF` go through pull requests. No tag, release or crate is published.)
 4. `just check` SHALL run formatting, clippy with warnings denied, tests, the
    documentation build, `cargo deny`, and the deterministic evaluation gates
    (`just eval-ci`).

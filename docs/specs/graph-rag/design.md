@@ -154,7 +154,13 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D43 | The server uses the whole protocol, not only tools. Of what revision 2026-07-28 deprecates (sampling, roots, protocol logging, the HTTP+SSE transport), it uses nothing: new servers are told not to, and each can be removed from 2027-07-28 | Owner, 2026-12-17 |
 | D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
 | D45 | The baseline of the proving vault is recorded again. On dated questions the share of the context that is evidence fell by 0.008, because a result now gives its whole section; over all questions the context holds more of the evidence, 0.888 from 0.848. It now holds every arm, where it held the four of phase 1. The other baselines stay | Owner, 2026-12-17 |
-| D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. (D46 to D51 are about the abstention check and are on the branch `feat/no-answer`) | Owner, 2026-12-17 |
+| D46 | The concept is not accepted yet. How it recognizes questions without an answer is improved first, and then tested with newly written questions | Owner, 2026-12-17 |
+| D47 | The sealed test of D46 has 240 questions, half without an answer, and is run once. In each of the three vaults at least 80% of the questions without an answer must be recognized, and at most 2% of the others doubted | Owner, 2026-12-17 |
+| D48 | Support has three values. Where it cannot be told which relationship a question means, the answer says that this was not checked, instead of calling the question supported. That does not count as recognizing a question without an answer | Owner, 2026-12-17 |
+| D49 | The creator of an index may list more wordings for its relationship types. There are none by default, and the sealed test runs without any | Owner, 2026-12-17 |
+| D50 | The sealed test of D46 failed: 70%, 97.5%, and 90% recognized, and 0%, 2.5%, and 0% doubted. The rule is to take account of which way round a relationship is asked for and of the kind of document asked for, and is then tested once more with new questions. The mark of D47 stays, with at least 100 questions that have an answer in each vault | Owner, 2026-12-17 |
+| D51 | The sealed test keeps its three vaults and the mark of D47. The results on `design-patterns-for-ai`, which is the only real vault of the three, are the compelling ones, and reports give them first; the other two are invented | Owner, 2026-12-17 |
+| D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. | Owner, 2026-12-17 |
 | D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
 | D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
 | D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
@@ -170,6 +176,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D65 | The facts of D64 are also of the documents that the search itself linked the question to, so that a name in another case, or an alias, gets facts: `Found::links` carries them out of the pipeline, and `matched` says how each document was found. `better_asked` (D63) names tools for those matched by `title` or `name`, never for one that is only `alike`. A document that the question describes without a name of it is still not found | Owner, 2026-12-18 ("Yes" to working on loose names next) |
 | D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
+| D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
 
 ## Architecture
 
@@ -1891,7 +1898,8 @@ Qwen3. Qwen3 takes 1.3 to 1.8 s for 10 candidates and 2.6 to 2.9 s for 20, over
 the 800 ms budget, so a search that uses it misses that budget by choice; the
 latency gate holds for the default configuration.
 
-**Where it runs** (D32). Everything runs on the owner's machine. `just check`
+**Where it runs** (D32, ended by D67 on 2026-12-18: the same checks also run
+on GitHub for every pull request). Everything runs on the owner's machine. `just check`
 runs the fast suite on the committed fixture corpus with cached vectors (D24)
 before every merge into the local `main`; the repository's `.githooks`
 (enabled by `just hooks`) run it from Git's `pre-merge-commit` hook.
@@ -2049,7 +2057,9 @@ defaults above (Requirement 19.2).
 All three stay local until the concept acceptance is recorded (D32): U2 as
 draft issue texts under `docs/proposals/` and ADRs on a branch in a `MIF`
 worktree, U3 and U4 on branches in `mif-release` worktrees. Opening their
-issues and pull requests is scale task S0.2.
+issues and pull requests is scale task S0.2. (Since D67 ended D32 on
+2026-12-18, the loader is on `main` of `mif-release`, and the ADRs are in pull
+request 375 of `MIF`, merged on 2026-12-18 as proposed records.)
 
 ## Risks
 

@@ -25,20 +25,28 @@ phase whose gate fails does not start the next one.
 | `crates/mif-retrieval-eval` | The evaluation harness |
 | `crates/mif-retrieval-cli` | The `mif-retrieval` binary |
 | `docs/specs/` | The concept and scale spec sets |
+| `docs/` | The documentation, by Diátaxis kind; also the content of the site |
+| `site/` | The Astro and Starlight site that serves `docs/` on GitHub Pages |
 
 ## Rules
 
-- **Local until accepted.** Until the owner records the concept acceptance
-  (task 4.5), nothing is pushed or published: no remote, no GitHub repository,
-  no issue, no pull request (design decision D32).
+- **Public, and nothing published.** The repository is on GitHub and public
+  since 2026-12-18 (design decision D67, which ended D32). Work goes to `main`
+  through a pull request, never by a direct push. The documentation site is
+  published from `main` to GitHub Pages (D68). No tag, release or crate is
+  published without the owner's explicit yes to that action.
+- **Done means merged.** A task is ticked only when its work is on `main` of
+  the repository it belongs to, and does what the task says. A gate is ticked
+  only on the owner's decision.
 - **Interfaces first.** A schema, trait, or tool is in `design.md` before it is
   in code. A change to a decision in the decision log needs a new recorded
   owner decision.
 - **Never reimplement `mif-rs`.** Parsing, projection, ontology resolution,
   validation, passage splitting, and problem details come from the published
   `mif-*` crates. No Git or path dependencies on `mif-rs`.
-- **Never commit to `main`** except by a `git merge --no-ff` of a reviewed
-  branch that passed `just check`. Work in a worktree.
+- **Never commit to `main`.** Work on a branch in a worktree, pass
+  `just check`, and open a pull request; a reviewed pull request is the only
+  way in (design decision D68).
 - **No credentials** in the repository, configuration, fixtures, or reports.
 - **No real cloud calls** in tests.
 - **No real content in fixtures.** Everything under `fixtures/` is invented.
@@ -53,6 +61,12 @@ tests, the documentation build, `cargo deny`, and the fast evaluation. Run
 `just hooks` once per clone so Git runs the gates too. `just --list` shows the
 rest; a recipe whose task is not done yet says so and fails, except `eval-ci`,
 which reports that it was skipped.
+
+`just docs-site` builds the documentation site and checks its links. After a
+change to a command, an option, or a tool of the server, run
+`just docs-reference` and commit the two reference pages it writes; do not
+edit them by hand. A page under `docs/` starts with `title` and `description`
+front matter and links to other pages by file (`../reference/cli.md`).
 
 No `unwrap`, `expect`, or `panic!` in library code; no `#[allow]` there to
 silence a lint; doc comments on every public item; `unsafe` forbidden.

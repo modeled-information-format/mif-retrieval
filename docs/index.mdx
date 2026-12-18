@@ -1,0 +1,80 @@
+---
+title: mif-retrieval
+description: Hybrid and graph retrieval over Modeled Information Format (MIF) documents — one derived index, a command line, and a Model Context Protocol server.
+template: splash
+hero:
+  tagline: Ask a folder of MIF documents a question. The Markdown stays the only source of truth; the index is derived from what the documents declare, and every answer cites them.
+  image:
+    html: |
+      <svg class="mif-hero" viewBox="0 0 560 480" width="560" height="480" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="mif-retrieval — hybrid and graph retrieval over MIF documents. A chevron-M mark of two halves, machine-cyan and human-amber, meeting at one node, above what it does: hybrid search, typed graph, claim checks, MCP server.">
+        <title>mif-retrieval — hybrid and graph retrieval over MIF documents</title>
+        <desc>The chevron-M mark, the mif-retrieval wordmark, the line "Index. Search. Connect. Check.", and what it does.</desc>
+        <rect class="field" width="560" height="480" rx="20"/>
+        <rect class="frame" x="12" y="12" width="536" height="456" rx="14" stroke-width="1.5"/>
+        <g transform="translate(238 50) scale(1.55)" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+          <path class="machine" d="M6 42 L6 6 L24 29"/>
+          <path class="human" d="M24 29 L42 6 L42 42"/>
+          <path class="node" d="M24 25.6 L27.4 29 L24 32.4 L20.6 29 Z" stroke="none"/>
+        </g>
+        <text class="primary" x="280" y="212" text-anchor="middle" font-size="42" font-weight="700" letter-spacing="0.02em">mif-retrieval</text>
+        <text class="secondary" x="280" y="246" text-anchor="middle" font-size="14" letter-spacing="0.03em">Hybrid and graph retrieval over MIF documents</text>
+        <text class="primary promise" x="280" y="292" text-anchor="middle" font-size="20" letter-spacing="-0.01em">Index. Search. Connect. Check.</text>
+        <text x="280" y="356" text-anchor="middle" font-size="15" letter-spacing="0.01em">
+          <tspan class="machine-text">hybrid search</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">typed graph</tspan>
+        </text>
+        <text x="280" y="382" text-anchor="middle" font-size="15" letter-spacing="0.01em">
+          <tspan class="machine-text">claim checks</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">MCP server</tspan>
+        </text>
+        <text class="muted" x="280" y="438" text-anchor="middle" font-size="12" letter-spacing="0.01em">modeled-information-format.github.io/mif-retrieval</text>
+      </svg>
+  actions:
+    - text: Index a folder and ask it
+      link: /mif-retrieval/tutorials/first-index-and-question/
+      icon: right-arrow
+      variant: primary
+    - text: MCP server reference
+      link: /mif-retrieval/reference/mcp-server/
+      icon: open-book
+      variant: secondary
+    - text: MIF home
+      link: https://modeled-information-format.github.io/
+      icon: external
+      variant: minimal
+    - text: Specification
+      link: https://mif-spec.dev/
+      icon: external
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/modeled-information-format/mif-retrieval
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+`mif-retrieval` reads [Modeled Information Format (MIF)](https://mif-spec.dev/)
+documents and builds one SQLite index from what they declare: text, typed
+relationships, entities, validity, provenance, and citations. It answers a
+question by words and by meaning, follows the relationships the authors wrote,
+and checks the figures and dates of a draft answer against the documents it
+cites. A person asks through the `mif-retrieval` command; an agent asks through
+its Model Context Protocol (MCP) server.
+
+It is in development. Nothing is released: you build it from the repository.
+The [task list](/mif-retrieval/specs/graph-rag/tasks/) says what is done and
+what is open.
+
+These pages follow [Diátaxis](https://diataxis.fr/): four kinds of page, each
+for a different need, and beside them the spec sets the work is built from.
+
+<CardGrid>
+  <LinkCard title="Index a folder and ask it" href="/mif-retrieval/tutorials/first-index-and-question/" description="Tutorial. Build the program, index the invented seed library in this repository, and ask it as each of two readers." />
+  <LinkCard title="Run the concept" href="/mif-retrieval/tutorials/run-the-concept/" description="Tutorial. From a folder of Markdown to a release, an index loaded from it, and answers, as a person and as an agent asks." />
+  <LinkCard title="Connect an agent" href="/mif-retrieval/how-to/connect-an-agent/" description="How-to. Serve an index to an MCP client that starts the program itself." />
+  <LinkCard title="Command line" href="/mif-retrieval/reference/cli/" description="Reference. Every command and option, as the program's own --help prints them." />
+  <LinkCard title="MCP server" href="/mif-retrieval/reference/mcp-server/" description="Reference. The eleven tools with every argument, the prompts, and the resources, as the server lists them." />
+  <LinkCard title="Architecture" href="/mif-retrieval/explanation/architecture/" description="Explanation. Why the index is derived, what each crate does, and how a question becomes an answer." />
+  <LinkCard title="Design and decision log" href="/mif-retrieval/specs/graph-rag/design/" description="Spec. How the working concept is built, with every decision the owner made and why." />
+  <LinkCard title="Quality gates and workflows" href="/mif-retrieval/reference/gates/" description="Reference. Every workflow in the repository: jobs, triggers, and what each attests." />
+  <LinkCard title="MIF ecosystem docs" href="https://modeled-information-format.github.io/docs/" description="The documentation of the MIF organization. The normative specification is at mif-spec.dev." />
+</CardGrid>

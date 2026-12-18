@@ -87,3 +87,23 @@ eval-full: test-models eval-sanity
 # Needs clones of mif-release, design-patterns-for-ai and the plugin: see the script.
 acceptance:
     eval/acceptance/run.sh
+
+# Try the graph view in headless Chrome, in light and dark, with the keyboard
+view-trial out="target/view-trial":
+    cargo build -q --release -p mif-retrieval-cli
+    cd eval/view-trial && npm ci --silent
+    program="$(cd "${CARGO_TARGET_DIR:-target}/release" && pwd)/mif-retrieval" && \
+        index="$(mktemp -d)/fixture.db" && \
+        "$program" index fixtures/corpus --index "$index" --log-level off > /dev/null && \
+        node eval/view-trial/trial.mjs "$program" "$index" {{out}}
+
+# Write docs/reference/cli.md and docs/reference/mcp-server.md from the program itself
+docs-reference:
+    cargo build -q -p mif-retrieval-cli
+    index="$(mktemp -d)/fixture.db" && \
+        target/debug/mif-retrieval index fixtures/corpus --index "$index" --log-level off > /dev/null && \
+        node site/scripts/gen-reference.mjs target/debug/mif-retrieval "$index"
+
+# Build the documentation site into site/dist and check every link in it
+docs-site:
+    cd site && npm ci && npm run build && npm run check-links

@@ -5,10 +5,15 @@ models must give the same (tests/reference.rs).
     uv run --no-project --with torch==2.15.0 --with transformers==5.27.1 \
         python -I crates/mif-retrieval-models/tests/reference/generate.py
 
+With names after it, only those parts are computed again and the others are
+kept as they are in reference.json: `gte`, `minilm`, `small-reranker`,
+`qwen3`.
+
 Everything in the texts is invented.
 """
 import json
 import pathlib
+import sys
 import tomllib
 
 import torch
@@ -84,34 +89,69 @@ def load(kind, name, auto):
     return f'{entry["repository"]}@{entry["revision"]}', tokenizer, model
 
 
-def main():
-    torch.set_grad_enabled(False)
-    options = {"padding": True, "truncation": True, "max_length": MAX_TOKENS, "return_tensors": "pt"}
-
-    gte, tokenizer, model = load("embedders", "gte-modernbert-base", AutoModel)
+def gte_vectors(options):
+    name, tokenizer, model = load("embedders", "gte-modernbert-base", AutoModel)
     vectors = []
     for text in TEXTS:
         output = model(**tokenizer([text], **options))
         vectors.append(F.normalize(output.last_hidden_state[:, 0], p=2, dim=1)[0].tolist())
+    return {"model": name, "values": [[round(x, 6) for x in v] for v in vectors]}
 
-    name, tokenizer, model = load("rerankers", "ms-marco-MiniLM-L-6-v2", AutoModelForSequenceClassification)
+
+def minilm_vectors(options):
+    """The mean of the token vectors under the attention mask, then the unit
+    vector: the example on the card of all-MiniLM-L6-v2."""
+    name, tokenizer, model = load("embedders", "all-MiniLM-L6-v2", AutoModel)
+    vectors = []
+    for text in TEXTS:
+        inputs = tokenizer([text], **options)
+        tokens = model(**inputs).last_hidden_state
+        mask = inputs["attention_mask"].unsqueeze(-1).expand(tokens.size()).float()
+        mean = (tokens * mask).sum(1) / mask.sum(1).clamp(min=1e-9)
+        vectors.append(F.normalize(mean, p=2, dim=1)[0].tolist())
+    return {"model": name, "values": [[round(x, 6) for x in v] for v in vectors]}
+
+
+def small_reranker_scores(options):
+    name, tokenizer, model = load(
+        "rerankers", "ms-marco-MiniLM-L-6-v2", AutoModelForSequenceClassification
+    )
     scores = [
         model(**tokenizer([QUESTION], [text], **options)).logits[0, 0].item() for text in TEXTS
     ]
-    qwen3, tokenizer, model = load("rerankers", "Qwen3-Reranker-0.6B", AutoModelForCausalLM)
-    qwen3_values = qwen3_scores(tokenizer, model)
-    result = {
-        "question": QUESTION,
-        "texts": TEXTS,
-        "vectors": {"model": gte, "values": [[round(x, 6) for x in v] for v in vectors]},
-        "scores": {
-            "ms-marco-MiniLM-L-6-v2": {"model": name, "values": [round(x, 5) for x in scores]},
-            "Qwen3-Reranker-0.6B": {"model": qwen3, "values": [round(x, 6) for x in qwen3_values]},
-        },
-    }
+    return {"model": name, "values": [round(x, 5) for x in scores]}
+
+
+def qwen3_reranker_scores(options):
+    name, tokenizer, model = load("rerankers", "Qwen3-Reranker-0.6B", AutoModelForCausalLM)
+    return {"model": name, "values": [round(x, 6) for x in qwen3_scores(tokenizer, model)]}
+
+
+PARTS = {
+    "gte": (("vectors",), gte_vectors),
+    "minilm": (("embedders", "all-MiniLM-L6-v2"), minilm_vectors),
+    "small-reranker": (("scores", "ms-marco-MiniLM-L-6-v2"), small_reranker_scores),
+    "qwen3": (("scores", "Qwen3-Reranker-0.6B"), qwen3_reranker_scores),
+}
+
+
+def main(names):
+    torch.set_grad_enabled(False)
+    options = {"padding": True, "truncation": True, "max_length": MAX_TOKENS, "return_tensors": "pt"}
+    path = HERE / "reference.json"
+    result = json.loads(path.read_text()) if names else {}
+    if names and (result["question"], result["texts"]) != (QUESTION, TEXTS):
+        raise SystemExit("the texts have changed: compute every part again")
+    result["question"], result["texts"] = QUESTION, TEXTS
+    for name in names or PARTS:
+        keys, compute = PARTS[name]
+        at = result
+        for key in keys[:-1]:
+            at = at.setdefault(key, {})
+        at[keys[-1]] = compute(options)
     text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-    (HERE / "reference.json").write_text(text + "\n")
+    path.write_text(text + "\n")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
