@@ -41,6 +41,9 @@ pub enum CommandError {
     /// The server failed.
     #[error(transparent)]
     Tool(#[from] ToolError),
+    /// A tool refused a call, or failed.
+    #[error("{}", .0.detail)]
+    Refused(Box<ProblemDetails>),
     /// The server stopped.
     #[error(transparent)]
     Serve(#[from] ServeError),
@@ -57,6 +60,7 @@ impl ToProblem for CommandError {
             Self::Pipeline(error) => error.to_problem(),
             Self::Model(error) => error.to_problem(),
             Self::Tool(error) => error.to_problem(),
+            Self::Refused(problem) => problem.as_ref().clone(),
             Self::Serve(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
                 slug: "invalid-config",

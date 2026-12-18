@@ -164,6 +164,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D59 | An eleventh tool, `find_gaps`, answers the gaps question over all documents: relationships declared from one side only, targets that no document has, and documents without a relationship that is usual for their entity type. The rules are learned from the documents and stated with their numbers; none is written into the tool | Owner, 2026-12-17 (the four question kinds; "Merge and go on") |
 | D60 | `list_changes` also lists the documents that were created in the period (`created`) and those created before it and last changed in it (`modified`, at the instant of the last change), and counts the changes by kind and by entity type. `kinds` narrows the list; without it every kind is listed, which is more than the plugin's `changesBetween` lists. A vault whose documents are edited in place and seldom superseded had almost nothing to say of a period before this. The index holds one version of a document, so it does not say what changed in one | Owner, 2026-12-17 (the four question kinds; change over time) |
 | D61 | `find_path` lists the shortest paths through documents that hold before those through episodic ones (a meeting that two documents were both mentioned in joins them less than a rule that binds both), takes `from` and `to` by identifier, path, or title, and with `include_text` gives the line where each link is written and the lines that are about both documents (`Graph::together`): those of each that are about the other, then those of other documents that are about both, where a line is about a document as in D58, so that two documents with no relationship and no link between them are still connected by what is written. In the other of the two, a title of one word of four letters or more names a document too; a line of another document must cite or name one of the two at least; a line that only lists or echoes one of them is `lists` and comes last. Those lines have pages of their own (`lines_limit` 10, max 100; `lines_offset`). Among shortest paths, a document with fewer relationships comes first. The plugin orders by title alone and takes identifiers only | Owner, 2026-12-17 (the four question kinds; connections; "ranking is important") |
+| D62 | The four graph questions are commands of `mif-retrieval`: `impact`, `connect`, `changes`, and `gaps`. Each calls the server's tool through the same `Engine` and writes the answer whole, in pages, for a person or as JSON | Owner, 2026-12-17 ("merge, reinstall locally, and go on", after the note that the tools ran only through the server) |
 
 ## Architecture
 
@@ -1116,6 +1117,23 @@ route, and the others neither.
 line, over the index that `mif-retrieval index` wrote, with the same settings.
 `search`, `serve`, and `entities` need no `<root>` when `--index` names the
 index, as one that a release was loaded into has no folder.
+
+The questions that the relationships answer are commands too (D62), each a
+call of the tool that the server offers, through the same `Engine`, so that a
+command and a tool cannot answer differently:
+
+| Command | Tool | Arguments |
+|---|---|---|
+| `mif-retrieval impact [<root>] <concept>` | `mif_retrieval_trace_impact` | `--include-expired`, `--as-of` |
+| `mif-retrieval connect [<root>] <from> --to <to>` | `mif_retrieval_find_path` with `include_text` | `--max-hops`, `--paths`, `--include-expired`, `--as-of`; the page is of the lines about both |
+| `mif-retrieval changes [<root>] --since <date>` | `mif_retrieval_list_changes` | `--until`, `--kind`, `--namespace`, `--entity-type`, `--concept-type` |
+| `mif-retrieval gaps <root>` | `mif_retrieval_find_gaps` | `--kind`, `--entity-type`, `--type`, `--include-expired`, `--as-of` |
+
+Each takes `--limit`, `--offset`, and `--json`, which writes the tool's answer
+as it is. Without `--json` the answer is written for a person: every line of a
+document whole, without the tags that name its document, and the offset of the
+next page when there is one. A call that the tool refuses ends the command
+with the problem's detail and its exit code.
 
 Hits with equal scores share a rank before fusion, since text that many
 documents repeat matches equally in all of them. Measured on

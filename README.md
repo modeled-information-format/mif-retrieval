@@ -49,14 +49,21 @@ cargo install --path crates/mif-retrieval-cli
 | --- | --- |
 | `mif-retrieval index <root>` | Brings the index of a bundle up to date and reports on it; see [Settings and folders](docs/specs/graph-rag/design.md#ingest-satisfies-requirements-1-2-16-171-18) |
 | `mif-retrieval search <root> <question>` | Searches that index by words and by meaning, for what holds now or `--as-of` a date, within the scopes, namespaces and types asked for |
+| `mif-retrieval impact <root> <document>` | Lists what the other documents say of one, conflicts first: what a change to it touches |
+| `mif-retrieval connect <root> <document> --to <document>` | Shows how two documents are connected: the paths of relationships between them, and the lines that are about both |
+| `mif-retrieval changes <root> --since <date>` | Lists what was created, changed, replaced, and ended in a period |
+| `mif-retrieval gaps <root>` | Lists what the documents lack: relationships declared on one side only, targets that are no document, and what documents of a type usually have |
 | `mif-retrieval serve <root> --stdio` | Serves that index to an agent over the Model Context Protocol |
 | `mif-retrieval entities merges <root>` | Lists the entities that may be one, for `entities accept` and `entities unmerge` to settle |
 | `mif-retrieval eval generate` | Generates a corpus's gold set from its typed edges; see [`eval/README.md`](eval/README.md) |
 | `mif-retrieval eval acceptance` | Serves indexes, asks them the held-out questions over the Model Context Protocol, and reports; `just acceptance` does the whole run |
 | `mif-retrieval eval review` | Records verdicts on gold items and shows whether the set is accepted |
 
-`search`, `serve`, and `entities` take `--index <file>` in place of `<root>`,
-for an index that was loaded from a release.
+Every command that reads an index takes `--index <file>` in place of `<root>`,
+for an index that was loaded from a release. `impact`, `connect`, `changes`,
+and `gaps` name a document by its identifier, path, or title, write every
+line whole, and take `--limit` and `--offset` for pages and `--json` for the
+answer as the server gives it.
 Commands are listed here as they are added.
 
 ## Relation to other MIF tools
