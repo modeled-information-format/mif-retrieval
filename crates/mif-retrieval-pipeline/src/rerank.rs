@@ -143,7 +143,7 @@ mod tests {
             repository: "a/b".to_string(),
             revision: "0".repeat(40),
         };
-        let slow = Box::new(Slow(id, Arc::clone(&calls)));
+        let slow = Box::new(Slow(id.clone(), Arc::clone(&calls)));
         let reranking = Reranking::within(Duration::from_millis(800), slow, 2);
         let ask = |question: &str| reranking.score(question, vec!["aa".into(), "a".into()]);
         assert_eq!(ask("0").unwrap().len(), 2);
@@ -157,12 +157,17 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 4);
 
         // The second would be read too late, and the third has the time.
+        // The times leave 200 ms and more for a machine that is slow to wake
+        // a thread: with 50 ms, the runners of the macOS checks let the second
+        // in, which then cost the third its time.
+        let slow = Box::new(Slow(id, Arc::clone(&calls)));
+        let reranking = Reranking::within(Duration::from_millis(2400), slow, 2);
         let late = |after: u64| {
             std::thread::sleep(Duration::from_millis(after));
-            ask("500")
+            reranking.score("1500", vec!["aa".into(), "a".into()])
         };
         let [one, two, three] = std::thread::scope(|scope| {
-            [0, 50, 400]
+            [0, 100, 900]
                 .map(|after| scope.spawn(move || late(after)))
                 .map(|thread| thread.join().unwrap())
         });
