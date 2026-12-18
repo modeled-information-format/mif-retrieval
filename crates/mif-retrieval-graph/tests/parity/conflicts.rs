@@ -59,17 +59,27 @@ struct Bundle {
 }
 
 fn bundle(list: &[Note<'_>]) -> Bundle {
+    bundle_at(list, "2026-12-17", true)
+}
+
+/// The bundle as it is at `when`. Without `titles`, no note has a title.
+fn bundle_at(list: &[Note<'_>], when: &str, titles: bool) -> Bundle {
     let (mut files, mut texts, mut cited) = (Vec::new(), Vec::new(), Vec::new());
     for (n, (path, body, extra)) in list.iter().enumerate() {
         let id = id(n + 1);
         let name = path.rsplit('/').next().unwrap();
         let title = name.strip_suffix(".md").unwrap();
+        let title = if titles {
+            format!("title: \"{title}\"\n")
+        } else {
+            String::new()
+        };
         let head = format!(
-            "---\nid: {}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: {title}\n{extra}---\n",
+            "---\nid: {}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\n{title}{extra}---\n",
             id.uuid()
         );
         let file = format!("{head}{body}\n");
-        let start = HEAD + extra.lines().count() + 1;
+        let start = HEAD + extra.lines().count() + usize::from(titles);
         let section = Section {
             heading: None,
             text: format!("{body}\n"),
@@ -97,7 +107,7 @@ fn bundle(list: &[Note<'_>]) -> Bundle {
         files.push(((*path).to_string(), file));
     }
     Bundle {
-        g: notes(&files, "2026-12-17"),
+        g: notes(&files, when),
         texts: Texts::new(texts),
         beside: Beside::new(cited),
     }
@@ -1135,4 +1145,514 @@ fn a_document_that_does_not_hold_is_read_only_when_asked_for() {
     };
     let found = b.g.graph.conflicts(&b.texts, &b.beside, &query);
     assert_eq!((found.documents, found.total), (2, 2));
+}
+
+// --- what a review found, 2026-12-18 -------------------------------------------
+
+/// The conflicts of the first note of `list` and of no other: kind, the
+/// stated type, the line, and its text.
+fn first_states(b: &Bundle, path: &str) -> Vec<(ConflictKind, String, Option<usize>, String)> {
+    let found = b.conflicts(&[path], &[]);
+    let listed = found.into_iter().map(|c| {
+        assert_eq!((&c.about, c.candidates.len()), (&None, 0));
+        (c.kind, c.edge_type.unwrap(), c.line, c.text)
+    });
+    listed.collect()
+}
+
+/// Notes that give the graph the types `extends` and `supersedes`, and a
+/// pattern to state them toward.
+const P01: Note<'static> = ("pats/P01.md", "# P01\n", "");
+const KNOWN: Note<'static> = (
+    "pats/known.md",
+    "# Known\n",
+    "relationships:\n  - {type: extends, target: /pats/P01.md}\n  \
+     - {type: supersedes, target: /pats/P01.md}\n",
+);
+
+/// Finding 1: the title of the document is its subject whatever marks the
+/// title has: a parenthesis, a colon, or a mark that ends a clause.
+#[test]
+fn the_title_of_the_document_is_its_subject_whatever_marks_it_has() {
+    for name in [
+        "Retrieval-Augmented Generation (RAG)",
+        "Pattern: Retry",
+        "Stop; Then _Retry_",
+        "Plain Title",
+    ] {
+        let path = format!("pats/{name}.md");
+        let line = format!("{name} extends [[P01]].");
+        let b = bundle(&[(&path, &line, ""), P01, KNOWN]);
+        assert_eq!(
+            first_states(&b, &path),
+            [(
+                RelationshipNotDeclared,
+                "extends".to_string(),
+                Some(7),
+                line
+            )],
+            "{name}"
+        );
+        // A denial after the title still denies, and one inside it does not.
+        let denied = format!("{name} never extends [[P01]].");
+        let b = bundle(&[(&path, &denied, ""), P01, KNOWN]);
+        assert_eq!(first_states(&b, &path), [], "{name}");
+    }
+    let path = "pats/No Retry.md";
+    let b = bundle(&[(path, "No Retry extends [[P01]].", ""), P01, KNOWN]);
+    assert_eq!(first_states(&b, path).len(), 1);
+}
+
+/// Finding 2: a line that opens with a link that is no document the reader
+/// may see says nothing of the page with a clause that has no subject. A
+/// clause with a subject is read as ever, and a link to the page itself
+/// opens a line about the page.
+#[test]
+fn a_line_that_opens_with_a_link_to_no_document_states_nothing_without_a_subject() {
+    let states = |body: &str| {
+        let b = bundle(&caps(body, "", ""));
+        first_states(&b, ORDERS)
+            .into_iter()
+            .map(|c| c.1)
+            .collect::<Vec<_>>()
+    };
+    for body in [
+        "- [RFC 9110](https://example.test/rfc9110): Supersedes [[billing]].",
+        "- [[Not Yet Written]]: Flows to [[billing]].",
+        "| [Gone](gone.md) | Flows to [[billing]] |",
+        "- **[[Not Yet Written]]** flows to [[billing]].",
+        // A pronoun there is of that other thing too.
+        "- [[Not Yet Written]]: the rest. It supersedes [[billing]].",
+        "- [RFC 9110](https://example.test/rfc9110): this standard supersedes [[billing]].",
+    ] {
+        assert_eq!(states(body), Vec::<String>::new(), "{body}");
+    }
+    for body in [
+        "- [[Not Yet Written]]: Orders supersedes [[billing]].",
+        "- [[orders]]: Supersedes [[billing]].",
+        "See [RFC 9110](https://example.test/rfc9110). Supersedes [[billing]].",
+    ] {
+        assert_eq!(states(body), ["supersedes"], "{body}");
+    }
+}
+
+/// Finding 4: types that a sentence has in the same words are one statement,
+/// which any of them bears out.
+#[test]
+fn types_that_read_alike_are_one_statement() {
+    let alike = (
+        "caps/alike.md",
+        "# Alike\n",
+        "relationships:\n  - {type: flow-to, target: /caps/archive.md}\n  \
+         - {type: relates-to, target: /caps/archive.md}\n  \
+         - {type: related-to, target: /caps/archive.md}\n",
+    );
+    let states = |body: &'static str, orders: &'static str| {
+        let mut list = caps(body, orders, "").to_vec();
+        list.push(alike);
+        let b = bundle(&list);
+        b.conflicts(&[ORDERS], &[])
+    };
+    let declares = |edge: &str| -> &'static str {
+        match edge {
+            "flow-to" => "relationships:\n  - {type: flow-to, target: /caps/billing.md}\n",
+            "flows-to" => "relationships:\n  - {type: FlowsTo, target: /caps/billing.md}\n",
+            "bounded-by" => "relationships:\n  - {type: bounded-by, target: /caps/billing.md}\n",
+            _ => "",
+        }
+    };
+    // Nothing is declared: one conflict, of the first of the names.
+    let found = states("Flows to [[billing]].", "");
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].kind, found[0].edge_type.as_deref()),
+        (RelationshipNotDeclared, Some("flow-to"))
+    );
+    // Either name bears it out.
+    assert_eq!(states("Flows to [[billing]].", declares("flow-to")), []);
+    assert_eq!(states("Flows to [[billing]].", declares("flows-to")), []);
+    let found = states("Flows to [[billing]].", declares("bounded-by"));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, RelationshipDiffers);
+    // The most general type, in either of its names, is borne out by any
+    // relationship, and is a conflict when there is none.
+    assert_eq!(
+        states("Relates to [[billing]].", declares("bounded-by")),
+        []
+    );
+    assert_eq!(states("Relates to [[billing]].", "").len(), 1);
+    // Types that read differently are still two, and state nothing.
+    assert_eq!(
+        states("Flows to [[billing]].\nBounded by [[billing]].", ""),
+        []
+    );
+}
+
+/// Finding 5: the Relationships section is the mirror of the frontmatter
+/// down to the next heading of its level or above, and a line of code is no
+/// heading.
+#[test]
+fn the_mirror_of_the_frontmatter_ends_at_a_heading_of_its_level() {
+    let cited = "citations:\n  - url: https://example.test/a\n";
+    let unlinked = (CitationNotLinked, "https://example.test/a".to_string());
+    let body = "## Relationships\n### Outside\n- relates-to https://example.test/b";
+    assert_eq!(mismatches(cited, body), std::slice::from_ref(&unlinked));
+    let body = "## Relationships\n\n```\n# not a heading\n```\n\n- relates-to https://example.test/b\n\n\
+                ## After\n\nSee https://example.test/c.";
+    assert_eq!(
+        mismatches(cited, body),
+        [
+            unlinked.clone(),
+            (CitationNotListed, "https://example.test/c".to_string())
+        ]
+    );
+    // A heading in code after the section does not open it again.
+    let body =
+        "## Relationships\n\n## After\n\n```\n## Relationships\n```\n\nSee https://example.test/c.";
+    assert_eq!(
+        mismatches(cited, body),
+        [
+            unlinked,
+            (CitationNotListed, "https://example.test/c".to_string())
+        ]
+    );
+}
+
+/// Finding 6: a sentence that is written over several lines is read as one.
+/// The conflict is at the line where its clause starts, with the lines of
+/// the clause, whole.
+#[test]
+fn a_sentence_over_several_lines_is_read_as_one() {
+    let read = |body: &str, ledger: &str| {
+        let b = bundle(&caps(body, "", ledger));
+        let found = b.conflicts(&[ORDERS], &[]);
+        let listed = found.into_iter().map(|c| {
+            let about = c.about.as_ref().map(|id| b.g.name(id).to_string());
+            (c.line, c.text, about, c.candidates.len())
+        });
+        listed.collect::<Vec<_>>()
+    };
+    // The denial and the subject are on the line before.
+    for body in [
+        "This capability does not\nflow to [[billing]].",
+        "[[archive]] and its variants\nflow to [[billing]].",
+        "The finance team, in its\nyearly round, flows to [[billing]].",
+    ] {
+        assert_eq!(read(body, ""), [], "{body}");
+    }
+    // The type itself is over two lines.
+    assert_eq!(
+        read("# Orders\n\nIt flows\nto [[billing]].", ""),
+        [(Some(9), "It flows to [[billing]].".to_string(), None, 0)]
+    );
+    // Only the lines of the clause are given, each whole.
+    assert_eq!(
+        read(
+            "Orders are old. This\ncapability flows\nto [[billing]]. So it is.\nAnd more.",
+            ""
+        ),
+        [(
+            Some(7),
+            "Orders are old. This capability flows to [[billing]]. So it is.".to_string(),
+            None,
+            0
+        )]
+    );
+    // The lines of a list entry that are set in belong to it, and the
+    // paragraph opens with the link of its first line.
+    let entry = "- [[ledger]]: the book,\n  which is new. Flows to [[billing]].";
+    assert_eq!(
+        read(entry, ""),
+        [(
+            Some(8),
+            "which is new. Flows to [[billing]].".to_string(),
+            Some("caps/ledger.md".to_string()),
+            0
+        )]
+    );
+    assert_eq!(read(entry, LEDGER_FLOWS), []);
+    // A pronoun looks back over the lines of its paragraph, and no further.
+    let wrapped = "Orders are kept in the [[ledger]].\nIt flows to [[billing]].";
+    assert_eq!(read(wrapped, "")[0].3, 2);
+    assert_eq!(read(wrapped, LEDGER_FLOWS), []);
+    // A line right after a list entry belongs to the entry, set in or not.
+    let lazy = "- Orders are kept in the [[ledger]].\nIt flows to [[billing]].";
+    assert_eq!(read(lazy, "")[0].3, 2);
+    assert_eq!(read(lazy, LEDGER_FLOWS), []);
+    let entry = "- [[ledger]]: the book.\nFlows to [[billing]].";
+    assert_eq!(read(entry, "")[0].2.as_deref(), Some("caps/ledger.md"));
+    assert_eq!(read(entry, LEDGER_FLOWS), []);
+    for apart in [
+        "Orders are kept in the [[ledger]].\n\nIt flows to [[billing]].",
+        "- Orders are kept in the [[ledger]].\n- It flows to [[billing]].",
+        "- Orders are kept in the [[ledger]].\n\nIt flows to [[billing]].",
+        "- Orders are kept in the [[ledger]].\n> It flows to [[billing]].",
+        "| Kept in the [[ledger]] |\n| It flows to [[billing]] |",
+        "> Orders are kept in the [[ledger]].\nIt flows to [[billing]].",
+    ] {
+        let found = read(apart, LEDGER_FLOWS);
+        assert_eq!(found.len(), 1, "{apart}");
+        assert_eq!(found[0].3, 0, "{apart}");
+    }
+}
+
+/// Finding 7: an address in the citations is read as an address in the text
+/// is, and the scheme is the same in capitals.
+#[test]
+fn a_cited_address_is_read_as_one_in_the_text_is() {
+    let zeno = "citations:\n  - url: https://example.test/wiki/Zeno's_paradoxes\n";
+    let linked = "See [Zeno](https://example.test/wiki/Zeno's_paradoxes).";
+    assert_eq!(mismatches(zeno, linked), []);
+    // When it is a conflict, the cited address is given whole.
+    assert_eq!(
+        mismatches(zeno, "Nothing."),
+        [(
+            CitationNotLinked,
+            "https://example.test/wiki/Zeno's_paradoxes".to_string()
+        )]
+    );
+    let capitals = "citations:\n  - url: HTTPS://example.test/a\n";
+    assert_eq!(mismatches(capitals, "See https://example.test/a."), []);
+    assert_eq!(
+        mismatches(
+            CITED,
+            "See HTTP://example.test/x and Https://example.test/a."
+        ),
+        [
+            (CitationNotLinked, "https://example.test/b".to_string()),
+            (CitationNotListed, "http://example.test/x".to_string()),
+        ]
+    );
+}
+
+/// Finding 8: a relationship that is declared and has ended is not declared,
+/// unless what has expired is asked for too.
+#[test]
+fn a_relationship_that_has_ended_is_not_declared() {
+    let ended = "relationships:\n  - type: flows-to\n    target: /caps/billing.md\n    \
+                 metadata:\n      validUntil: '2026-06-01T00:00:00Z'\n";
+    let found = |list: &[Note<'_>], when: &str, include_expired: bool| {
+        let b = bundle_at(list, when, true);
+        let query = ConflictQuery {
+            ids: Some(vec![b.g.id(ORDERS).clone()]),
+            kinds: Vec::new(),
+            include_expired,
+            page: Page {
+                limit: 100,
+                offset: 0,
+            },
+        };
+        let found = b.g.graph.conflicts(&b.texts, &b.beside, &query);
+        let listed = found.conflicts.into_iter();
+        listed
+            .map(|c| (c.kind, c.candidates.len(), c.declared))
+            .collect::<Vec<_>>()
+    };
+    // The page declares it, and it has ended.
+    let page = caps("Flows to [[billing]].", ended, "");
+    assert_eq!(
+        found(&page, "2026-12-17", false),
+        [(RelationshipNotDeclared, 0, vec![])]
+    );
+    assert_eq!(found(&page, "2026-12-17", true), []);
+    assert_eq!(found(&page, "2026-03-01", false), []);
+    // So for the document that a line names, and for both of a pronoun.
+    let named = caps("- [[ledger]]: Flows to [[billing]].", "", ended);
+    assert_eq!(found(&named, "2026-12-17", false).len(), 1);
+    assert_eq!(found(&named, "2026-03-01", false), []);
+    let either = caps("See the [[ledger]]. It flows to [[billing]].", "", ended);
+    assert_eq!(
+        found(&either, "2026-12-17", false),
+        [(RelationshipNotDeclared, 2, vec![])]
+    );
+    assert_eq!(found(&either, "2026-12-17", true), []);
+    // One that has ended is no relationship for the most general type.
+    let related = (
+        "caps/related.md",
+        "# Related\n",
+        "relationships:\n  - {type: relates-to, target: /caps/archive.md}\n",
+    );
+    let mut general = caps("Relates to [[billing]].", ended, "").to_vec();
+    general.push(related);
+    assert_eq!(found(&general, "2026-12-17", false).len(), 1);
+    assert_eq!(found(&general, "2026-03-01", false), []);
+}
+
+/// Finding 9: a document without a title is named by its file, as every
+/// answer names it.
+#[test]
+fn a_document_without_a_title_is_named_by_its_file() {
+    let b = bundle_at(
+        &caps("Orders supersedes [[billing]].", "", ""),
+        "2026-12-17",
+        false,
+    );
+    assert_eq!(
+        first_states(&b, ORDERS),
+        [(
+            RelationshipNotDeclared,
+            "supersedes".to_string(),
+            Some(6),
+            "Orders supersedes [[billing]].".to_string()
+        )]
+    );
+}
+
+// --- two corrections and "which", 2026-12-18 ----------------------------------
+
+/// A stated relationship of `orders.md`: its kind, the document it is about,
+/// the type, the target, and what is declared.
+type Which = (ConflictKind, Option<String>, String, String, Vec<String>);
+
+fn which_at(body: &str, ledger: &str, when: &str) -> Vec<Which> {
+    let related = (
+        "caps/related.md",
+        "# Related\n",
+        "relationships:\n  - {type: relates-to, target: /caps/archive.md}\n",
+    );
+    let mut list = caps(body, "", ledger).to_vec();
+    list.push(related);
+    let b = bundle_at(&list, when, true);
+    let found = b.conflicts(&[ORDERS], &[]);
+    let name = |id: &DocId| b.g.name(id).to_string();
+    let listed = found.into_iter().map(|c| {
+        assert_eq!(c.candidates, []);
+        let target = c.target.as_ref().map(name).unwrap();
+        let about = c.about.as_ref().map(name);
+        (c.kind, about, c.edge_type.unwrap(), target, c.declared)
+    });
+    listed.collect()
+}
+
+fn which(body: &str, ledger: &str) -> Vec<Which> {
+    which_at(body, ledger, "2026-12-17")
+}
+
+/// Correction 2: on a line that opens with a link to no document that may be
+/// seen, a pronoun is of that other thing and states nothing, unless a link
+/// to a document comes before it: then it may mean that one or the page.
+#[test]
+fn a_pronoun_after_an_opening_link_to_no_document_states_nothing() {
+    let read = |body: &str, ledger: &str| {
+        let b = bundle(&caps(body, "", ledger));
+        let found = b.conflicts(&[ORDERS], &[]);
+        let listed = found.into_iter().map(|c| (c.about, c.candidates.len()));
+        listed.collect::<Vec<_>>()
+    };
+    for body in [
+        "- [[Not Yet Written]]: the rest. It flows to [[billing]].",
+        "- [RFC 9110](https://example.test/rfc9110): old. This standard flows to [[billing]].",
+        "- [[Not Yet Written]]: old.\n  It flows to [[billing]].",
+    ] {
+        assert_eq!(read(body, ""), [], "{body}");
+    }
+    let linked = "- [[Not Yet Written]]: see the [[ledger]]. It flows to [[billing]].";
+    assert_eq!(read(linked, ""), [(None, 2)]);
+    assert_eq!(read(linked, LEDGER_FLOWS), []);
+    // The name of the page is still the page, and a line that opens with
+    // text is read as ever.
+    let named = "- [[Not Yet Written]]: the rest. Orders flows to [[billing]].";
+    assert_eq!(read(named, LEDGER_FLOWS), [(None, 0)]);
+    assert_eq!(
+        read("Old. It flows to [[billing]].", LEDGER_FLOWS),
+        [(None, 0)]
+    );
+}
+
+/// Decision W: "which" before a type is the document linked right before it,
+/// and the statement is held to what that one declares.
+#[test]
+fn which_before_a_type_is_the_document_linked_right_before_it() {
+    let ledger = || Some("caps/ledger.md".to_string());
+    let (flows, billing) = ("flows-to".to_string(), BILLING.to_string());
+    let undeclared = || {
+        vec![(
+            RelationshipNotDeclared,
+            ledger(),
+            flows.clone(),
+            billing.clone(),
+            vec![],
+        )]
+    };
+    let bounded = "relationships:\n  - {type: bounded-by, target: /caps/billing.md}\n";
+    let body = "See the [[ledger]], which flows to [[billing]].";
+    // Declared, not declared, and declared with another type.
+    assert_eq!(which(body, LEDGER_FLOWS), []);
+    assert_eq!(which(body, ""), undeclared());
+    assert_eq!(
+        which(body, bounded),
+        [(
+            RelationshipDiffers,
+            ledger(),
+            flows.clone(),
+            billing.clone(),
+            strings(&["bounded-by"])
+        )]
+    );
+    // Every target of the clause is held to that document.
+    let two = "See the [[ledger]], which flows to [[billing]], and [[archive]].";
+    assert_eq!(
+        which(two, LEDGER_FLOWS),
+        [(
+            RelationshipNotDeclared,
+            ledger(),
+            flows.clone(),
+            "caps/archive.md".to_string(),
+            vec![]
+        )]
+    );
+    assert_eq!(which(two, "").len(), 2);
+    // Only a comma, space, closing emphasis, or a closing parenthesis may
+    // stand between the link and "which"; words such as "is" may follow it.
+    for body in [
+        "The **[[ledger]]** which also flows to [[billing]].",
+        "A book ([[ledger]]), which is now flowing to [[billing]].",
+        "See the [[ledger]], which\nflows to [[billing]].",
+        "- [[archive]]: old. See the [[ledger]], which flows to [[billing]].",
+    ] {
+        assert_eq!(which(body, ""), undeclared(), "{body}");
+        assert_eq!(which(body, LEDGER_FLOWS), [], "{body}");
+    }
+    // The most general type is borne out by any relationship, and one that
+    // has ended is none.
+    let relates = "See the [[ledger]], which relates to [[billing]].";
+    assert_eq!(which(relates, LEDGER_FLOWS), []);
+    assert_eq!(which(relates, "").len(), 1);
+    let ended = "relationships:\n  - type: flows-to\n    target: /caps/billing.md\n    \
+                 metadata:\n      validUntil: '2026-06-01T00:00:00Z'\n";
+    assert_eq!(which(body, ended), undeclared());
+    assert_eq!(which_at(body, ended, "2026-03-01"), []);
+}
+
+/// Decision W: without a link to a document right before it, "which" is of
+/// something else: nothing is stated, of the page or of any document.
+#[test]
+fn which_without_a_document_right_before_it_states_nothing() {
+    for body in [
+        "The old book, which flows to [[billing]].",
+        "The [[ledger]] book, which flows to [[billing]].",
+        "See [[Not Yet Written]], which flows to [[billing]].",
+        "See [the site](https://example.test/site), which flows to [[billing]].",
+        "See the [[ledger]]. The book, which flows to [[billing]].",
+        // A denial, and what a document is to itself.
+        "See the [[ledger]], which does not flow to [[billing]].",
+        "See the [[ledger]], which never flows to [[billing]].",
+        "See [[billing]], which flows to [[billing]].",
+        // "that" is no part of the rule.
+        "See the [[ledger]] that flows to [[billing]].",
+    ] {
+        assert_eq!(which(body, ""), [], "{body}");
+    }
+    // The page itself before "which" is the page.
+    let own = "See [[orders]], which flows to [[billing]].";
+    assert_eq!(
+        which(own, ""),
+        [(
+            RelationshipNotDeclared,
+            None,
+            "flows-to".to_string(),
+            BILLING.to_string(),
+            vec![]
+        )]
+    );
 }

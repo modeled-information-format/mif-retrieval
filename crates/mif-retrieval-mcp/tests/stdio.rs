@@ -231,6 +231,7 @@ fn conflicts_fit_their_schema(schema: &jsonschema::Validator) -> Tried<()> {
         "sources",
         "outside",
         "type",
+        "alike",
         "declared",
         "target",
         "next_offset",

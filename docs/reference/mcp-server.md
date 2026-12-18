@@ -343,9 +343,9 @@ Find where documents disagree with themselves. Where a document's text disagrees
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `ids` | array of strings | no | Only these documents, up to 50, by identifier [default: every document]. |
+| `ids` | array of strings | no | Only these documents, up to 50, by identifier [default: every document]. An empty list is the same as no list: every document is read. |
 | `kinds` | array of (`"figure"`, `"date"`, `"unverifiable"`, `"citation-not-linked"`, `"citation-not-listed"`, `"relationship-not-declared"`, `"relationship-differs"`) | no | The kinds of conflict to find [default: those of citations and of relationships]. "figure", "date", and "unverifiable" are found only when they are named here. |
-| `include_expired` | boolean | no | Read documents that are expired or superseded too. Default: `false`. |
+| `include_expired` | boolean | no | Read documents that are expired or superseded too, and count a relationship that has ended as declared. Default: `false`. |
 | `limit` | integer | no | The most conflicts, up to 100 [default: 25]. |
 | `offset` | integer | no | How many conflicts to skip, for the next page. Default: `0`. |
 | `as_of` | string | no | Answer for this ISO 8601 date or time [default: now]. |

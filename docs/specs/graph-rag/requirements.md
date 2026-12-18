@@ -628,17 +628,23 @@ I can correct the text or the frontmatter before an agent answers from either.
 3. WHERE documents cite web addresses, the server SHALL report each address
    that a document cites and its text links nowhere, and each address that
    its text links and its citations lack, once for each address, with every
-   such document that the principal may see.
+   such document that the principal may see. An address in the citations
+   SHALL be read by the rule of an address in the text before the two are
+   compared, with the scheme in whatever case.
 4. WHEN the text of a document states a relationship type toward a document it
    links, and the document that the statement is about does not declare that
    type to it, the server SHALL report the line with the stated type, the
    target, and the types that are declared; IF the stated type is
    `relates-to`, THEN the server SHALL report it only when no relationship
-   to the target is declared.
-5. WHEN a line opens with a link to another document that the principal may
-   see, the server SHALL hold what the line states to what that document
-   declares, and SHALL name that document in the conflict.
-6. WHEN a pronoun is the subject and the line links another document that
+   to the target is declared. Types that read the same in a sentence SHALL
+   count as one type, which any of them bears out.
+5. WHEN a paragraph opens with a link to another document that the principal
+   may see, the server SHALL hold what the paragraph states to what that
+   document declares, and SHALL name that document in the conflict. IF it
+   opens with a link to no document that the principal may see, THEN a
+   clause without a subject SHALL state nothing, and so SHALL a pronoun
+   that no link to a document the principal may see comes before.
+6. WHEN a pronoun is the subject and the paragraph links another document that
    the principal may see before it, the server SHALL hold what is stated to
    both the document where the line is and the last such document, SHALL
    report a conflict only when neither declares it, and SHALL then name both.
@@ -653,3 +659,20 @@ I can correct the text or the frontmatter before an agent answers from either.
 9. A document outside the principal's scopes SHALL NOT be a source or a target
    of a conflict, and the answer SHALL NOT name or count it.
 10. The command line SHALL offer the same answer as a command.
+11. The server SHALL read a sentence that is written over several lines of a
+    paragraph as one sentence, and SHALL report it at the line where it
+    starts, with all of its lines.
+12. A declared relationship that does not hold at the instant asked for SHALL
+    NOT count as declared, unless the caller asks for what has expired too.
+13. The server SHALL read the name of a document as the subject of a sentence
+    whatever marks the name has, and SHALL use the name of the file for a
+    document without a title.
+14. An empty list of documents SHALL be read as no list: every document is
+    read.
+15. WHEN "which" is the subject of a stated relationship and a link to a
+    document that the principal may see stands right before it, the server
+    SHALL hold what is stated to what that document declares, and SHALL name
+    that document in the conflict; IF no such link stands right before it,
+    THEN nothing SHALL be stated.
+16. A line right after a list entry, with no empty line between, SHALL be
+    read as part of that entry, whether it is set in or not.

@@ -275,7 +275,8 @@ pub struct ConflictsArgs {
     /// found only when they are named].
     #[arg(long, value_enum, value_name = "KIND")]
     kind: Vec<Disagreement>,
-    /// Documents that do not hold now too.
+    /// Documents that do not hold now too, and a relationship that has
+    /// ended counts as declared.
     #[arg(long)]
     include_expired: bool,
     /// Answer for this date or time [default: now].
@@ -597,8 +598,15 @@ fn conflicts(answer: &Value) -> String {
                         format!(" of one of these, which the sentence may be about: {candidates};");
                     (of, "neither declares a", "they declare")
                 };
+                // The types that read the same in a sentence are one.
+                let alike = listed(&conflict["alike"]);
+                let alike = if alike.is_empty() {
+                    alike
+                } else {
+                    format!(" (or {alike}, which reads the same)")
+                };
                 let stated = format!(
-                    "states {}{of} toward {}",
+                    "states {}{alike}{of} toward {}",
                     plain(&conflict["type"]),
                     named(&conflict["target"])
                 );
@@ -642,7 +650,7 @@ mod tests {
                 {"kind": "citation-not-listed", "docs": [doc, grower],
                     "text": "https://example.test/c"},
                 {"kind": "relationship-differs", "doc": doc, "line": 14,
-                    "text": "Flows to [[grower]].", "type": "flows-to",
+                    "text": "Flows to [[grower]].", "type": "flow-to", "alike": ["flows-to"],
                     "declared": ["bounded-by", "uses"], "target": grower},
                 {"kind": "relationship-not-declared", "doc": doc, "line": 15,
                     "text": "- [[grower]]: flows to [[map]].", "type": "flows-to",
@@ -682,8 +690,8 @@ mod tests {
              Grower (people/grower.md); toward Map (map.md), to which they declare only uses\n"
         ));
         assert!(out.contains(
-            "    states flows-to toward Grower (people/grower.md), to which the document declares \
-             only bounded-by, uses\n"
+            "    states flow-to (or flows-to, which reads the same) toward Grower \
+             (people/grower.md), to which the document declares only bounded-by, uses\n"
         ));
         assert!(out.ends_with("More: run again with --offset 4\n"));
     }

@@ -182,6 +182,14 @@ impl<'g> Links<'g> {
     /// their order, each with where it is in the line. An embedded file is
     /// not a citation, nor is a link to the document itself.
     pub(crate) fn links(&self, line: &str, from: NodeIndex) -> Vec<Linked> {
+        let mut found = self.every(line, from);
+        found.retain(|link| link.node != from);
+        found
+    }
+
+    /// The links of `line` of the document at `from` to documents, the
+    /// document itself too, in their order.
+    pub(crate) fn every(&self, line: &str, from: NodeIndex) -> Vec<Linked> {
         let source = self.graph.source(from);
         let linked = |pattern: &Pattern, find: &dyn Fn(&str) -> Option<NodeIndex>| {
             let links = pattern.all(line).filter(|link| link[1].is_empty());
@@ -193,7 +201,7 @@ impl<'g> Links<'g> {
                     end: all.end(),
                 })
             });
-            found.filter(|link| link.node != from).collect()
+            found.collect()
         };
         let mut found: Vec<Linked> = linked(&WIKI, &|to| self.wiki(to, source));
         found.extend(linked(&MARKDOWN, &|to| self.resolved(to, source)));
@@ -420,8 +428,15 @@ impl Graph {
 
     /// The types of the relationships that `from` declares to `to`.
     pub(crate) fn declared(&self, from: NodeIndex, to: NodeIndex) -> Vec<String> {
+        self.declared_at(from, to, true)
+    }
+
+    /// The types of the relationships that `from` declares to `to`; without
+    /// `ended`, only of those that hold at the instant, as a gap is read.
+    pub(crate) fn declared_at(&self, from: NodeIndex, to: NodeIndex, ended: bool) -> Vec<String> {
         let links = self.links(from).into_iter();
         let links = links.filter(|l| l.direction == Direction::Outgoing && l.far == Some(to));
+        let links = links.filter(|l| ended || !self.out_of_window(l));
         let types: BTreeSet<&str> = links.map(|l| l.relation.edge_type.as_str()).collect();
         types.into_iter().map(str::to_string).collect()
     }

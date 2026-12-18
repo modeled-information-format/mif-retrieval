@@ -96,7 +96,8 @@ const CONFLICTED: [(&str, usize, &str, &str); 4] = [
         "_shared/notes/jar-count.md",
         302,
         "relationships:\n  - type: \"feeds\"\n    target: \"/_shared/notes/shelf-rule.md\"\n  \
-         - type: \"uses\"\n    target: \"/_shared/notes/shelf-rule.md\"\n\
+         - type: \"uses\"\n    target: \"/_shared/notes/shelf-rule.md\"\n  \
+         - type: \"feed\"\n    target: \"/_shared/notes/store-costs.md\"\n\
          citations:\n  - \"@type\": \"Citation\"\n    citationType: \"documentation\"\n    \
          citationRole: \"supports\"\n    title: \"Ledger\"\n    \
          url: \"https://example.test/ledger\"\n",

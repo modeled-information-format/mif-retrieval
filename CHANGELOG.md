@@ -21,11 +21,15 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
 - `mif_retrieval_find_conflicts` and the `conflicts` command: where a
   document's text disagrees with what it declares, cites, or links. Citation
   conflicts are one for each web address, a stated relationship is held to
-  the document that the sentence is about (the one a line opens with a link
-  to; "it" after a link may mean either document, and is a conflict only
-  when neither declares it), a stated `relates-to` is borne
+  the document that the sentence is about (the one a paragraph opens with a
+  link to; "it" after a link may mean either document, and is a conflict
+  only when neither declares it), a stated `relates-to` is borne
   out by any declared relationship, and figures and dates are checked on
-  request.
+  request. "Which" after a link means the linked document. A sentence over
+  several lines is read as one, a paragraph that
+  opens with a link to no document states nothing without a subject, a
+  relationship that has ended is not declared, and types that read the same
+  in a sentence are one.
 - The evaluation harness, with gold sets generated from the documents' typed
   relationships, and the fast evaluation in `just check`.
 - The two spec sets under `docs/specs/`, with the owner's decision log.

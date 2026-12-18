@@ -70,7 +70,9 @@ struct Disagreeing {
     /// relationship: `about` when there is one, each of `candidates` when
     /// there are some, else `doc`.
     /// "relationship-differs": that document declares only `declared` to it.
-    /// A stated "relates-to" is a conflict only when none is declared.
+    /// A stated "relates-to" is a conflict only when none is declared. A
+    /// relationship that has ended, or has not started, at `as_of` is not
+    /// declared, unless `include_expired` is set.
     #[schemars(with = "String")]
     kind: ConflictKind,
     /// The document where the line is; none for a citation.
@@ -83,9 +85,12 @@ struct Disagreeing {
     #[schemars(default)]
     docs: Vec<DocRef>,
     /// The line's number in the document's file, from 1; none for a citation.
+    /// For a stated relationship, the line where its sentence starts.
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<usize>,
-    /// The line, whole, or the web address.
+    /// The line, whole, or the web address. For a stated relationship whose
+    /// sentence is over several lines, those lines, each whole, joined by a
+    /// space.
     text: Text,
     /// The figures and dates that no linked document states.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -99,15 +104,26 @@ struct Disagreeing {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     outside: Vec<Source>,
-    /// The relationship type that the text states.
+    /// The relationship type that the text states. A type that reads the
+    /// same in a sentence counts as this type: "relates-to" and
+    /// "related-to", or "uses" and "farm:uses", are one statement, which any
+    /// of them bears out. This is the first of them, and `alike` has the
+    /// others.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     edge_type: Option<Name>,
+    /// The other relationship types of the index that read the same in a
+    /// sentence as `type`. None of them is declared either.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    alike: Vec<Name>,
     /// The document that the statement is about, when it is not `doc`: the
-    /// line opens with a link to it.
+    /// paragraph opens with a link to it, or it is linked right before
+    /// "which" ("[[ledger]], which flows to [[billing]]").
     #[serde(skip_serializing_if = "Option::is_none")]
     about: Option<DocRef>,
     /// The documents that the sentence may be about, when its subject is
-    /// "it" or "this rule" and the line links another document before it:
+    /// "it" or "this rule" and the paragraph links another document before
+    /// it:
     /// `doc`, then that document. The sentence may be about either, and
     /// neither declares the stated type. Read the sentence to see which.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -144,7 +160,8 @@ impl Engine {
         args::within("the number of ids", asked_for, 0, 50)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
         let mut unresolved = Vec::new();
-        let ids = asked.ids.map(|names| {
+        // An empty list is no list: every document is read.
+        let ids = asked.ids.filter(|names| !names.is_empty()).map(|names| {
             let mut ids: Vec<DocId> = Vec::new();
             for name in names {
                 let id = name.parse::<DocId>().ok();
@@ -196,6 +213,7 @@ impl Engine {
                 sources: DocRef::all(&graph, &conflict.sources),
                 outside: outside.collect(),
                 edge_type: conflict.edge_type.map(Name),
+                alike: names(conflict.alike),
                 about: conflict.about.and_then(|id| DocRef::of(&graph, &id)),
                 candidates: DocRef::all(&graph, &conflict.candidates),
                 declared: names(conflict.declared),

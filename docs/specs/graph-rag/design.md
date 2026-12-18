@@ -177,7 +177,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
-| D69 | A twelfth tool, `find_conflicts`, and the command `conflicts`, answer where a document's text disagrees with what the document declares, cites, or links. It is the three checks of the plugin that mif-retrieval lacked, built as one: a web address that the citations and the text do not share (`citation-not-linked`, `citation-not-listed`); a relationship that the text states toward a document it links and that is not declared (`relationship-not-declared`, `relationship-differs`); and a line that links documents and states a figure or a date that none of them states (`figure`, `date`), reported as `unverifiable` and not as a conflict when the line or a heading over it names, by a source tag, an outside source that the document gives a web address for. They are one tool because all three are conflicts inside a bundle, of a document with itself and with what it links, and "gaps and conflicts" is a kind of question that the platform must answer; `check_claims` stays the check of a draft answer. The line check uses the rule of `check_claims`, with no exemption for a line marked "(computed)". After a run on a bundle of 206 documents, where 49 of 50 relationship conflicts were false, 170 figure conflicts were nearly all the author's own figures, and 274 citation conflicts repeated a few addresses, the owner decided three things. A line that opens with a link to another document is about that document, and what it states is held to what that one declares (`about`). The kinds `figure`, `date`, and `unverifiable` are found only when `kinds` names them, as the plugin shows them only on request, and the answer counts in `left_out` what was not asked for. And a citation conflict is one for each kind and web address, with every document it is of (`docs`). After a second run, where the three relationship conflicts that remained were all false, the owner decided that a stated `relates-to`, the most general type, is borne out by any relationship that is declared to the target, and that "it" or "this rule" as the subject is the nearest document that the line links before it. That rule for pronouns was tried on the same bundle on 2026-12-18, gave four false reports where the pronoun meant the page ("This pattern extends P01. It builds on P04"), and was replaced the same day: a pronoun after a link to another document may mean the page or that document, and its statement is a conflict only when neither declares it (`candidates`). The limit is accepted: a real conflict is missed when the other of the two happens to declare the same relationship to the same target | Owner, 2026-12-18 ("Build all three"; "Hold the named document to it"; "Only when asked for"; "Group by address"; "Nearest document named before it", replaced by "Report only if no reading fits"; "Yes, any declared one satisfies it") |
+| D69 | A twelfth tool, `find_conflicts`, and the command `conflicts`, answer where a document's text disagrees with what the document declares, cites, or links. It is the three checks of the plugin that mif-retrieval lacked, built as one: a web address that the citations and the text do not share (`citation-not-linked`, `citation-not-listed`); a relationship that the text states toward a document it links and that is not declared (`relationship-not-declared`, `relationship-differs`); and a line that links documents and states a figure or a date that none of them states (`figure`, `date`), reported as `unverifiable` and not as a conflict when the line or a heading over it names, by a source tag, an outside source that the document gives a web address for. They are one tool because all three are conflicts inside a bundle, of a document with itself and with what it links, and "gaps and conflicts" is a kind of question that the platform must answer; `check_claims` stays the check of a draft answer. The line check uses the rule of `check_claims`, with no exemption for a line marked "(computed)". After a run on a bundle of 206 documents, where 49 of 50 relationship conflicts were false, 170 figure conflicts were nearly all the author's own figures, and 274 citation conflicts repeated a few addresses, the owner decided three things. A line that opens with a link to another document is about that document, and what it states is held to what that one declares (`about`). The kinds `figure`, `date`, and `unverifiable` are found only when `kinds` names them, as the plugin shows them only on request, and the answer counts in `left_out` what was not asked for. And a citation conflict is one for each kind and web address, with every document it is of (`docs`). After a second run, where the three relationship conflicts that remained were all false, the owner decided that a stated `relates-to`, the most general type, is borne out by any relationship that is declared to the target, and that "it" or "this rule" as the subject is the nearest document that the line links before it. That rule for pronouns was tried on the same bundle on 2026-12-18, gave four false reports where the pronoun meant the page ("This pattern extends P01. It builds on P04"), and was replaced the same day: a pronoun after a link to another document may mean the page or that document, and its statement is a conflict only when neither declares it (`candidates`). The limit is accepted: a real conflict is missed when the other of the two happens to declare the same relationship to the same target. A review on 2026-12-18 found nine gaps, and the owner had each mended. Three change what a reader sees: a paragraph that opens with a link to no document the reader may see (a broken link, a link to somewhere outside, a link to a hidden document) states nothing with a clause that has no subject, where it was blamed on the page; the lines of a paragraph are joined before its sentences are read, so that a sentence over several lines keeps its subject and its denial; and a declared relationship that has ended, or has not started, at the instant is not declared, as `find_gaps` reads it, unless `include_expired`. The other six: the document's name is its subject whatever marks the name has; a document without a title is named by its file; relationship types that read the same in a sentence are one statement (`alike`); an empty `ids` is no list; the `Relationships` mirror ends at a heading of its level or above, and a line of code is no heading; and a cited web address is read as one in the text is, the scheme in whatever case. The run after the review gave three false reports of one form, "X, which supersedes Y" over two lines, read as the page superseding Y. The owner decided that "which" before a type is the document linked right before it, held to as a paragraph that opens with a link is (`about`), and that it states nothing when no link to a document that may be seen stands right before it. Two corrections came with it: a line right after a list entry belongs to the entry whether it is set in or not, as Markdown reads it; and in a paragraph that opens with a link to no document that may be seen, a pronoun states nothing unless a link to a document comes before it | Owner, 2026-12-18 ("Build all three"; "Hold the named document to it"; "Only when asked for"; "Group by address"; "Nearest document named before it", replaced by "Report only if no reading fits"; "Yes, any declared one satisfies it"; of the review: "Fix it", "Fix: state nothing", "Same as no list", "Fix: treat them as one", "Fix it", "Join the paragraph first", "Fix it", "Ended is not declared", "Fix: use the file's name"; of "which": "Hold the document named right before it") |
 
 ## Architecture
 
@@ -948,8 +948,10 @@ it declares, what it cites, and what the linked documents state. It is three
 ports of the plugin, of `ClaimChecker.concept`, `citationMismatches`, and
 `statedRelationship`. Only documents that hold at the instant are read, unless
 `include_expired`; a linked document is a source whether it holds or not. A
-document that the principal may not see is no source and no target: a link to
-it is read as a link to nothing.
+declared relationship that does not hold at the instant, because its own
+window has ended or has not started, is not declared, as `find_gaps` reads
+it, unless `include_expired`. A document that the principal may not see is no
+source and no target: a link to it is read as a link to nothing.
 
 | Kind | A conflict |
 |---|---|
@@ -970,9 +972,19 @@ that was not asked for, so that no answer looks complete when it is not.
 
 **Citations.** The text of a citation check is the body without its
 `Relationships` section, which mirrors the frontmatter; code, inline code,
-and `%%` comments are no text. An address is read without the punctuation
-that the sentence added, and with a closing parenthesis only when one inside
-it opens. A conflict of a citation is one for each kind and web address: its
+and `%%` comments are no text. The section goes on through the headings
+under it and ends at the next heading of its level or above, as in
+`prose_lines`, and a `#` line of fenced code is no heading. An address is
+read without the punctuation that the sentence added, and with a closing
+parenthesis only when one inside it opens. A cited address is read by the
+rule of an address in the text before the two are compared: it ends at an
+apostrophe, a quote, a backtick, `]`, `<`, or `>`, where one in a sentence
+would, so that `https://example.test/wiki/Zeno's_paradoxes` in the citations
+and the same address linked in the text are one. The limit: two cited
+addresses that differ only after such a mark are one. The scheme is `http`
+or `https` in whatever case, and is compared and given in small letters. A
+cited address that the text does not link is given as the citation has it.
+A conflict of a citation is one for each kind and web address: its
 `text` is the address, and `docs` has every document it is so in, by source
 path, where one conflict for each document would say the same thing many
 times. It has no `doc` and no `line`. With `ids`, `docs` has only documents
@@ -986,24 +998,77 @@ pages count conflicts, not documents.
 follows only a subject, is not denied, asked, or passive, and the link to the
 target follows in the clause with only other links and joining words between.
 The types offered are the relationship types that the graph knows, compared
-in kebab form.
+in kebab form. Types that a sentence has in the same words, `relates-to` and
+`related-to`, or `uses` and `farm:uses`, are one statement: it is borne out
+when any of them is declared, and a conflict names the first of them in
+UTF-16 code units as its type and has the others in `alike`.
+
+**Paragraphs.** A sentence may run over several lines, so the lines of a
+paragraph are joined before its clauses are read: "This pattern does not"
+and, on the next line, "extend P01." deny it together. A paragraph is lines
+of prose that follow each other in the file with no empty line, heading,
+fence, or other line that is no prose between them. A line that starts a
+list entry starts a paragraph, and the lines right after it belong to the
+entry whether they are set in or not, as Markdown reads them. A row of a
+table is a paragraph of its own. A line in a block
+quote and one outside it are two paragraphs, and an empty line of a quote
+ends one. A line break that the author made, two spaces or a backslash at
+the end of a line, ends a clause, as a full stop does. A conflict has the
+line where its clause starts, and in `text` the lines that the clause is on,
+each whole, joined by a space. The check of figures and dates stays line by
+line, as in the plugin: `sources` and `missing` are of one line, and a
+figure is held to the documents that its own line links.
 
 Whose relationship it is depends on the subject:
 
 | Before the type in its clause | The statement is about |
 |---|---|
-| The title of the document where the line is | That document |
-| "It" or "this rule", with words such as "is" or "also" after, when the line links no other document before it | The document where the line is, as in the plugin |
-| "It" or "this rule", when the line links another document before it, in whatever sentence | The document where the line is, or the last document linked before the pronoun: which of them cannot be told |
-| Nothing | The document that the line opens with a link to; the document where the line is when the line opens with none |
-| Only the link that the line opens with, with words such as "is" or "also" after ("[[ledger]] flows to [[billing]]") | That document |
+| The name of the document where the line is: its title, or the name of its file without `.md` when it has no title | That document |
+| "It" or "this rule", with words such as "is" or "also" after, when the paragraph links no other document before it | The document where the line is, as in the plugin |
+| "It" or "this rule", when the paragraph links another document before it, in whatever sentence | The document where the line is, or the last document linked before the pronoun: which of them cannot be told |
+| "It" or "this rule", when the paragraph opens with a link to no document that may be seen and links no document before the pronoun | Nothing is stated |
+| "Which", with words such as "is" or "also" after, when a link to a document stands right before it ("[[ledger]], which flows to [[billing]]") | That document; the document where the line is when the link is to that one |
+| "Which" with no link to a document that may be seen right before it | Nothing is stated |
+| Nothing | The document that the paragraph opens with a link to; the document where the line is when the paragraph opens with no link, or with one to that document; nothing is stated when it opens with a link to no document that may be seen |
+| Only the link that the paragraph opens with, with words such as "is" or "also" after ("[[ledger]] flows to [[billing]]") | That document |
 | Anything else | Nothing is stated |
 
-A line opens with a link when the first thing on it, after only the marker
-of a list entry, the pipe that opens a cell of a table, emphasis marks, and
-whitespace, is a link to another document: an entry of a list of documents
-says what each of them does, not what the page does. In the plugin both a
-pronoun and a type without a subject always mean the page.
+The name of the document is compared as the words before a type are:
+without emphasis marks, `#`, `>`, and parentheses, in small letters, and
+with any whitespace between its words. It is looked for before a label or
+the end of a clause cuts those words, so that "Pattern: Retry" and
+"Retrieval-Augmented Generation (RAG)" are subjects whole, and a word of the
+name such as "No" denies nothing.
+
+A paragraph opens with a link when the first thing in it, after only the
+marker of a list entry, the pipe that opens a cell of a table, emphasis
+marks, and whitespace, is a link: an entry of a list of documents says what
+each of them does, not what the page does. When that link is broken, leads
+outside the bundle, or is to a document that the principal may not see, the
+entry is about something that is not known here, and a clause without a
+subject states nothing: "- [RFC 9110](https://example.test/rfc9110):
+Supersedes [[rfc-7231]]." is no statement of the page. A pronoun in such a
+paragraph is of that unknown thing too and states nothing, unless a link to
+a document comes before it, and then it may mean that document or the page
+as in any other paragraph. A clause whose subject is the name of the
+document is of the document. An embedded file is no link. In the plugin
+both a pronoun and a type without a subject always mean the page.
+
+**Which.** "[[Built-In Grading]], which supersedes [[Assisted Grading]]"
+says it of the document linked right before "which", not of the page. Only
+whitespace, a comma, closing emphasis marks, or a closing parenthesis may
+stand between that link and "which", and only words such as "is" or "also"
+between "which" and the type. The statement is held to that document as one
+of a paragraph that opens with a link is: `about` names it, `declared` is
+what it declares toward the target, every target of the clause is held to
+it, and a target that is that document states nothing. When a plain noun, a
+broken link, a link to somewhere outside, or a link to a hidden document
+stands before "which", the clause is about something that is no document
+here, and nothing is stated; the hidden document is not named. A denial
+("which does not supersede") states nothing, as elsewhere. "That" is no
+part of the rule. The limit: in a list such as "A, which supersedes B, and
+C", C is read as a second target of "supersedes", though it may be the next
+entry of the list.
 
 The statement is held to what the document it is about declares toward the
 target: no conflict when that one declares the type, and else a conflict
@@ -1030,16 +1095,18 @@ reports, all of the second form, and no true one; it was replaced by this
 one. The limit of this rule: a real conflict is missed when the other
 candidate happens to declare the same relationship to the same target.
 
-A link to a document that the principal may not see is no link: it opens no
-line, it is no candidate, and the hidden document is not named. Two
-different types stated of one document, or of one pair of candidates, for
-one target state nothing.
+A link to a document that the principal may not see names no document: it
+is no candidate and no target, and the hidden document is not named. A
+paragraph that opens with it is read as one that opens with a broken link.
+Two different types stated of one document, or of one pair of candidates,
+for one target state nothing; types that read the same are one type here.
 
 The conflicts of lines come by the source path of their document, then by
 line, then by kind in the order of the table, then by the document a
 statement is about and by its target; those of citations follow, by kind,
 then by address in UTF-16 code units. A line has its number in the
-document's file, from 1, and is given whole. Every conflict is a lead to
+document's file, from 1, and is given whole; a sentence over several lines
+has the number of its first line and all of its lines. Every conflict is a lead to
 read and not a finding.
 
 ```rust
@@ -1050,7 +1117,8 @@ pub enum ConflictKind { Figure, Date, Unverifiable, CitationNotLinked, CitationN
 pub struct Outside { tag: String, url: String }
 pub struct Conflict { kind, id: Option<DocId>, docs: Vec<DocId>, line: Option<usize>, text,
     missing: Vec<String>, sources: Vec<DocId>, outside: Vec<Outside>,
-    edge_type: Option<String>, about: Option<DocId>, candidates: Vec<DocId>,
+    edge_type: Option<String>, alike: Vec<String>, about: Option<DocId>,
+    candidates: Vec<DocId>,
     declared: Vec<String>, target: Option<DocId> }
 pub struct ConflictQuery { ids: Option<Vec<DocId>>, kinds: Vec<ConflictKind>,
     include_expired: bool, page: Page }
@@ -1070,8 +1138,10 @@ principal's scopes in one query, as `Index::texts` loads the sections.
 `documents` is how many documents were read, and `lines` how many of their
 lines link a document and so were checked. The answer of the tool has `doc`,
 `docs`, `about`, `candidates`, `sources`, and `target` as the documents are named in every
-answer, `left_out` only when something was left out, and `unresolved`, the
-`ids` that are not there or not for the caller. The command writes the same,
+answer, `alike` only when another type reads the same, `left_out` only when
+something was left out, and `unresolved`, the `ids` that are not there or
+not for the caller. An empty `ids` is the same as none: every document is
+read. The command writes the same,
 and a line such as "171 not shown: 170 figure, 1 date; ask with --kind".
 
 A hidden node (expired or not yet valid at the instant, unless
@@ -1510,7 +1580,7 @@ index.
 | `mif_retrieval_list_changes` | `since`, `until`, `kinds`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of`; `kinds` is not in the plugin (D60) |
 | `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
 | `mif_retrieval_find_gaps` | `kinds`, `entity_type`, `types`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D59) |
-| `mif_retrieval_find_conflicts` | `ids` (identifiers, up to 50), `kinds`, `include_expired`, `limit`, `offset`, `as_of` | The plugin's claim, citation, and stated-relationship checks of a bundle, as one tool (D69). Without `kinds`, the kinds of citations and of relationships |
+| `mif_retrieval_find_conflicts` | `ids` (identifiers, up to 50; an empty list is no list), `kinds`, `include_expired`, `limit`, `offset`, `as_of` | The plugin's claim, citation, and stated-relationship checks of a bundle, as one tool (D69). Without `kinds`, the kinds of citations and of relationships |
 
 `concept`, `path_to`, and `similar_to` name a document by its identifier, its
 path in the bundle, or its whole title; the other inputs that name one take

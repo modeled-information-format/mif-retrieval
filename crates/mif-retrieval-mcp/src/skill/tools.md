@@ -108,7 +108,8 @@ link:
 {}
 ```
 
-`ids` reads only the documents named, by identifier. Without `kinds` the
+`ids` reads only the documents named, by identifier; an empty list is the
+same as none, and every document is read. Without `kinds` the
 answer has the conflicts of citations and of relationships. A line with a
 figure or a date that no document it links states is found only when `kinds`
 names it, since most such lines hold the author's own figures:
@@ -125,11 +126,27 @@ Each conflict is a lead to read. A `citation-not-linked` web address (`text`)
 is in the citations of each of `docs` and nowhere in its text; a
 `citation-not-listed` one is in the text of each of `docs` and not in its
 citations. An address of more than 50 documents is in several conflicts, one
-after the other. A `relationship-not-declared` line, given whole, states
+after the other. A cited address is read as one in the text is, so it ends
+at an apostrophe, a quote, or a bracket: two cited addresses that differ
+only after such a mark count as one. A `relationship-not-declared` line,
+given whole, states
 `type` toward `target`, to which the document it is about declares nothing;
-for `relationship-differs` that document declares only `declared`. The line
+for `relationship-differs` that document declares only `declared`. A
+sentence over several lines of a paragraph is read as one: `line` is where
+it starts, and `text` has all of its lines. Types that read the same in a
+sentence, such as `relates-to` and `related-to`, are one statement: `type`
+is the first of them, `alike` has the others, and none of them is declared.
+A relationship that has ended at `as_of` is not declared, unless
+`include_expired` is set. The line
 is about `about` when it has one, and else about `doc`, where the line is.
-`about` is the document that the line opens with a link to. When the subject
+`about` is the document that the paragraph opens with a link to, or the one
+linked right before "which" ("[[ledger]], which flows to [[billing]]"); in a
+list such as "A, which supersedes B, and C", check that C is a target and
+not the next entry. A paragraph
+that opens with a broken link, a link to somewhere outside, or a link to a
+document you may not see states nothing with a clause that has no subject or
+a pronoun as its subject, so a list of outside sources is not held against
+the page. When the subject
 is "it" or "this rule" after a link to another document, the sentence may be
 about either, and the conflict has `candidates`, both of them, of which
 neither declares the type: read the sentence to see which is meant. Such a

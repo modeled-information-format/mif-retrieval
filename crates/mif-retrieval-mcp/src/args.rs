@@ -509,14 +509,16 @@ impl From<Disagreement> for ConflictKind {
 #[serde(deny_unknown_fields)]
 pub struct FindConflicts {
     /// Only these documents, up to 50, by identifier [default: every
-    /// document].
+    /// document]. An empty list is the same as no list: every document is
+    /// read.
     pub ids: Option<Vec<String>>,
     /// The kinds of conflict to find [default: those of citations and of
     /// relationships]. "figure", "date", and "unverifiable" are found only
     /// when they are named here.
     #[serde(default)]
     pub kinds: Vec<Disagreement>,
-    /// Read documents that are expired or superseded too.
+    /// Read documents that are expired or superseded too, and count a
+    /// relationship that has ended as declared.
     #[serde(default)]
     pub include_expired: bool,
     /// The most conflicts, up to 100 [default: 25].

@@ -547,9 +547,15 @@ mod tools {
         // one that the line links before it, the jar count, which declares
         // that it uses the shelf rule: no conflict.
         let undeclared = found[3].2;
+        // The index knows "feed" and "feeds", which a sentence has in the
+        // same words: one statement, named by the first, with the other.
         assert_eq!(
-            (&undeclared["type"], &undeclared["target"]["title"]),
-            (&json!("feeds"), &json!("jar count"))
+            (
+                &undeclared["type"],
+                &undeclared["alike"],
+                &undeclared["target"]["title"]
+            ),
+            (&json!("feed"), &json!(["feeds"]), &json!("jar count"))
         );
         assert!(undeclared.get("declared").is_none() && undeclared.get("about").is_none());
         assert_eq!(
@@ -598,7 +604,7 @@ mod tools {
                 &named["target"]["title"],
                 &named["declared"]
             ),
-            (&json!("feeds"), &json!("jar count"), &json!(["supports"]))
+            (&json!("feed"), &json!("jar count"), &json!(["supports"]))
         );
         // A web address is one conflict, with every document it is of, by
         // path.
@@ -669,6 +675,20 @@ mod tools {
         let kinds: Vec<String> = conflicts(&body).into_iter().map(|c| c.0).collect();
         assert_eq!(kinds, ["date", "citation-not-listed"]);
         assert_eq!((&body["total"], &body["documents"]), (&json!(2), &json!(1)));
+    }
+
+    /// An empty list of documents is no list: every document is read.
+    #[test]
+    fn an_empty_list_of_ids_is_no_list() {
+        let file = conflicted("conflicts-empty").unwrap();
+        let engine = quiet(&file);
+        let all = call(&engine, "find_conflicts", json!({})).unwrap();
+        let empty = call(&engine, "find_conflicts", json!({"ids": []})).unwrap();
+        assert_eq!(empty["documents"], json!(4));
+        assert_eq!(
+            (&empty["total"], &empty["kinds"], &empty["untrusted"]),
+            (&all["total"], &all["kinds"], &all["untrusted"])
+        );
     }
 
     /// A linked document that the caller may not see is no source, and

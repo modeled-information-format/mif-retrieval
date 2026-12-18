@@ -281,7 +281,7 @@ Options:
       --json                       Write the tool's answer as JSON
       --id <ID>                    Only this document, by identifier. May be repeated, up to 50 times [default: every document]
       --kind <KIND>                Only this kind of conflict. May be repeated [default: those of citations and of relationships; figure, date, and unverifiable are found only when they are named] [possible values: figure, date, unverifiable, citation-not-linked, citation-not-listed, relationship-not-declared, relationship-differs]
-      --include-expired            Documents that do not hold now too
+      --include-expired            Documents that do not hold now too, and a relationship that has ended counts as declared
       --as-of <DATE>               Answer for this date or time [default: now]
   -h, --help                       Print help
 ```

@@ -12,7 +12,7 @@ use petgraph::graph::NodeIndex;
 use serde::Serialize;
 
 use crate::GraphError;
-use crate::claims::prose_lines;
+use crate::claims::{ProseLine, prose_lines};
 use crate::dependents::{Linked, Links, Texts};
 use crate::graph::{Graph, Page};
 use crate::pattern::Pattern;
@@ -89,8 +89,10 @@ pub struct Conflict {
     /// by path, at most [`MAX_CONFLICT_DOCS`].
     pub docs: Vec<DocId>,
     /// The line's number in the document's file, from 1; none for a citation.
+    /// For a stated relationship, the line where its sentence starts.
     pub line: Option<usize>,
-    /// The line, whole, or the web address.
+    /// The line, whole, or the web address. For a stated relationship, the
+    /// lines that its sentence is on, each whole, joined by a space.
     pub text: String,
     /// The figures and dates that no linked document states.
     pub missing: Vec<String>,
@@ -100,6 +102,9 @@ pub struct Conflict {
     pub outside: Vec<Outside>,
     /// The relationship type that the text states.
     pub edge_type: Option<String>,
+    /// The other types of the graph that a sentence has in the same words
+    /// as `edge_type`, and that would have borne the statement out as well.
+    pub alike: Vec<String>,
     /// The document that the statement is about, when it is not the one
     /// where the line is: the document that the line opens with a link to.
     pub about: Option<DocId>,
@@ -123,7 +128,8 @@ pub struct ConflictQuery {
     /// The kinds. When empty, those of citations and of relationships:
     /// `Figure`, `Date`, and `Unverifiable` are found only when named.
     pub kinds: Vec<ConflictKind>,
-    /// Read documents that do not hold at the instant too.
+    /// Read documents that do not hold at the instant too, and count a
+    /// relationship that does not hold at the instant as declared.
     pub include_expired: bool,
     /// The part of the list.
     pub page: Page,
@@ -181,13 +187,11 @@ impl Beside {
     }
 }
 
-static URL: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r#"https?://[^\s<>\]"'`]+"#));
-static WEB: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)^https?://"));
+static URL: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r#"(?i:https?)://[^\s<>\]"'`]+"#));
 static FENCE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^\s*(?:```|~~~)"));
 static INLINE_CODE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"`[^`\n]*`"));
 static COMMENT: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?s)%%.*?%%"));
 static HEADING: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^(#{1,6})\s+(.*)$"));
-static HEADING_NAME: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^#{1,6}\s+(.*?)\s*$"));
 static ISO_DATE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^\d{4}-\d{2}-\d{2}$"));
 /// A source tag: capitals and digits, joined by hyphens, with a digit last
 /// ("S3", "C-S1", "P-S23").
@@ -201,10 +205,19 @@ static TAG_ENTRY: LazyLock<Pattern> = LazyLock::new(|| {
 static IN_PARENTHESES: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"\(([^()]*)\)"));
 static NEGATION: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"(?i)\b(?:not|no|never|neither|nor|without|cannot)\b|n't\b"));
-/// Where a clause ends. A cell of a table is a clause of its own.
+/// Where a clause ends. A cell of a table is a clause of its own, and so is
+/// what stands before a line break that the author made: two spaces or a
+/// backslash at the end of a line.
 static CLAUSE_END: LazyLock<Pattern> = LazyLock::new(|| {
-    Pattern::new(r";|\.(?:\s|$)|\?|!|\||, (?:while|but|so|which|and the|and this)\b|\bbut\b")
+    Pattern::new(
+        r";|\.(?:\s|$)|\?|!|\||, (?:while|but|so|which|and the|and this)\b|\bbut\b| {2,}\n|\\\n",
+    )
 });
+/// The start of a list entry, in a quote or not.
+static LIST_ENTRY: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s"));
+/// The marks of a quote at the start of a line.
+static QUOTE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^(?:\s{0,3}>[ \t]?)+"));
 static LABEL: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r":\s"));
 static LEAD_MARKS: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"[*_>#()]|^\s*(?:[-+]|\d+[.)])\s"));
@@ -225,6 +238,12 @@ static PRONOUN: LazyLock<Pattern> = LazyLock::new(|| {
     ))
 });
 static AUXILIARIES: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(&format!(r"^{AUXILIARY}$")));
+/// "which" as the subject of a clause, at the end of what stands before the
+/// name of a relationship: "the ledger, which also".
+static WHICH: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(&format!(r"(?i)\bwhich\s+{AUXILIARY}$")));
+/// What may stand between a link and the "which" that means its document.
+static WHICH_GAP: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^[\s,*_)]*$"));
 /// What may stand before the link that a line opens with: the marker of a
 /// list entry, the pipe that opens a cell of a table, and emphasis.
 static OPENING: LazyLock<Pattern> =
@@ -244,6 +263,16 @@ fn trim_url(mut url: &str) -> &str {
     }
 }
 
+/// `url` as it is compared and shown: without what the sentence around it
+/// added, and with its scheme in small letters.
+fn address(url: &str) -> String {
+    let url = trim_url(url);
+    match url.split_once("://") {
+        Some((scheme, rest)) => format!("{}://{rest}", scheme.to_lowercase()),
+        None => url.to_string(),
+    }
+}
+
 /// The web addresses that the text of `lines` links, each once, in their
 /// order. Code, fenced or inline, and comments are not the text.
 fn text_urls<'t>(lines: impl IntoIterator<Item = &'t str>) -> Vec<String> {
@@ -258,21 +287,36 @@ fn text_urls<'t>(lines: impl IntoIterator<Item = &'t str>) -> Vec<String> {
     let text = COMMENT.replace(&text, " ");
     let mut urls: Vec<String> = Vec::new();
     for found in URL.all(&text) {
-        let url = trim_url(&found[0]);
-        if !urls.iter().any(|known| known == url) {
-            urls.push(url.to_string());
+        let url = address(&found[0]);
+        if !urls.contains(&url) {
+            urls.push(url);
         }
     }
     urls
 }
 
+/// A web address among the citations of a document.
+struct Address {
+    /// The address as one in the text is read, to compare the two: it ends
+    /// where an address in a sentence ends.
+    read: String,
+    /// The address as the citation has it.
+    whole: String,
+}
+
 /// The web addresses among `citations`. A DOI or a shelf mark is none.
-fn web_addresses(citations: &[Citation]) -> Vec<String> {
-    let mut cited: Vec<String> = Vec::new();
-    for citation in citations.iter().filter(|c| WEB.is_match(&c.url)) {
-        let url = trim_url(&citation.url);
-        if !cited.iter().any(|known| known == url) {
-            cited.push(url.to_string());
+fn web_addresses(citations: &[Citation]) -> Vec<Address> {
+    let mut cited: Vec<Address> = Vec::new();
+    for citation in citations {
+        let url = citation.url.trim();
+        let read = URL.all(url).next();
+        let read = read.and_then(|found| found.get(0).filter(|all| all.start() == 0));
+        let Some(read) = read.map(|all| address(all.as_str())) else {
+            continue;
+        };
+        if !cited.iter().any(|known| known.read == read) {
+            let whole = address(url);
+            cited.push(Address { read, whole });
         }
     }
     cited
@@ -289,7 +333,7 @@ fn tags_in(text: &str) -> Vec<String> {
 /// The outside sources that a document defines by tag: each entry among its
 /// `lines` that starts with a tag and gives a web address. When the document
 /// lists citations, the address must be one of `cited`.
-fn outside_sources(lines: &[(usize, &str)], cited: &[String]) -> HashMap<String, String> {
+fn outside_sources(lines: &[(usize, &str)], cited: &[Address]) -> HashMap<String, String> {
     let mut defined = HashMap::new();
     for &(_, text) in lines {
         let entry = TAG_ENTRY.all(text).next();
@@ -300,7 +344,7 @@ fn outside_sources(lines: &[(usize, &str)], cited: &[String]) -> HashMap<String,
             continue;
         }
         let mut urls = text_urls([text]).into_iter();
-        let url = urls.find(|url| cited.is_empty() || cited.contains(url));
+        let url = urls.find(|url| cited.is_empty() || cited.iter().any(|c| c.read == *url));
         if let Some(url) = url {
             defined.insert(tag.to_string(), url);
         }
@@ -335,8 +379,8 @@ fn heading_tags(lines: &[(usize, &str)]) -> HashMap<usize, Vec<String>> {
 
 /// The name of a relationship type as a sentence has it: "flows-to" is
 /// "flows to", "flowing to", and "flow to". None for a name that is not of
-/// letters.
-fn phrase(name: &str) -> Option<Pattern> {
+/// letters. Names with the same answer are in a sentence the same words.
+fn phrase(name: &str) -> Option<String> {
     let local = name.split_once(':').map_or(name, |(_, local)| local);
     let local = local.to_lowercase();
     let words = local.split(|c: char| c == '-' || c == '_' || c.is_whitespace());
@@ -357,14 +401,53 @@ fn phrase(name: &str) -> Option<Pattern> {
     // A name before "by" is the passive, which states the reverse.
     let passive = rest.last() == Some(&"by");
     let after = if passive { "" } else { r"(?!\s+by\b)" };
-    let source = format!(r"(?i)\b{}\b{after}", parts.join(r"[\s-]+"));
-    Some(Pattern::new(&source))
+    Some(format!(r"(?i)\b{}\b{after}", parts.join(r"[\s-]+")))
 }
 
-/// The title of the document as the subject of a clause; none without a
-/// title.
-fn titled(title: Option<&str>) -> Option<Pattern> {
-    let words = title.unwrap_or_default().to_lowercase();
+/// The relationship types of the graph that a sentence has in the same
+/// words: one statement, which any of them bears out.
+struct Alike {
+    /// Their names, in order.
+    names: Vec<String>,
+    /// How a sentence has them.
+    pattern: Pattern,
+}
+
+/// The types `names` by how a sentence has them, each group by its first
+/// name.
+fn alike(names: impl IntoIterator<Item = String>) -> Vec<Alike> {
+    let mut names: Vec<String> = names.into_iter().collect();
+    names.sort_by(|a, b| cmp_utf16(a, b));
+    names.dedup();
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for name in names {
+        let Some(source) = phrase(&name) else {
+            continue;
+        };
+        match groups.iter_mut().find(|(known, _)| *known == source) {
+            Some((_, group)) => group.push(name),
+            None => groups.push((source, vec![name])),
+        }
+    }
+    let groups = groups.into_iter().map(|(source, names)| Alike {
+        names,
+        pattern: Pattern::new(&source),
+    });
+    groups.collect()
+}
+
+/// What stands before the name of a relationship in its clause, as it is
+/// compared: without marks, in small letters, with single spaces, and with
+/// the space that the name follows.
+fn lead(text: &str) -> String {
+    let text = LEAD_MARKS.replace(text, " ");
+    SPACES.replace(&text, " ").trim_start().to_lowercase()
+}
+
+/// The name of the document as the subject of a clause, read as the text
+/// before a relationship is; none for a name of marks only.
+fn titled(name: &str) -> Option<Pattern> {
+    let words = lead(name);
     let words: Vec<String> = words
         .split_whitespace()
         .map(fancy_regex::escape)
@@ -379,11 +462,24 @@ fn titled(title: Option<&str>) -> Option<Pattern> {
 enum By {
     /// The document where the line is.
     Page,
-    /// Another document: the one that the line opens with a link to.
+    /// Another document: the one that the paragraph opens with a link to.
     Named(NodeIndex),
     /// The document where the line is or this other one, the last that the
-    /// line links before a pronoun: the pronoun may mean either.
+    /// paragraph links before a pronoun: the pronoun may mean either.
     Either(NodeIndex),
+}
+
+/// What a paragraph opens with.
+#[derive(Debug, Clone, Copy)]
+enum Opens {
+    /// Text, or a link to the document that the paragraph is in.
+    Text,
+    /// A link to another document: the paragraph is about that one.
+    Doc(Linked),
+    /// A link that is to no document that may be seen: a broken one, one to
+    /// a hidden document, or one to somewhere outside. What the paragraph
+    /// is about is not known.
+    Unknown,
 }
 
 /// A line of prose that links a document.
@@ -393,16 +489,81 @@ struct Line<'t> {
     links: Vec<Linked>,
 }
 
-/// Such a line, as its clauses are read.
+/// A paragraph of prose that links a document: lines that are read as one,
+/// since a sentence may run over them.
+struct Paragraph<'t> {
+    /// Its lines, with a line end between them. The lines after the first
+    /// are without the marks of a quote.
+    text: String,
+    /// For each line: where it starts in `text`, its number, and the line.
+    lines: Vec<(usize, usize, &'t str)>,
+    /// The links to other documents, each with where it is in `text`.
+    links: Vec<Linked>,
+    /// The links to the document itself.
+    own: Vec<Linked>,
+}
+
+impl Paragraph<'_> {
+    /// The lines that the bytes `from` to `to` of the text are on: the
+    /// number of the first, and all of them, each whole, joined by a space.
+    fn lines(&self, from: usize, to: usize) -> (usize, String) {
+        let at = |byte: usize| {
+            let after = self.lines.partition_point(|&(start, ..)| start <= byte);
+            after.saturating_sub(1)
+        };
+        let first = at(from);
+        let last = at(to).max(first);
+        let lines = self.lines.get(first..=last).unwrap_or_default();
+        let number = lines.first().map_or(0, |&(_, number, _)| number);
+        let text: Vec<&str> = lines.iter().map(|&(.., line)| line.trim()).collect();
+        (number, text.join(" "))
+    }
+}
+
+/// Whether the line `next` goes on with the paragraph of the lines `open`:
+/// it is the next line of the file, starts no list entry, is no row of a
+/// table and follows none, and is in a quote when they are. An empty line of
+/// a quote ends a paragraph as an empty line does. A line right after a list
+/// entry belongs to the entry, set in or not, as Markdown reads it.
+fn continues(open: &[(usize, &str)], next: &ProseLine<'_>) -> bool {
+    let Some(&(number, last)) = open.last() else {
+        return false;
+    };
+    let quoted = |line: &str| line.trim_start().starts_with('>');
+    // A row of a table, or nothing but the marks of a quote.
+    let alone = |line: &str| {
+        let line = QUOTE.replace(line, "");
+        line.trim().is_empty() || line.trim_start().starts_with('|')
+    };
+    next.line == number + 1
+        && quoted(last) == quoted(next.text)
+        && !alone(last)
+        && !alone(next.text)
+        && !LIST_ENTRY.is_match(next.text)
+}
+
+/// The paragraphs of the lines `prose`, each with its lines.
+fn paragraphs<'t>(prose: &[ProseLine<'t>]) -> Vec<Vec<(usize, &'t str)>> {
+    let mut all: Vec<Vec<(usize, &'t str)>> = Vec::new();
+    for line in prose {
+        match all.last_mut().filter(|open| continues(open, line)) {
+            Some(open) => open.push((line.line, line.text)),
+            None => all.push(vec![(line.line, line.text)]),
+        }
+    }
+    all
+}
+
+/// A paragraph, as its clauses are read.
 struct Clauses<'l, 't> {
-    of: &'l Line<'t>,
-    /// The line with every link taken out, each place where it was.
+    of: &'l Paragraph<'t>,
+    /// The text with every link taken out, each place where it was.
     plain: String,
     /// Where each clause ends: the first byte of what ends it, and the byte
     /// after.
     ends: Vec<(usize, usize)>,
-    /// The link that the line opens with: the line is about that document.
-    opener: Option<Linked>,
+    /// What the paragraph opens with.
+    opens: Opens,
 }
 
 /// Puts [`LINK`] in place of each byte of `plain` from `at` to `end`.
@@ -413,8 +574,8 @@ fn blank(plain: &mut String, at: usize, end: usize) {
 }
 
 impl<'l, 't> Clauses<'l, 't> {
-    fn new(of: &'l Line<'t>) -> Self {
-        let mut plain = of.text.to_string();
+    fn new(of: &'l Paragraph<'t>) -> Self {
+        let mut plain = of.text.clone();
         // Punctuation in a link is of the link, not of the sentence.
         for link in &of.links {
             blank(&mut plain, link.at, link.end);
@@ -426,103 +587,184 @@ impl<'l, 't> Clauses<'l, 't> {
         }
         let ends = CLAUSE_END.all(&plain).filter_map(|found| found.get(0));
         let ends = ends.map(|all| (all.start(), all.end())).collect();
-        let first = of.links.iter().min_by_key(|link| link.at).copied();
-        let opener = first.filter(|link| {
-            let before = of.text.get(..link.at);
-            before.is_some_and(|before| OPENING.is_match(before))
-        });
         Self {
             of,
             plain,
             ends,
-            opener,
+            opens: Self::opens(of),
         }
     }
 
-    /// Whose relationship toward the document at `target` the line states
-    /// with the type that `name` matches, when it states one: the name starts
-    /// a clause, or follows only its subject, is not denied or asked, and a
-    /// link to the target follows in the clause with only other links and
-    /// joining words between.
+    /// What the paragraph opens with: its first link, when only the marker
+    /// of a list entry, the pipe of a table, or emphasis stands before it.
+    /// An embedded file is no link.
+    fn opens(of: &Paragraph<'_>) -> Opens {
+        let links = ANY_LINK.all(&of.text).filter_map(|found| found.get(0));
+        let first = links
+            .filter(|all| !all.as_str().starts_with('!'))
+            .map(|all| all.start());
+        let first = first.min().filter(|&at| {
+            let before = of.text.get(..at);
+            before.is_some_and(|before| OPENING.is_match(before))
+        });
+        let Some(first) = first else {
+            return Opens::Text;
+        };
+        let is_at = |link: &&Linked| link.at == first;
+        if let Some(link) = of.links.iter().find(is_at) {
+            return Opens::Doc(*link);
+        }
+        if of.own.iter().any(|link| link.at == first) {
+            return Opens::Text;
+        }
+        Opens::Unknown
+    }
+
+    /// Whose relationship toward the document at `target` the paragraph
+    /// states with the type that `name` matches, when it states one, and the
+    /// bytes of the text that its clause is: the name starts a clause, or
+    /// follows only its subject, is not denied or asked, and a link to the
+    /// target follows in the clause with only other links and joining words
+    /// between.
     ///
-    /// The subject is the document where the line is: its title, as `titled`
+    /// The subject is the document where the line is: its name, as `titled`
     /// has it, or no subject at all. A pronoun ("it", "this rule") is the
-    /// page or the last document that the line links before it, which of
-    /// them cannot be told, and the page when it links none before. In a line that opens with a link to another
-    /// document, a name without a subject is of that document, also where
-    /// the link itself is all that stands before the name.
-    fn states(&self, name: &Pattern, titled: Option<&Pattern>, target: NodeIndex) -> Option<By> {
+    /// page or the last document that the paragraph links before it, which
+    /// of them cannot be told, and the page when it links none before. In a
+    /// paragraph that opens with a link to another document, a name without
+    /// a subject is of that document, also where the link itself is all that
+    /// stands before the name. In one that opens with a link to no document
+    /// that may be seen, a name without a subject states nothing, and so
+    /// does a pronoun with no link to a document before it. "Which" is the
+    /// document linked right before it.
+    fn states(
+        &self,
+        name: &Pattern,
+        titled: Option<&Pattern>,
+        target: NodeIndex,
+    ) -> Option<(By, usize, usize)> {
         let plain = self.plain.as_str();
         let part = |from: usize, to: usize| plain.get(from..to).unwrap_or_default();
         let found = name.all(plain).filter_map(|found| found.get(0));
         let mut found = found.map(|all| (all.start(), all.end()));
         found.find_map(|(start, end)| {
-            let before = self.ends.iter().filter(|e| e.1 <= start);
-            let before = before.map(|e| e.1).max().unwrap_or(0);
-            // A label ("Flows to: ...") names the relationship for what
-            // follows it; any other colon starts a new clause.
-            let labels = LABEL.all(part(0, start)).filter_map(|label| label.get(0));
-            let from = labels.map(|label| label.end()).fold(before, usize::max);
             let after = self.ends.iter().filter(|e| e.0 >= end);
             let to = after.map(|e| e.0).min().unwrap_or(plain.len());
-            // A denial before a colon still governs what follows it, and a
-            // question states nothing.
-            let asked = plain.as_bytes().get(to) == Some(&b'?');
-            if asked || NEGATION.is_match(part(before, start)) {
+            // A question states nothing.
+            if plain.as_bytes().get(to) == Some(&b'?') {
                 return None;
             }
-            let by = self.subject(part(from, start), from, start, titled)?;
+            let (by, first) = self.whose(start, titled)?;
             let links = self.of.links.iter();
             let mut objects = links.filter(|l| l.node == target && l.at >= end && l.at < to);
             let stated = objects.any(|link| {
                 let gap = part(end, link.at).replace(LINK, " ");
                 OBJECT_GAP.is_match(&ASIDE.replace(&gap, " "))
             });
-            stated.then_some(by)
+            let space = part(first, start).len() - part(first, start).trim_start().len();
+            stated.then_some((by, first + space, to))
         })
     }
 
-    /// Whose relationship a name states that follows `lead` in its clause,
-    /// which is the bytes `from` to `start` of the line.
-    fn subject(
-        &self,
-        lead: &str,
-        from: usize,
-        start: usize,
-        titled: Option<&Pattern>,
-    ) -> Option<By> {
-        let read = |text: &str| {
-            let text = LEAD_MARKS.replace(text, " ");
-            SPACES.replace(&text, " ").trim_start().to_lowercase()
-        };
-        let words = read(lead);
-        if titled.is_some_and(|titled| titled.is_match(&words)) {
-            return Some(By::Page);
+    /// Whose relationship a name states that is at the byte `start` of the
+    /// paragraph, and where its clause starts; none when it is denied, or of
+    /// something that is no document.
+    fn whose(&self, start: usize, titled: Option<&Pattern>) -> Option<(By, usize)> {
+        let plain = self.plain.as_str();
+        let part = |from: usize, to: usize| plain.get(from..to).unwrap_or_default();
+        if let Some(which) = WHICH.all(part(0, start)).next() {
+            let at = which.get(0)?.start();
+            return Some((self.which(at)?, at));
         }
+        let clause = |at: usize| {
+            let before = self.ends.iter().filter(|e| e.1 <= at);
+            before.map(|e| e.1).max().unwrap_or(0)
+        };
+        let before = clause(start);
+        // A label ("Flows to: ...") names the relationship for what follows
+        // it; any other colon starts a new clause.
+        let labels = LABEL.all(part(0, start)).filter_map(|label| label.get(0));
+        let labels: Vec<usize> = labels.map(|label| label.end()).collect();
+        let from = labels.iter().copied().fold(before, usize::max);
+        // The name of the document may have in it what ends a clause or a
+        // label, so it is looked for from every place where one ends.
+        let places = self.ends.iter().map(|e| e.1).chain(labels.iter().copied());
+        let mut places = places.chain([0]).filter(|&at| at <= start);
+        let named =
+            titled.and_then(|titled| places.find(|&at| titled.is_match(&lead(part(at, start)))));
+        // A denial before a colon still governs what follows it. A word of
+        // the name denies nothing.
+        let denied = named.map_or_else(|| part(before, start), |at| part(clause(at), at));
+        if NEGATION.is_match(denied) {
+            return None;
+        }
+        match named {
+            Some(at) => Some((By::Page, at)),
+            None => Some((self.subject(part(from, start), from, start)?, before)),
+        }
+    }
+
+    /// Whose relationship a clause states whose subject is the "which" at
+    /// the byte `at`: the document that is linked right before it, with only
+    /// a comma, whitespace, closing emphasis, or a closing parenthesis
+    /// between. Without such a link, "which" is something that is no
+    /// document, and nothing is stated.
+    fn which(&self, at: usize) -> Option<By> {
+        let right_before = |links: &[Linked]| {
+            let before = links.iter().filter(|link| link.end <= at);
+            let nearest = before.max_by_key(|link| link.end).copied();
+            nearest.filter(|link| {
+                let between = self.plain.get(link.end..at);
+                between.is_some_and(|between| WHICH_GAP.is_match(between))
+            })
+        };
+        if let Some(link) = right_before(&self.of.links) {
+            return Some(By::Named(link.node));
+        }
+        right_before(&self.of.own).map(|_| By::Page)
+    }
+
+    /// Whose relationship a name states that follows `text` in its clause,
+    /// which is the bytes `from` to `start` of the paragraph and not the name
+    /// of the document.
+    fn subject(&self, text: &str, from: usize, start: usize) -> Option<By> {
+        let words = lead(text);
         if PRONOUN.is_match(&words) {
-            // It may mean the nearest document that the line links before
-            // it. A link to a document that may not be seen is none of the
-            // links.
+            // It may mean the nearest document that the paragraph links
+            // before it. A link to a document that may not be seen is none
+            // of the links.
             let before = self.of.links.iter().filter(|link| link.end <= start);
-            let nearest = before.max_by_key(|link| link.end);
-            return Some(nearest.map_or(By::Page, |link| By::Either(link.node)));
+            return match (before.max_by_key(|link| link.end), self.opens) {
+                (Some(link), _) => Some(By::Either(link.node)),
+                // The paragraph is about something that is no document, and
+                // so is the pronoun.
+                (None, Opens::Unknown) => None,
+                (None, _) => Some(By::Page),
+            };
         }
         if AUXILIARIES.is_match(&words) {
-            return Some(self.opener.map_or(By::Page, |link| By::Named(link.node)));
+            return match self.opens {
+                Opens::Text => Some(By::Page),
+                Opens::Doc(link) => Some(By::Named(link.node)),
+                Opens::Unknown => None,
+            };
         }
-        let opener = self.opener?;
+        let Opens::Doc(opener) = self.opens else {
+            return None;
+        };
         // The link is all of the lead: "[[ledger]] flows to".
         let plain = self.plain.as_str();
         let ahead = plain.get(from..opener.at).filter(|_| opener.end <= start)?;
         let behind = plain.get(opener.end..start)?;
-        let only = read(ahead).is_empty() && AUXILIARIES.is_match(&read(behind));
+        let only = lead(ahead).is_empty() && AUXILIARIES.is_match(&lead(behind));
         only.then_some(By::Named(opener.node))
     }
 }
 
 /// For whose relationship each statement is, and each target: the types
-/// that are stated, each with its first line.
-type Stated<'l, 't> = BTreeMap<(By, NodeIndex), Vec<(&'l String, &'l Line<'t>)>>;
+/// that are stated, each as its place among those of the reader, with the
+/// first line of its sentence and the lines of the sentence.
+type Stated = BTreeMap<(By, NodeIndex), Vec<(usize, (usize, String))>>;
 
 /// A conflict with what it is ordered by.
 struct Found {
@@ -551,28 +793,26 @@ struct Reader<'a> {
     beside: &'a Beside,
     /// What each linked document states, made when first asked for.
     evidence: HashMap<NodeIndex, Evidence>,
-    /// The relationship types that the graph knows, each with how a sentence
-    /// has it.
-    types: Vec<(String, Pattern)>,
+    /// The relationship types that the graph knows, those together that a
+    /// sentence has in the same words.
+    types: Vec<Alike>,
+    /// Whether a relationship that does not hold at the instant is declared.
+    include_expired: bool,
 }
 
 impl<'a> Reader<'a> {
-    fn new(graph: &'a Graph, texts: &'a Texts, beside: &'a Beside) -> Self {
+    fn new(graph: &'a Graph, texts: &'a Texts, beside: &'a Beside, include_expired: bool) -> Self {
         let sections = texts.docs().iter();
         let sections =
             sections.filter_map(|(id, sections)| Some((graph.node(id).ok()?, sections.as_slice())));
-        let types: BTreeSet<String> = graph.types().into_iter().map(kebab).collect();
-        let types = types.into_iter();
         Self {
             graph,
             links: Links::new(graph),
             sections: sections.collect(),
             beside,
             evidence: HashMap::new(),
-            types: types
-                .filter_map(|name| Some((phrase(&name)?, name)))
-                .map(|(pattern, name)| (name, pattern))
-                .collect(),
+            types: alike(graph.types().into_iter().map(kebab)),
+            include_expired,
         }
     }
 
@@ -600,6 +840,34 @@ impl<'a> Reader<'a> {
         });
     }
 
+    /// The paragraph of `lines` of the document at `node`, when it links
+    /// another document.
+    fn paragraph<'t>(&self, node: NodeIndex, lines: &[(usize, &'t str)]) -> Option<Paragraph<'t>> {
+        if !lines.iter().any(|(_, line)| line.contains('[')) {
+            return None;
+        }
+        let mut text = String::new();
+        let mut starts = Vec::new();
+        for &(number, line) in lines {
+            if starts.is_empty() {
+                text.push_str(line);
+                starts.push((0, number, line));
+                continue;
+            }
+            text.push('\n');
+            starts.push((text.len(), number, line));
+            text.push_str(&QUOTE.replace(line, ""));
+        }
+        let all = self.links.every(&text, node).into_iter();
+        let (own, others): (Vec<Linked>, Vec<Linked>) = all.partition(|link| link.node == node);
+        (!others.is_empty()).then_some(Paragraph {
+            text,
+            lines: starts,
+            links: others,
+            own,
+        })
+    }
+
     /// The conflicts in the document at `node`, of every kind.
     fn read(&mut self, node: NodeIndex) -> Read {
         let Some(doc) = self.graph.at_node(node) else {
@@ -613,8 +881,12 @@ impl<'a> Reader<'a> {
         let numbered = sections.iter();
         let numbered = numbered.flat_map(|s| (s.start_line..).zip(s.text.split('\n')));
         let numbered: Vec<(usize, &str)> = numbered.collect();
-        let prose = prose_lines(numbered.iter().copied()).into_iter();
-        let linking = prose.filter(|line| line.text.contains('['));
+        let prose = prose_lines(numbered.iter().copied());
+        let joined = paragraphs(&prose).into_iter();
+        let joined: Vec<Paragraph<'_>> = joined
+            .filter_map(|lines| self.paragraph(node, &lines))
+            .collect();
+        let linking = prose.iter().filter(|line| line.text.contains('['));
         let linking = linking.map(|line| Line {
             number: line.line,
             text: line.text,
@@ -623,7 +895,7 @@ impl<'a> Reader<'a> {
         let linking: Vec<Line<'_>> = linking.filter(|line| !line.links.is_empty()).collect();
         let cited = web_addresses(self.beside.citations(&doc.id));
         let mut found = self.unstated(&doc.id, &numbered, &linking, &cited);
-        found.extend(self.undeclared(node, &linking));
+        found.extend(self.undeclared(node, &joined));
         let node_of = |id: &Option<DocId>| id.as_ref().and_then(|id| self.graph.node(id).ok());
         let found = found.into_iter().map(|conflict| Found {
             other: node_of(&conflict.about).or_else(|| {
@@ -648,7 +920,7 @@ impl<'a> Reader<'a> {
         id: &DocId,
         numbered: &[(usize, &str)],
         linking: &[Line<'_>],
-        cited: &[String],
+        cited: &[Address],
     ) -> Vec<Conflict> {
         let mut defined: Option<HashMap<String, String>> = None;
         let mut headed: Option<HashMap<usize, Vec<String>>> = None;
@@ -692,6 +964,7 @@ impl<'a> Reader<'a> {
                 sources: self.graph.ids(sources.iter().copied()),
                 outside,
                 edge_type: None,
+                alike: Vec::new(),
                 about: None,
                 candidates: Vec::new(),
                 declared: Vec::new(),
@@ -714,41 +987,45 @@ impl<'a> Reader<'a> {
 
     /// The relationships that the text of the document at `node` states and
     /// no document that the statement may be about declares.
-    fn undeclared(&self, node: NodeIndex, linking: &[Line<'_>]) -> Vec<Conflict> {
+    fn undeclared(&self, node: NodeIndex, joined: &[Paragraph<'_>]) -> Vec<Conflict> {
         let Some(doc) = self.graph.at_node(node).filter(|_| !self.types.is_empty()) else {
             return Vec::new();
         };
-        let titled = titled(doc.title.as_deref());
-        let clauses: Vec<Clauses<'_, '_>> = linking.iter().map(Clauses::new).collect();
+        // The name that every answer has for the document: its title, or
+        // the name of its file.
+        let titled = titled(doc.name());
+        let clauses: Vec<Clauses<'_, '_>> = joined.iter().map(Clauses::new).collect();
         // For each document a statement is about, and each target, the first
-        // line that states each type.
-        let mut stated: Stated<'_, '_> = BTreeMap::new();
-        for line in &clauses {
+        // sentence that states each type.
+        let mut stated: Stated = BTreeMap::new();
+        for paragraph in &clauses {
             let mut seen = HashSet::new();
-            let targets = line.of.links.iter().map(|link| link.node);
+            let targets = paragraph.of.links.iter().map(|link| link.node);
             let targets = targets.filter(|&to| seen.insert(to));
-            let named = targets.flat_map(|to| self.types.iter().map(move |named| (to, named)));
-            let read = named.filter_map(|(target, (name, pattern))| {
-                let by = match line.states(pattern, titled.as_ref(), target)? {
+            let named = targets.flat_map(|to| (0..self.types.len()).map(move |alike| (to, alike)));
+            let read = named.filter_map(|(target, alike)| {
+                let pattern = &self.types.get(alike)?.pattern;
+                let (by, from, to) = paragraph.states(pattern, titled.as_ref(), target)?;
+                let by = match by {
                     // What a document is to itself states nothing.
                     By::Named(named) if named == target => return None,
                     // The target is not what the pronoun may mean.
                     By::Either(named) if named == target => By::Page,
                     by => by,
                 };
-                Some(((by, target), name))
+                Some(((by, target), alike, paragraph.of.lines(from, to)))
             });
-            for (of, name) in read {
+            for (of, alike, lines) in read {
                 let types = stated.entry(of).or_default();
-                let known = types.iter().any(|(known, _)| *known == name);
-                types.extend((!known).then_some((name, line.of)));
+                let known = types.iter().any(|(known, _)| *known == alike);
+                types.extend((!known).then_some((alike, lines)));
             }
         }
-        let found = stated.into_iter().filter_map(|((by, target), types)| {
-            // Two types for one target state nothing.
-            let [(name, line)] = types[..] else {
-                return None;
-            };
+        let found = stated.into_iter().filter_map(|((by, target), mut types)| {
+            // Two types for one target state nothing. Types that a sentence
+            // has in the same words are one.
+            let (alike, (line, text)) = types.pop().filter(|_| types.is_empty())?;
+            let group = &self.types.get(alike)?.names;
             // The documents that the statement may be about. It is borne
             // out when one of them declares the type, so what they declare
             // is taken together.
@@ -757,12 +1034,14 @@ impl<'a> Reader<'a> {
                 By::Named(named) => (Some(named), vec![named]),
                 By::Either(named) => (None, vec![node, named]),
             };
-            let declared = candidates.iter();
-            let declared = declared.flat_map(|&from| self.graph.declared(from, target));
-            let declared: BTreeSet<String> = declared.map(|t| kebab(&t)).collect();
+            let declared = candidates.iter().flat_map(|&from| {
+                let types = self.graph.declared_at(from, target, self.include_expired);
+                types.into_iter().map(|declared| kebab(&declared))
+            });
+            let declared: BTreeSet<String> = declared.collect();
             // The most general type is borne out by any relationship.
-            let general = name == GENERAL && !declared.is_empty();
-            if general || declared.contains(name) {
+            let general = group.iter().any(|name| name == GENERAL) && !declared.is_empty();
+            if general || group.iter().any(|name| declared.contains(name)) {
                 return None;
             }
             let kind = if declared.is_empty() {
@@ -771,16 +1050,18 @@ impl<'a> Reader<'a> {
                 ConflictKind::RelationshipDiffers
             };
             let id_of = |node| self.graph.at_node(node).map(|doc| doc.id.clone());
+            let (first, rest) = group.split_first()?;
             Some(Conflict {
                 kind,
                 id: Some(doc.id.clone()),
                 docs: Vec::new(),
-                line: Some(line.number),
-                text: line.text.trim().to_string(),
+                line: Some(line),
+                text,
                 missing: Vec::new(),
                 sources: Vec::new(),
                 outside: Vec::new(),
-                edge_type: Some(name.clone()),
+                edge_type: Some(first.clone()),
+                alike: rest.to_vec(),
                 about: about.and_then(id_of),
                 candidates: match by {
                     By::Either(_) => self.graph.ids(candidates),
@@ -797,23 +1078,35 @@ impl<'a> Reader<'a> {
 /// Where the web addresses that a document cites and those that its text
 /// links differ, each with its kind. A document that cites none is asked
 /// nothing.
-fn mismatched(numbered: &[(usize, &str)], cited: &[String]) -> Vec<(ConflictKind, String)> {
+fn mismatched(numbered: &[(usize, &str)], cited: &[Address]) -> Vec<(ConflictKind, String)> {
     if cited.is_empty() {
         return Vec::new();
     }
-    // The Relationships section mirrors the frontmatter; the rest, a
-    // Citations section too, is the text.
-    let mut mirror = false;
+    // The Relationships section mirrors the frontmatter, down to the next
+    // heading of its level or above; the rest, a Citations section too, is
+    // the text. A line of fenced code is no heading.
+    let (mut fenced, mut mirror) = (false, 0);
     let text = numbered.iter().map(|&(_, text)| text).filter(|text| {
-        if let Some(heading) = HEADING_NAME.all(text).next() {
-            mirror = &heading[1] == "Relationships";
+        if FENCE.is_match(text) {
+            fenced = !fenced;
+            return mirror == 0;
         }
-        !mirror
+        if let Some(heading) = HEADING.all(text).next().filter(|_| !fenced) {
+            let level = heading[1].len();
+            if heading[2].trim() == "Relationships" {
+                mirror = level;
+            } else if level <= mirror {
+                mirror = 0;
+            }
+        }
+        mirror == 0
     });
     let linked = text_urls(text);
-    let unlinked = cited.iter().filter(|url| !linked.contains(url));
-    let unlinked = unlinked.map(|url| (ConflictKind::CitationNotLinked, url.clone()));
-    let unlisted = linked.iter().filter(|url| !cited.contains(url));
+    let unlinked = cited.iter().filter(|url| !linked.contains(&url.read));
+    let unlinked = unlinked.map(|url| (ConflictKind::CitationNotLinked, url.whole.clone()));
+    let unlisted = linked
+        .iter()
+        .filter(|url| !cited.iter().any(|c| c.read == **url));
     let unlisted = unlisted.map(|url| (ConflictKind::CitationNotListed, url.clone()));
     unlinked.chain(unlisted).collect()
 }
@@ -824,7 +1117,7 @@ impl Graph {
     /// citations follow, one for each kind and web address with the documents
     /// it is a conflict of, by kind, then by address.
     pub fn conflicts(&self, texts: &Texts, beside: &Beside, query: &ConflictQuery) -> Conflicts {
-        let mut reader = Reader::new(self, texts, beside);
+        let mut reader = Reader::new(self, texts, beside, query.include_expired);
         let holds =
             |node: NodeIndex| query.include_expired || self.stands(node) == Standing::Current;
         let asked: Option<HashSet<&DocId>> = query.ids.as_ref().map(|ids| ids.iter().collect());
@@ -869,6 +1162,7 @@ impl Graph {
                 sources: Vec::new(),
                 outside: Vec::new(),
                 edge_type: None,
+                alike: Vec::new(),
                 about: None,
                 candidates: Vec::new(),
                 declared: Vec::new(),
@@ -913,12 +1207,12 @@ mod tests {
     fn every_pattern_can_be_read() {
         let all = [
             &URL,
-            &WEB,
             &FENCE,
             &INLINE_CODE,
             &COMMENT,
             &HEADING,
-            &HEADING_NAME,
+            &LIST_ENTRY,
+            &QUOTE,
             &ISO_DATE,
             &TAG,
             &TAG_ENTRY,
@@ -933,13 +1227,23 @@ mod tests {
             &ANY_LINK,
             &PRONOUN,
             &AUXILIARIES,
+            &WHICH,
+            &WHICH_GAP,
             &OPENING,
         ];
         assert!(all.iter().all(|pattern| pattern.is_readable()));
-        assert!(titled(Some("Dry (Scrape) Cleaning+")).is_some_and(|p| p.is_readable()));
-        assert!(titled(None).is_none() && titled(Some("  ")).is_none());
+        for name in [
+            "Dry (Scrape) Cleaning+",
+            "Pattern: Retry",
+            "a|b [c] \\d",
+            "C++ ^$ {2}.",
+        ] {
+            assert!(titled(name).is_some_and(|p| p.is_readable()), "{name}");
+        }
+        assert!(titled("").is_none() && titled("  ").is_none() && titled("(*)").is_none());
         for name in ["flows-to", "bounded-by", "farm:breeds_with", "uses"] {
-            assert!(phrase(name).is_some_and(|p| p.is_readable()), "{name}");
+            let read = phrase(name).map(|source| Pattern::new(&source));
+            assert!(read.is_some_and(|p| p.is_readable()), "{name}");
         }
         assert!(phrase("x-2").is_none() && phrase("farm:").is_none());
     }
@@ -959,7 +1263,10 @@ mod tests {
 
     #[test]
     fn a_type_is_read_in_any_inflection_and_not_in_the_passive() {
-        let reads = |name: &str, text: &str| phrase(name).is_some_and(|p| p.is_match(text));
+        let reads = |name: &str, text: &str| {
+            let read = phrase(name).map(|source| Pattern::new(&source));
+            read.is_some_and(|p| p.is_match(text))
+        };
         for text in ["flows to", "Flowing to", "flow to", "flowed-to"] {
             assert!(reads("flows-to", text), "{text}");
         }
@@ -968,6 +1275,47 @@ mod tests {
         }
         assert!(!reads("supersedes", "superseded by") && !reads("flows-to", "overflows to"));
         assert!(reads("bounded-by", "bound by") && reads("farm:BoundedBy", "boundedby"));
+    }
+
+    #[test]
+    fn types_that_a_sentence_has_in_the_same_words_are_together() {
+        let names = [
+            "uses",
+            "relates-to",
+            "farm:uses",
+            "x-2",
+            "related-to",
+            "flows-to",
+        ];
+        let groups = alike(names.iter().map(ToString::to_string));
+        let groups: Vec<Vec<&str>> = groups
+            .iter()
+            .map(|group| group.names.iter().map(String::as_str).collect())
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                vec!["farm:uses", "uses"],
+                vec!["flows-to"],
+                vec!["related-to", "relates-to"]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_paragraph_is_lines_that_follow_each_other_in_one_block() {
+        let joined = |text: &str| {
+            let lines = prose_lines((1..).zip(text.split('\n')));
+            let all = paragraphs(&lines).into_iter();
+            all.map(|lines| lines.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(joined("a\nb\n\nc"), [2, 1]);
+        // A line right after a list entry belongs to it, set in or not.
+        assert_eq!(joined("a\n- b\n  c\nd\n- e\n\n  f"), [1, 3, 1, 1]);
+        assert_eq!(joined("> a\n> b\nc\n| d |\n| e |\nf"), [2, 1, 1, 1, 1]);
+        assert_eq!(joined("> - a\n>   b\n> c\n1. d\n\te"), [3, 2]);
+        assert_eq!(joined("> a\n>\n> b\n> c\n> \n>d"), [1, 1, 2, 1, 1]);
+        assert_eq!(joined("a\n# B\nc\n```\nd\n```\ne"), [1, 1, 1]);
     }
 
     #[test]
@@ -999,7 +1347,13 @@ mod tests {
         assert_eq!(defined.len(), 2);
         assert_eq!(defined["S3"], "https://example.test/prices");
         assert_eq!(defined["P-S23"], "https://example.test/console");
-        let listed = ["https://example.test/console".to_string()];
+        let listed = web_addresses(&[Citation {
+            url: "HTTPS://example.test/console".to_string(),
+            title: None,
+            role: None,
+            citation_type: None,
+            relevance: None,
+        }]);
         let defined = outside_sources(&lines, &listed);
         assert_eq!(defined.keys().collect::<Vec<_>>(), ["P-S23"]);
     }

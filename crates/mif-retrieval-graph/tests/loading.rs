@@ -197,7 +197,8 @@ mod loading {
     /// it, and 3, which does not. It says that it uses 2, and cites a page.
     /// A line of document 4 opens with a link to 2 and says that it uses 3,
     /// and a line of document 5 links 2 and then says that "it" uses 3,
-    /// which may be said of 5 or of 2.
+    /// which may be said of 5 or of 2. Document 6 links 2 and says "which
+    /// uses" 3, which is said of 2.
     #[test]
     fn a_document_out_of_scope_is_no_source_and_no_target_of_a_conflict() {
         use ConflictKind::{CitationNotLinked, Figure, RelationshipNotDeclared};
@@ -223,7 +224,8 @@ mod loading {
         let three = text(3, "Nothing is costed here.", vec![edge(3, "uses", 1, 0)]);
         let four = text(4, "- [x](/d2.md): a store. Uses [y](/d3.md).", Vec::new());
         let five = text(5, "See [x](/d2.md). It uses [y](/d3.md).", Vec::new());
-        let index = index("conflicts", &[one, two, three, four, five]);
+        let six = text(6, "See [x](/d2.md), which uses [y](/d3.md).", Vec::new());
+        let index = index("conflicts", &[one, two, three, four, five, six]);
         let found = |scopes: &[&str]| {
             let graph = load(&index, scopes, "2026-06-01");
             let texts = Texts::load(&index, &who(&ALL)).unwrap();
@@ -259,25 +261,28 @@ mod loading {
                 // In 5, "it" is 5 or 2, the last document linked before
                 // it, and neither declares it: both are named.
                 undeclared(5, Some(id(2)), 3),
+                // In 6, "which" is 2.
+                undeclared(6, Some(id(2)), 3),
                 (CitationNotLinked, vec![id(1)], vec![], None, None),
             ]
         );
         // The one that states the cost cannot be seen: it is no source, the
         // link to it is no link, and nothing is stated toward it. The line
-        // of 4 that opens with a link to it is read as one that opens with
-        // none: it is about 4, and the hidden one is not named. In 5 no
-        // link that can be seen comes before "it", which is then 5 alone.
+        // of 4 opens with a link to it, so what the line is about is not
+        // known: it states nothing, 4 is not blamed, and the hidden one is
+        // not named. In 5 no link that can be seen comes before "it", which
+        // is then 5 alone. In 6 "which" is something that cannot be seen:
+        // nothing is stated, and 6 is not blamed.
         assert_eq!(
             listed(&ALL[..1]),
             [
                 (Figure, vec![id(1)], vec![id(3)], None, None),
-                undeclared(4, None, 3),
                 undeclared(5, None, 3),
                 (CitationNotLinked, vec![id(1)], vec![], None, None),
             ]
         );
         let (all, local) = (found(&ALL), found(&ALL[..1]));
-        assert_eq!((all.documents, local.documents), (5, 4));
+        assert_eq!((all.documents, local.documents), (6, 5));
         let local = serde_json::to_string(&local).unwrap();
         assert!(
             !local.contains(id(2).as_str()) && !local.contains("d2.md\""),
@@ -286,7 +291,7 @@ mod loading {
         // Nor are its summary and citations loaded, or its own conflicts found.
         let cited = index.cited(&who(&ALL[..1])).unwrap();
         let ids: Vec<DocId> = cited.into_iter().map(|doc| doc.id).collect();
-        assert_eq!(ids, [id(1), id(3), id(4), id(5)]);
+        assert_eq!(ids, [id(1), id(3), id(4), id(5), id(6)]);
         let other = found(&ALL[1..]);
         assert_eq!((other.documents, other.lines, other.total), (1, 0, 0));
     }
