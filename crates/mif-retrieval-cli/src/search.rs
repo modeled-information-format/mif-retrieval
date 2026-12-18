@@ -75,9 +75,6 @@ struct Answer {
     as_of: Instant,
     /// Whether relationships between documents took part.
     graph: bool,
-    /// Whether the index has what the question states; the documents are only
-    /// the nearest there are when it does not.
-    supported: bool,
     /// Whether the best are in the order of a reranker.
     reranked: bool,
     /// Why they are not, when they should be.
@@ -166,7 +163,6 @@ fn answer(
     Ok(Answer {
         as_of: found.as_of,
         graph: found.graph.is_some(),
-        supported: !found.unsupported,
         reranked: found.reranked == Reranked::Yes,
         rerank_problem: match found.reranked {
             Reranked::Failed(problem) => Some(problem),
@@ -185,9 +181,6 @@ fn describe(answer: &Answer) -> String {
     );
     if let Some(problem) = &answer.rerank_problem {
         let _ = writeln!(out, "Not reranked: {problem}");
-    }
-    if !answer.supported {
-        out.push_str("The index does not have what the question states. The nearest are:\n");
     }
     for (place, document) in (1..).zip(&answer.documents) {
         let title = document.title.as_deref().unwrap_or(&document.id);

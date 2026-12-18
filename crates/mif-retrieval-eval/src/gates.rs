@@ -18,6 +18,9 @@ pub const PATHS: f64 = 0.8;
 /// The least share of unanswerable questions that are said to be so, and the
 /// largest of the others.
 pub const ABSTENTION: (f64, f64) = (0.8, 0.02);
+/// The least share of the documents that a question names that the facts of
+/// its answer are of (D64).
+pub const NAMED: f64 = 0.8;
 /// How many times as long as arm 4 the default may take.
 const SLOWER: f64 = 1.5;
 /// The arm of phase 0 that it replaces.

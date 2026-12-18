@@ -350,10 +350,7 @@ mod tools {
         let engine = quiet(&file);
         let question = json!({"query": "What conflicts with Dry Scrape Cleaning?", "limit": 50});
         let body = call(&engine, "search", question).unwrap();
-        assert_eq!(
-            (&body["mode"], &body["supported"]),
-            (&json!("graph"), &json!(true))
-        );
+        assert_eq!(body["mode"], "graph");
         let results = body["untrusted"]["results"].as_array().unwrap();
         let titled = |title: &str| results.iter().find(|r| r["title"] == title).unwrap();
         let rule = titled("Dry Scrape Cleaning");
@@ -373,9 +370,10 @@ mod tools {
         );
     }
 
-    /// Abstention: the index has both documents, and nothing that does both.
+    /// D64: the index has both documents, and nothing that does both. The
+    /// answer says what is declared, and gives no verdict.
     #[test]
-    fn a_question_that_states_what_is_not_there_is_not_supported() {
+    fn a_question_has_the_facts_of_what_it_names_and_no_verdict() {
         let file = index("abstention").unwrap();
         let events = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&events);
@@ -385,14 +383,29 @@ mod tools {
         .unwrap();
         let ask = |query: &str| call(&engine, "search", json!({"query": query})).unwrap();
         let body = ask("Which plot grows Rosewater Tomato and uses Pod Threshing?");
-        assert_eq!(body["supported"], false);
-        assert_eq!(body["reason"], "insufficient-evidence");
+        assert!(body.get("supported").is_none() && body.get("reason").is_none());
         assert!(!body["untrusted"]["results"].as_array().unwrap().is_empty());
-        let body = ask("Which plot grows Rosewater Tomato?");
+        let facts = &body["untrusted"]["question"];
+        let titles: Vec<&str> = facts["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, ["Rosewater Tomato", "Pod Threshing"]);
+        let pair = &facts["pairs"][0];
         assert_eq!(
-            (&body["supported"], &body["reason"]),
-            (&json!(true), &Value::Null)
+            (&pair["declared"], &pair["shared"]),
+            (&json!([]), &json!(0))
         );
+        let uses = json!({"type": "uses", "declares": 1, "declared_by": 2});
+        let counts = facts["names"][1]["relationships"].as_array().unwrap();
+        assert!(counts.contains(&uses));
+        let body = ask("Which plot grows Rosewater Tomato?");
+        let facts = &body["untrusted"]["question"];
+        assert!(facts["pairs"].is_null());
+        let asked = ask("What is a plot?");
+        assert!(asked["untrusted"].get("question").is_none());
         let outcomes: Vec<bool> = events
             .lock()
             .unwrap()
@@ -402,7 +415,7 @@ mod tools {
                 _ => None,
             })
             .collect();
-        assert_eq!(outcomes, [true, false]);
+        assert_eq!(outcomes, [true, false, false]);
     }
 
     /// Counts ten tokens for each word, so that few documents fit.

@@ -16,7 +16,7 @@ use rmcp::transport::TokioChildProcess;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::gates::{ABSTENTION, EVIDENCE, LATENCY, PATHS};
+use crate::gates::{EVIDENCE, LATENCY, NAMED, PATHS};
 use crate::stats::{count, mean, percentile};
 use crate::{EvalError, GoldItem, RunReport};
 
@@ -83,10 +83,16 @@ struct Shown {
     calls: usize,
     /// The share of the evidence in the answer, of a question that has one.
     evidence: Vec<f64>,
-    /// Whether a question without an answer was said to have none.
-    abstained: Vec<f64>,
-    /// The same, of a question with one.
-    mistaken: Vec<f64>,
+    /// The share of the documents that a question names that the answer's
+    /// facts are of.
+    named: Vec<f64>,
+    /// Whether the facts show every relationship of the gold path that one
+    /// of their documents has.
+    facts: Vec<f64>,
+    /// Whether the facts of a question without an answer show that a
+    /// relationship it asks for is not declared. Reported, not held to a
+    /// threshold: a reader concludes, the server does not (D64).
+    gaps: Vec<f64>,
     /// Whether the graph tools show the relationships that answer a question.
     paths: Vec<f64>,
     /// Whether a line quoted from a document was found to be stated there.
@@ -228,12 +234,21 @@ async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<
     let start = Clock::now();
     let answer = client.call("search", arguments).await?;
     shown.searches.push(start.elapsed().as_secs_f64() * 1_000.0);
-    let abstained = f64::from(u8::from(answer["supported"] == false));
+    let facts = Facts::read(&answer["untrusted"]["question"]);
+    if !item.entities.is_empty() {
+        let named = item.entities.iter().filter(|link| facts.has(&link.target));
+        shown
+            .named
+            .push(count(named.count()) / count(item.entities.len()));
+    }
     if item.abstain {
-        shown.abstained.push(abstained);
+        shown.gaps.push(f64::from(u8::from(facts.shows_gap(item))));
         return Ok(answer);
     }
-    shown.mistaken.push(abstained);
+    let right = facts.shows_path(item);
+    shown
+        .facts
+        .extend(right.map(|right| f64::from(u8::from(right))));
     let gold: BTreeSet<String> = item.hops.iter().flatten().map(DocId::to_string).collect();
     let results = answer["untrusted"]["results"].as_array();
     let found: Vec<&Value> = results.into_iter().flatten().collect();
@@ -255,6 +270,74 @@ async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<
         }
     }
     Ok(answer)
+}
+
+/// What an answer says is declared of the documents that the question names.
+struct Facts {
+    /// By document and type: how many it declares, and how many are declared
+    /// to it.
+    counts: BTreeMap<String, BTreeMap<String, (u64, u64)>>,
+    /// How many documents are related to both of two named in a row.
+    shared: Vec<u64>,
+}
+
+impl Facts {
+    fn read(question: &Value) -> Self {
+        let of_type = |count: &Value| {
+            let number = |key: &str| count[key].as_u64().unwrap_or(0);
+            let name = count["type"].as_str()?.to_string();
+            Some((name, (number("declares"), number("declared_by"))))
+        };
+        let of_name = |name: &Value| {
+            let types = name["relationships"].as_array().into_iter().flatten();
+            let id = name["id"].as_str().unwrap_or_default().to_string();
+            (id, types.filter_map(of_type).collect())
+        };
+        let names = question["names"].as_array().into_iter().flatten();
+        let pairs = question["pairs"].as_array().into_iter().flatten();
+        Self {
+            counts: names.map(of_name).collect(),
+            shared: pairs.filter_map(|pair| pair["shared"].as_u64()).collect(),
+        }
+    }
+
+    fn has(&self, doc: &DocId) -> bool {
+        self.counts.contains_key(&doc.to_string())
+    }
+
+    /// How many relationships of the type the document declares, and how many
+    /// are declared to it; none when the facts are not of the document.
+    fn of(&self, doc: &DocId, edge_type: &str) -> Option<(u64, u64)> {
+        let types = self.counts.get(&doc.to_string())?;
+        Some(types.get(edge_type).copied().unwrap_or_default())
+    }
+
+    /// Whether the facts show each edge of the gold path at the ends that
+    /// they are of; none when they are of no end.
+    fn shows_path(&self, item: &GoldItem) -> Option<bool> {
+        let ends = item.path.iter().flat_map(|edge| {
+            let at_source = self.of(&edge.src, &edge.edge_type);
+            let at_target = self.of(&edge.dst, &edge.edge_type);
+            [
+                at_source.map(|(out, _)| out > 0),
+                at_target.map(|(_, into)| into > 0),
+            ]
+        });
+        let ends: Vec<bool> = ends.flatten().collect();
+        (!ends.is_empty()).then(|| ends.iter().all(|shown| *shown))
+    }
+
+    /// Whether the facts show that something the question asks for is not
+    /// declared: a named document has no relationship of a type asked, or no
+    /// document is related to both of two that are named.
+    fn shows_gap(&self, item: &GoldItem) -> bool {
+        let types: Vec<&str> = item.split_key.split('>').collect();
+        let lacks = |link: &crate::gold::EntityLink| {
+            let none = |edge_type: &&str| self.of(&link.target, edge_type) == Some((0, 0));
+            types.iter().any(none)
+        };
+        item.entities.iter().any(lacks) || self.shared.contains(&0)
+    }
 }
 
 /// A line with a figure in the text of a result, and the document it is from.
@@ -339,8 +422,7 @@ impl Shown {
                 line: format!("{what}: {mean:.3} of {} (at least {least})", values.len()),
             }
         };
-        let (least, most) = ABSTENTION;
-        let mistaken = mean(&self.mistaken);
+        let gaps = mean(&self.gaps);
         let p95 = percentile(&mut self.searches.clone(), 95);
         vec![
             Gate {
@@ -352,15 +434,22 @@ impl Shown {
             },
             share("evidence in the answer", &self.evidence, EVIDENCE),
             share(
-                "questions without an answer said to have none",
-                &self.abstained,
-                least,
+                "documents that a question names, in the facts of its answer",
+                &self.named,
+                NAMED,
+            ),
+            share(
+                "gold relationships of those documents, shown in the facts",
+                &self.facts,
+                1.0,
             ),
             Gate {
-                passed: !self.mistaken.is_empty() && mistaken <= most,
+                // Reported: it fails only when none was asked.
+                passed: !self.gaps.is_empty(),
                 line: format!(
-                    "questions with an answer said to have none: {mistaken:.3} of {} (at most {most})",
-                    self.mistaken.len()
+                    "questions without an answer whose facts show what is not declared: \
+                     {gaps:.3} of {} (reported; the server gives no verdict)",
+                    self.gaps.len()
                 ),
             },
             share("relationships shown by the graph tools", &self.paths, PATHS),
