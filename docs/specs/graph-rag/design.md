@@ -160,6 +160,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
 | D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive. The three baselines are recorded again: with whole sections and pages of 8,000 tokens less of a page is evidence and more of the evidence is in it (`eval/reports/whole-text.md`) | Owner, 2026-12-17 |
 | D57 | A search result shows the block that the passage it found is from, in whole lines, and a short section whole; the section and the document are read on request. Passages alone would be cut text: they are cut by size, and many start within a table or a sentence. Whole sections left room for few results | Owner, 2026-12-17 |
+| D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's vault (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
 
 ## Architecture
 
@@ -176,7 +177,7 @@ flowchart LR
     ST[("mif-retrieval-store: SQLite index")]
     GR["mif-retrieval-graph: traversal, PPR"]
     PL["mif-retrieval-pipeline: filter, hybrid, graph, fuse, rerank, assemble, claims"]
-    MCP["mif-retrieval-mcp: eight tools over stdio"]
+    MCP["mif-retrieval-mcp: ten tools over stdio"]
     EV["mif-retrieval-eval: gold set, arms, gates"]
     CLI["mif-retrieval-cli: the mif-retrieval binary"]
   end
@@ -801,6 +802,81 @@ at the query instant. Primitive semantics port the plugin's
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
 | `list_changes` | limit 50 (max 200) | Port of `changesBetween`: time, kind, from, to |
+| `trace_impact` | limit 25 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one" |
+
+**What other documents say of one** (D58; satisfies the owner's first question
+kind, impact). `trace_impact` answers "what does a change to this document
+touch, and where is there trouble with it already" with lines of other
+documents, each whole, with its line number, its heading, and, for a row of a
+table, the head of the table. It reads the text of every document the
+principal may see; the document itself and the versions it supersedes are not
+read.
+
+A line is about the document when it
+
+- **cites** it: it links the document (as `list_dependents` reads links), or
+- **names** it: it has the document's whole title of two words or more, or a
+  word of the title that has a digit, has four characters or more, and is in
+  no other document's title (an identifier such as `ADR-012`), between
+  characters that are not part of a word.
+
+A line **speaks of trouble** when one of its words, outside links, starts with one of: `risk`, `conflict`, `tension`, `violat`, `shadow`,
+`workaround`, `bypass`, `contradict`, `blocked`, `blocker`, `unresolved`,
+`breach`, `deviat`, `noncompl`, or is a form of `depart`, `departure`,
+`exception`, `gap`, or `waiver`; and the word
+before it is not `no`, `not`, `without`, `never`, `none`, or `nor`. It also
+does when one of those six is followed, within six words, by a form of
+`mention`, `name`, `cover`, or `address` (something is left out), and when it
+has `open question`. A word does not speak of trouble when the word after it
+is `none`, `no`, `not`, or `nil`, nor when it is in a cell of a table and the
+next cell that is not empty starts with one of those ("Conflict with the
+peak | None"). A line that links or has four or more other documents and
+identifiers (words of four characters or more with a letter and a digit) is
+about them all: whatever it says, it is no `conflict` and no
+`possible-conflict`. So is a line that repeats one of
+the document's own lines, four in five of its content stems being in that
+line: it is a `lists` line, as a log of changes to the document has them. A
+line that says its trouble in other words is a `states` line, not lost. These are
+English words, as the stop words of `check_claims` are; they are a constant of
+the graph crate. A line **tells** something when it has four or more content
+stems outside its links.
+
+The document's **own terms** are the words of four characters or more, and the
+pairs of such words next to each other in a line, outside links, that it has three times or
+more and that at most one document in 50 has (at most three documents in a
+small index), other documents than itself among them. A term weighs its count
+in the document times the natural logarithm of the number of documents over
+the number that have it. The 25 that weigh most count, ties by the term.
+
+| Kind | A line that | Order within the kind |
+|---|---|---|
+| `conflict` | cites or names the document and speaks of trouble | documents whose concept type is not `episodic` first, what holds before what happened; then citing before naming; then source path, line |
+| `possible-conflict` | does neither, has one of the document's own terms, and speaks of trouble | the sum of the weights of its terms, highest first; then source path, line |
+| `states` | cites or names it and tells something | as `conflict` |
+| `lists` | cites or names it and tells nothing more, or repeats a line of the document itself | as `conflict` |
+
+The kinds come in that order, so that what matters most is first. Lines of
+one kind with the same text are one entry, the first, with the other
+documents in `repeated_in`. A `possible-conflict` is a lead to read, not a
+finding: nothing but shared words ties it to the document. Lines of documents
+that do not hold at the instant are counted in `excluded_expired` unless
+`include_expired`. Each entry has the types of the relationships that its
+document declares to the document (`declares`) and that the document declares
+to it (`declared_by`). The answer has the number of entries of each kind over
+all pages, and the terms.
+
+```rust
+pub enum ImpactKind { Conflict, PossibleConflict, States, Lists }
+pub struct Said { id, line, heading: Option<String>, head: Option<String>, text, kind: ImpactKind,
+    cites: bool, trouble: Vec<String>, shared_terms: Vec<String>, declares: Vec<String>,
+    declared_by: Vec<String>, repeated_in: Vec<DocId> }
+pub struct Impact { total, concepts, kinds: BTreeMap<ImpactKind, usize>, excluded_expired,
+    terms: Vec<String>, said: Vec<Said>, next_offset: Option<usize> }
+impl Graph {
+    pub fn impact(&self, texts: &Texts, concept: &DocId, include_expired: bool, page: Page)
+        -> Result<Impact, GraphError>;
+}
+```
 
 A hidden node (expired or not yet valid at the instant, unless
 `include_expired`) is never expanded through; the start node is never hidden.
@@ -1195,6 +1271,7 @@ index.
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
+| `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
 
 `concept`, `path_to`, and `similar_to` name a document by its identifier, its
 path in the bundle, or its whole title; the other inputs that name one take

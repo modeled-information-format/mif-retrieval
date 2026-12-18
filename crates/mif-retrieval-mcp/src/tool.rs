@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
-use crate::{args, claims, concept, concepts, relations, search, view};
+use crate::{args, claims, concept, concepts, impact, relations, search, view};
 
 /// A tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,11 +19,12 @@ pub enum Tool {
     ListDependents,
     CheckClaims,
     ListChanges,
+    TraceImpact,
 }
 
 impl Tool {
     /// Every tool, as they are listed (Requirement 12.3).
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Search,
         Self::GetConcept,
         Self::ReadConcepts,
@@ -33,6 +34,7 @@ impl Tool {
         Self::ListDependents,
         Self::CheckClaims,
         Self::ListChanges,
+        Self::TraceImpact,
     ];
 
     /// The tool that a client calls `name`.
@@ -52,6 +54,7 @@ impl Tool {
             Self::ListDependents => "mif_retrieval_list_dependents",
             Self::CheckClaims => "mif_retrieval_check_claims",
             Self::ListChanges => "mif_retrieval_list_changes",
+            Self::TraceImpact => "mif_retrieval_trace_impact",
         }
     }
 
@@ -101,6 +104,12 @@ impl Tool {
                 "What changed between two dates: documents that were replaced, and documents that \
                  stopped holding."
             },
+            Self::TraceImpact => {
+                "What a change to one document touches: the lines in other documents that cite or \
+                 name it, whole and in order of what matters, conflicts first (a risk, an \
+                 exception, a departure), then possible conflicts in documents that do not link \
+                 it, then what its dependents state about it."
+            },
         }
     }
 
@@ -115,6 +124,7 @@ impl Tool {
             Self::ListDependents => schema_for_type::<args::ListDependents>(),
             Self::CheckClaims => schema_for_type::<args::CheckClaims>(),
             Self::ListChanges => schema_for_type::<args::ListChanges>(),
+            Self::TraceImpact => schema_for_type::<args::TraceImpact>(),
         }
     }
 
@@ -129,6 +139,7 @@ impl Tool {
             Self::ListDependents => schema_for_output::<relations::Dependents>(),
             Self::CheckClaims => schema_for_output::<claims::Checked>(),
             Self::ListChanges => schema_for_output::<relations::Changes>(),
+            Self::TraceImpact => schema_for_output::<impact::Output>(),
         }
     }
 
@@ -143,6 +154,7 @@ impl Tool {
             Self::ListDependents => "Find what rests on a document",
             Self::CheckClaims => "Check an answer's figures and dates",
             Self::ListChanges => "List what changed",
+            Self::TraceImpact => "Trace what a document touches",
         }
     }
 

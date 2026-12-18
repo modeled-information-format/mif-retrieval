@@ -164,5 +164,9 @@ pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
             json!({"answer": "It was 12 litres on 2025-02-01.", "cited": [id, other]}),
         ),
         ("list_changes", json!({"since": "2000-01-01", "limit": 200})),
+        (
+            "trace_impact",
+            json!({"concept": id, "limit": 100, "include_expired": true}),
+        ),
     ]
 }

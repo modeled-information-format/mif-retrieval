@@ -16,6 +16,7 @@ mod dependents;
 mod error;
 mod fold;
 mod graph;
+mod impact;
 mod neighborhood;
 mod paths;
 mod pattern;
@@ -32,6 +33,7 @@ pub use dependents::{Dependent, Dependents, Texts, Via};
 pub use error::GraphError;
 pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};
 pub use graph::{Direction, Follow, Graph, Page};
+pub use impact::{Impact, ImpactKind, MAX_IMPACT, Said};
 pub use neighborhood::{
     MAX_NEIGHBORHOOD_DEPTH, MAX_NEIGHBORHOOD_EDGES, MAX_NEIGHBORHOOD_NODES, Neighborhood, Omitted,
     Reached, TypedEdge,

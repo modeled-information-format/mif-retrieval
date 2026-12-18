@@ -17,7 +17,8 @@ words cannot.
 | What is it related to? What cites it? | `mif_retrieval_list_relationships`, for what cites it with `direction: "incoming"` |
 | What surrounds it, and how are those related among themselves? | `mif_retrieval_expand_neighborhood` |
 | How are these two connected? | `mif_retrieval_find_path` |
-| What must change when this changes? | `mif_retrieval_list_dependents` |
+| What does a change to this touch, and where is there trouble with it? | `mif_retrieval_trace_impact` |
+| Which lines repeat a figure that changes? | `mif_retrieval_list_dependents` |
 | What was replaced or ended since a date? | `mif_retrieval_list_changes` |
 | Is my answer supported? | `mif_retrieval_check_claims` |
 

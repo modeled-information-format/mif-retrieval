@@ -374,6 +374,24 @@ pub struct ListDependents {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct TraceImpact {
+    /// The document, by identifier, path, or title.
+    pub concept: String,
+    /// Include lines in documents that are expired or superseded.
+    #[serde(default)]
+    pub include_expired: bool,
+    /// The most lines, up to 100 [default: 25].
+    pub limit: Option<usize>,
+    /// How many lines to skip, for the next page.
+    #[serde(default)]
+    pub offset: usize,
+    /// Answer for this ISO 8601 date or time [default: now].
+    #[schemars(with = "Option<String>")]
+    pub as_of: Option<Instant>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CheckClaims {
     /// The draft answer, at most 20,000 characters.
     pub answer: String,
