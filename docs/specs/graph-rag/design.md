@@ -2059,7 +2059,7 @@ draft issue texts under `docs/proposals/` and ADRs on a branch in a `MIF`
 worktree, U3 and U4 on branches in `mif-release` worktrees. Opening their
 issues and pull requests is scale task S0.2. (Since D67 ended D32 on
 2026-12-18, the loader is on `main` of `mif-release`, and the ADRs are in pull
-request 375 of `MIF`.)
+request 375 of `MIF`, merged on 2026-12-18 as proposed records.)
 
 ## Risks
 
