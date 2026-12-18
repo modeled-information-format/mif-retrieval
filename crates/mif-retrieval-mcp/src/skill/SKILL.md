@@ -42,7 +42,8 @@ words cannot.
    draft and the ids you cite. Correct or leave out what is not supported.
 5. If the documents do not answer, say so. The server gives no verdict on that.
    `question` in a search has the facts to judge by: the documents that the question
-   names, how many relationships of each type each has, and what there is between two
+   names (`matched` says how: by `title`, by a `name`, or only `alike`, which may not be
+   what is meant), how many relationships of each type each has, and what there is between two
    of them (`declared`, `hops`, `shared`). A type that is not listed is one the document
    has none of. When the question asks for a relationship that those facts do not show,
    the results are only the nearest text: say that nothing is declared, look for a line

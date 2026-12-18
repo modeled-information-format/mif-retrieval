@@ -404,6 +404,18 @@ mod tools {
         let body = ask("Which plot grows Rosewater Tomato?");
         let facts = &body["untrusted"]["question"];
         assert!(facts["pairs"].is_null());
+        // D65: a title of one word in another case, and an alias, are found
+        // by the search's own linking.
+        let body = ask("which plot grows rosewater and uses the broadfork?");
+        let names = body["untrusted"]["question"]["names"].as_array().unwrap();
+        let how: Vec<_> = names.iter().map(|n| (&n["title"], &n["matched"])).collect();
+        assert_eq!(
+            how,
+            [
+                (&json!("Rosewater Tomato"), &json!("name")),
+                (&json!("Broadfork"), &json!("name"))
+            ]
+        );
         let asked = ask("What is a plot?");
         assert!(asked["untrusted"].get("question").is_none());
         let outcomes: Vec<bool> = events
@@ -415,7 +427,7 @@ mod tools {
                 _ => None,
             })
             .collect();
-        assert_eq!(outcomes, [true, false, false]);
+        assert_eq!(outcomes, [true, false, true, false]);
     }
 
     /// Counts ten tokens for each word, so that few documents fit.

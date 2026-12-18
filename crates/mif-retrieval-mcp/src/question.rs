@@ -4,11 +4,13 @@
 
 use mif_retrieval_core::DocId;
 use mif_retrieval_graph::{Direction, Graph};
+use mif_retrieval_pipeline::Link;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::answer::DocRef;
 use crate::envelope::Name;
+use crate::pointer::named;
 
 /// The most documents of a question that facts are given of.
 const NAMED: usize = 4;
@@ -16,7 +18,8 @@ const NAMED: usize = 4;
 /// The documents that a question names, and what is declared.
 #[derive(Serialize, JsonSchema)]
 pub struct Question {
-    /// The documents whose whole title the question has, in its order, and
+    /// The documents that the question names, those whose whole title it
+    /// has first and in its order, each with how it is named, and
     /// how many relationships of each type each has, whatever their dates. A
     /// type that is not listed is one that the document has none of.
     names: Vec<Named>,
@@ -30,6 +33,12 @@ pub struct Question {
 struct Named {
     #[serde(flatten)]
     doc: DocRef,
+    /// How the question names it: "title" when it has the whole title (one of
+    /// a single word as it is written), "name" when it has a name of the
+    /// document in any case,
+    /// and "alike" when it has neither and the document is the one most like
+    /// the whole question, which may not be what is meant.
+    matched: Matched,
     relationships: Vec<Count>,
 }
 
@@ -79,11 +88,44 @@ struct Direct {
     declared_by: &'static str,
 }
 
-/// The facts of the documents `ids`, which the question names, the first [`NAMED`] of them; none when
-/// there are none.
-pub fn question(graph: &Graph, ids: &[DocId]) -> Option<Question> {
-    let ids = &ids[..ids.len().min(NAMED)];
-    let names = ids.iter().filter_map(|id| {
+/// How a question names a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Matched {
+    /// It has the whole title; one of a single word, as written.
+    Title,
+    /// It has a name of the document, in any case.
+    Name,
+    /// The document is the one most like the whole question.
+    Alike,
+}
+
+/// The documents that the question `text` names: those whose whole title it
+/// has, in its order, then those that the search linked it to, each once.
+pub fn all_named(graph: &Graph, text: &str, links: &[Link]) -> Vec<(DocId, Matched)> {
+    let titled = named(graph, text)
+        .into_iter()
+        .map(|id| (id, Matched::Title));
+    let mut all: Vec<(DocId, Matched)> = titled.collect();
+    for link in links {
+        let how = if link.tier == 1 && link.mention.is_some() {
+            Matched::Name
+        } else {
+            Matched::Alike
+        };
+        let new = link.document.as_ref().filter(|id| graph.doc(id).is_some());
+        let new = new.filter(|id| all.iter().all(|(held, _)| held != *id));
+        all.extend(new.map(|id| (id.clone(), how)));
+    }
+    all
+}
+
+/// The facts of the documents `found`, the first [`NAMED`] of them; none
+/// when there are none.
+pub fn question(graph: &Graph, found: &[(DocId, Matched)]) -> Option<Question> {
+    let found = &found[..found.len().min(NAMED)];
+    let ids: Vec<&DocId> = found.iter().map(|(id, _)| id).collect();
+    let names = found.iter().filter_map(|(id, matched)| {
         let counts = graph.by_type(id).ok()?.into_iter().map(|count| Count {
             edge_type: Name(count.edge_type),
             declares: count.declares,
@@ -92,6 +134,7 @@ pub fn question(graph: &Graph, ids: &[DocId]) -> Option<Question> {
         });
         Some(Named {
             doc: DocRef::of(graph, id)?,
+            matched: *matched,
             relationships: counts.collect(),
         })
     });
@@ -99,6 +142,7 @@ pub fn question(graph: &Graph, ids: &[DocId]) -> Option<Question> {
     let pairs = ids.windows(2).filter_map(|pair| {
         let [from, to] = pair else { return None };
         let between = graph.between(from, to).ok()?;
+        let (from, to) = (*from, *to);
         let declared = between.declared.into_iter().map(|way| Direct {
             edge_type: Name(way.edge_type),
             declared_by: match way.direction {

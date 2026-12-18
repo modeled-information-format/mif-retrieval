@@ -71,6 +71,9 @@ pub struct Found {
     pub reranked: Reranked,
     /// The kind of question, where it made a difference.
     pub route: Option<Route>,
+    /// What the question names, where the mode looks for names: `Auto` with a
+    /// routing that uses the graph, and `Graph`.
+    pub links: Vec<Link>,
     /// Whether a relationship that the question states is missing from the
     /// index, so that what was found does not answer it. Only a search over the
     /// graph can tell.
@@ -349,6 +352,7 @@ impl<'a> Searcher<'a> {
             documents,
             reranked,
             route: understood.route,
+            links: understood.links,
             unsupported,
             graph,
             stages,
