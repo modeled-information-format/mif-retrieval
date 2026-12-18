@@ -293,6 +293,9 @@ impl Indexer<'_> {
             }
             writer.remove_doc(id)?;
         }
+        // The relationship types that the index is to hold, which a trial
+        // cannot ask the index for: it writes no document.
+        let mut in_use: BTreeSet<String> = BTreeSet::new();
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
             let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
@@ -303,6 +306,11 @@ impl Indexer<'_> {
                 edge_type: edge.edge_type.clone(),
                 target: edge.dst_raw.clone(),
             }));
+            let stated = rows
+                .edges
+                .iter()
+                .filter(|e| e.origin == EdgeOrigin::Relationship);
+            in_use.extend(stated.map(|edge| edge.edge_type.clone()));
             update.put(rows, build)?;
         }
         build.documents = known.ids.len();
@@ -312,8 +320,9 @@ impl Indexer<'_> {
             ..meta.clone()
         };
         build.index_changed = unchanged != before;
+        build.index_changed |= update.types_differ(&ontologies)?;
         if trial {
-            build.index_changed |= update.definitions_differ(&ontologies)?;
+            build.index_changed |= update.meanings_differ(&ontologies, &in_use)?;
             return Ok(());
         }
         build.built_at = meta.built_at;
@@ -772,31 +781,42 @@ impl Update<'_> {
         Ok(each.collect())
     }
 
-    /// Whether a load would write other meanings of relationship types, or
-    /// other entity types, than the index holds. Nothing is embedded for it:
-    /// the texts say it. It goes by the relationship types that the index
-    /// holds now, which is all of them when no document differs.
-    fn definitions_differ(
+    /// Whether a load would write other meanings than the index holds for
+    /// the relationship types `in_use`. Nothing is embedded for it: the texts
+    /// say it.
+    fn meanings_differ(
         &self,
         ontologies: &HashMap<String, OntologyDefinition>,
+        in_use: &BTreeSet<String>,
     ) -> Result<bool, IngestError> {
         if !self.comparable {
             return Ok(true);
         }
         let described = described(ontologies);
+        let wanted = in_use.iter().map(|name| {
+            let texts: BTreeSet<String> = meaning_texts(&described, name).into_iter().collect();
+            (name, texts)
+        });
         let held = self.writer.meanings()?;
-        for name in self.writer.edge_types()? {
-            let wanted: BTreeSet<String> = meaning_texts(&described, &name).into_iter().collect();
-            let has = held.get(&name).map(|texts| texts.keys().cloned().collect());
-            if has != Some(wanted) {
-                return Ok(true);
-            }
-        }
-        let (mut wanted, _) = types(ontologies);
-        wanted.sort();
+        let held = held
+            .iter()
+            .map(|(name, texts)| (name, texts.keys().cloned().collect()));
+        Ok(!wanted.eq(held))
+    }
+
+    /// Whether the entity types of `ontologies`, or the names they go by, are
+    /// other than the index holds.
+    fn types_differ(
+        &self,
+        ontologies: &HashMap<String, OntologyDefinition>,
+    ) -> Result<bool, IngestError> {
+        let (types, mut aliases) = types(ontologies);
         let held = self.writer.entity_types()?;
         let held: Vec<TypeText> = held.into_iter().map(|(text, _)| text).collect();
-        Ok(wanted != held)
+        let mut names = self.writer.type_aliases()?;
+        aliases.sort();
+        names.sort();
+        Ok(!self.comparable || types != held || aliases != names)
     }
 
     /// Writes the entity types of `ontologies`, if they are not the same.

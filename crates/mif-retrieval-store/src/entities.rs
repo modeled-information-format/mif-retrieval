@@ -242,6 +242,14 @@ impl Writer<'_> {
         })
     }
 
+    /// Every name of an entity type: those that come from no document.
+    pub fn type_aliases(&self) -> Result<Vec<Alias>, StoreError> {
+        self.every(
+            "SELECT * FROM aliases WHERE source_doc IS NULL ORDER BY alias, target, kind",
+            alias,
+        )
+    }
+
     /// Every name that comes from a document.
     pub fn aliases(&self) -> Result<Vec<Alias>, StoreError> {
         self.every(

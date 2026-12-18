@@ -768,6 +768,46 @@ mod indexer {
         assert!(trial.index_changed);
         assert!(load(false).index_changed);
         assert!(!load(true).index_changed);
+
+        // An entity type that is described anew, and one with a new name: a
+        // trial and a load say the same of each.
+        for (from, to) in [
+            (
+                "A variety of seed the library keeps and lends",
+                "A variety of seed the library keeps",
+            ),
+            (
+                "      - \"cultivar\"",
+                "      - \"cultivar\"\n      - \"landrace\"",
+            ),
+        ] {
+            bench.edit(ONTOLOGY, from, to);
+            assert!(load(true).index_changed, "{to}");
+            assert!(load(false).index_changed, "{to}");
+            assert!(!load(true).index_changed, "{to}");
+        }
+    }
+
+    /// A trial writes no document, and still knows which relationship types
+    /// the index is to hold.
+    #[test]
+    fn a_trial_sees_a_relationship_type_that_a_document_brings() {
+        const TOMATO: &str = "_shared/varieties/rosewater-tomato.md";
+        let bench = Bench::new("release-new-type");
+        let corpus = bench.folder.join("corpus");
+        let mut documents = bench.handed(&[TOMATO]);
+        let load = |documents: &[Document], trial| {
+            bench
+                .load_with("1.0.0", documents, trial, Some(&corpus))
+                .unwrap()
+        };
+        load(&documents, false);
+        let (old, new) = ("\"seedlib:grown-in\"", "\"seedlib:tended-by\"");
+        assert!(documents[0].markdown.contains(old));
+        documents[0].markdown = documents[0].markdown.replace(old, new);
+        assert!(load(&documents, true).index_changed);
+        assert!(load(&documents, false).index_changed);
+        assert!(!load(&documents, true).index_changed);
     }
 
     /// A document whose text is not read again has no names after a migration.
