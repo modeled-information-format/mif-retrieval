@@ -23,6 +23,18 @@ Trigger: every push and pull request to `main`; `workflow_dispatch`.
 
 ---
 
+## `deploy.yml` — Documentation site
+
+Trigger: push to `main`; pull request to `main` that touches `docs/`, `site/`,
+or the workflow; `workflow_dispatch`.
+
+| Job | Purpose |
+|---|---|
+| `build` | Installs `site/` with `npm ci`, builds the Astro and Starlight site from `docs/`, and checks every link and anchor of the built pages (`npm run check-links`). Off a pull request it also uploads the Pages artifact |
+| `deploy` | On `main` only: publishes the artifact to GitHub Pages at `/mif-retrieval` (`pages: write`, `id-token: write`) |
+
+---
+
 ## `quality-gates.yml` — Merge-time gates
 
 Trigger: push and pull request to `main`; weekly schedule (`37 6 * * 1`); `workflow_dispatch`.
