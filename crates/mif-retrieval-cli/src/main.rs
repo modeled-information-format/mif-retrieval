@@ -4,6 +4,7 @@ mod acceptance;
 mod calibrate;
 mod entities;
 mod eval;
+mod graph;
 mod index;
 mod log;
 mod open;
@@ -33,6 +34,18 @@ enum Command {
     Index(index::IndexArgs),
     /// Search the index of a bundle.
     Search(search::SearchArgs),
+    /// What the other documents say of one document: what a change to it
+    /// touches, conflicts first.
+    Impact(graph::ImpactArgs),
+    /// How two documents are connected: by relationships, and by the lines
+    /// that are about both.
+    Connect(graph::ConnectArgs),
+    /// What was created, changed, replaced, and ended in a period.
+    Changes(graph::ChangesArgs),
+    /// What the documents lack: relationships declared on one side only,
+    /// targets that are no document, and what documents of a type usually
+    /// have.
+    Gaps(graph::GapsArgs),
     /// Serve the index of a bundle to an agent, over the Model Context
     /// Protocol.
     Serve(serve::ServeArgs),
@@ -81,6 +94,10 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Index(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Search(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Impact(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Connect(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Changes(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
+        Command::Gaps(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Serve(args) => args.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Entities(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
         Command::Eval(command) => command.run().map_err(|e| (e.to_string(), e.to_problem())),
