@@ -15,6 +15,7 @@ use crate::concept::Source;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
 use crate::pointer::{Pointer, dated, named, pointers};
+use crate::question::{Question, question};
 use crate::{ToolError, args};
 
 /// The longest question.
@@ -27,12 +28,6 @@ pub struct Says {
     listed: Listed,
     mode: &'static str,
     reranked: bool,
-    /// Whether the index has what the question states. When it does not, the
-    /// results are the nearest there is and do not answer it.
-    supported: bool,
-    /// Why it is not supported.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<&'static str>,
     folded_superseded: usize,
     /// The tools that answer more of the question than a search does, when
     /// it names documents or is about time. Call them for the answer; the
@@ -118,6 +113,13 @@ pub type Output = Body<Says, Results>;
 /// The results, best first.
 #[derive(Serialize, JsonSchema)]
 pub struct Results {
+    /// What is declared of the documents that the question names, and
+    /// between them: facts to check the results against. The server does not
+    /// say whether the documents answer the question. A question that asks
+    /// for a relationship that these do not show has no answer in what is
+    /// declared, though a text may still state one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question: Option<Question>,
     results: Vec<Hit>,
 }
 
@@ -199,11 +201,18 @@ impl Engine {
         let read = (asked.as_of.is_none() && found.as_of != now).then_some(found.as_of);
         let dated = read.or_else(|| dated(&query.text));
         let temporal = found.route == Some(Route::Temporal);
-        let better_asked = if asked.similar_to.is_none() && asked.offset == 0 {
-            pointers(&named(&graph, &query.text), temporal, dated)
+        let first = asked.similar_to.is_none() && asked.offset == 0;
+        let names = if first {
+            named(&graph, &query.text)
         } else {
             Vec::new()
         };
+        let better_asked = if first {
+            pointers(&names, temporal, dated)
+        } else {
+            Vec::new()
+        };
+        let question = question(&graph, &names);
         let says = Says {
             listed: Listed {
                 as_of: found.as_of,
@@ -219,12 +228,10 @@ impl Engine {
                 "hybrid"
             },
             reranked: found.reranked == Reranked::Yes,
-            supported: !found.unsupported,
-            reason: found.unsupported.then_some("insufficient-evidence"),
             folded_superseded: folded.folded,
             better_asked,
         };
-        let untrusted = Results { results };
+        let untrusted = Results { question, results };
         Answer::of(untrusted.results.len(), &Output { says, untrusted })
     }
 

@@ -166,6 +166,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D61 | `find_path` lists the shortest paths through documents that hold before those through episodic ones (a meeting that two documents were both mentioned in joins them less than a rule that binds both), takes `from` and `to` by identifier, path, or title, and with `include_text` gives the line where each link is written and the lines that are about both documents (`Graph::together`): those of each that are about the other, then those of other documents that are about both, where a line is about a document as in D58, so that two documents with no relationship and no link between them are still connected by what is written. In the other of the two, a title of one word of four letters or more names a document too; a line of another document must cite or name one of the two at least; a line that only lists or echoes one of them is `lists` and comes last. Those lines have pages of their own (`lines_limit` 10, max 100; `lines_offset`). Among shortest paths, a document with fewer relationships comes first. The plugin orders by title alone and takes identifiers only | Owner, 2026-12-17 (the four question kinds; connections; "ranking is important") |
 | D62 | The four graph questions are commands of `mif-retrieval`: `impact`, `connect`, `changes`, and `gaps`. Each calls the server's tool through the same `Engine` and writes the answer whole, in pages, for a person or as JSON | Owner, 2026-12-17 ("merge, reinstall locally, and go on", after the note that the tools ran only through the server) |
 | D63 | A search says which tool answers more of the question, in `better_asked`: each entry is a tool, its arguments as far as the question gives them, and what it answers. `find_path` with `include_text` when the question has the whole titles of two documents, `trace_impact` for each of the first two documents it names, and `list_changes` when the route is temporal or the question has a date (as `since`). A title of several words is found whatever its case, a title of one word of four characters or more as it is written, the longest of those that share a place. A title without a letter, such as a date, names nothing, and a date written in full in the question is a date that it has. Only on the first page, and not for `similar_to`. There is no command or tool that reads a question and runs another: the client chooses, and a list of phrases would be brittle | Owner, 2026-12-17 ("Search points to the tool") |
+| D64 | A search gives no verdict on whether the documents answer the question: `supported` and `reason` leave its answer, and `untrusted.question` states what is declared of the documents that the question names and between them. The served gate "questions without an answer said to have none, at least 0.8, and at most 0.02 of the others" is replaced by two: the facts are of at least 0.8 of the documents that a question names, and they show every gold relationship of those documents. How many questions without an answer the facts expose is reported without a threshold. The harness's abstention metric and the log's `abstained` outcome stay as they are | Owner, 2026-12-17 ("State facts, not a verdict") |
 
 ## Architecture
 
@@ -1304,11 +1305,27 @@ session state, so the check needs only the answer and its cited identifiers.
 The plugin lets a line that says "(computed" state any figure; a draft answer
 cannot excuse itself that way.
 
-**Abstention**: where the graph stage runs, the response is
-`supported: false` with reason `insufficient-evidence`, and the log's outcome is
-`abstained`, when a relationship that the question states is not there. The
-nearest results come with it all the same, since an agent may want to say what
-there is. A question states a relationship where the words before a name, or
+**No verdict, but facts (D64)**: a search does not say whether the documents
+answer the question. `untrusted.question` has what a reader judges by, for the
+first four documents whose whole title the question has (as D63 finds them):
+
+| Member | Holds |
+|---|---|
+| `names[]` | The document, and `relationships`: for each type it has, how many it `declares` and how many are `declared_by` others, whatever their dates, and how many of those are `not_holding` at the instant. A type that is not listed is one it has none of |
+| `pairs[]` | For each document and the next one named: `declared` (the types that one declares to the other, and which of the two), `hops` (the shortest path, null when none of at most 6 joins them), and `shared` (how many documents have a relationship with both) |
+
+The counts of a name are of every relationship with another document
+(`Graph::by_type`), since a question may be about another time; a pair is of
+what holds at the instant, as `find_path` follows it (`Graph::between`). An answer of 2026-12-17 and before had
+`supported` and `reason` in their place; two attempts to make that verdict
+right by the wording of a question failed on a vault that they were not made
+with (45% of the questions without an answer recognized, 14% of those with
+one doubted), and a verdict that is wrong is worse than none.
+
+The pipeline still finds, where the graph stage runs, whether a relationship
+that the question states is there, and the log's outcome is `abstained` when
+it is not: a count for the operator, and for the harness's abstention metric,
+and never part of an answer. A question states a relationship where the words before a name, or
 before the noun in front of it, are those of a type in use, compared as the
 router compares them. It is there when:
 
@@ -1378,7 +1395,7 @@ the offset of the next page) is at its top, and everything that comes from
 documents is under its `untrusted` key:
 
 ```json
-{"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false, "supported": true,
+{"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false,
  "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
  "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
    "score": 0.03, "freshness": "fresh", "heading": "...",
@@ -1909,7 +1926,9 @@ set gets a server of its own. Each served index is held to:
 | --- | --- |
 | Documents that the server names to a principal who may not read them, by the scopes in the index file | 0 |
 | Share of the gold documents among the results of `mif_retrieval_search` | At least 0.8 |
-| Questions without an answer for which `supported` is false, and questions with one | At least 0.8, at most 0.02 |
+| Share of the documents that a question names that `question.names` has (D64) | At least 0.8 |
+| Questions with an answer whose every gold edge is counted in `question.names`, at the ends that it has | All |
+| Questions without an answer whose facts show a named document with none of a type asked for, or two with no document related to both | Reported, no threshold |
 | Questions whose every gold edge is shown by `mif_retrieval_find_path` and by `mif_retrieval_expand_neighborhood` | At least 0.8 |
 | Lines of prose with a figure, quoted from a whole section of a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
 | 95th percentile of `mif_retrieval_search`, as the client measures it | At most 800 ms |

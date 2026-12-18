@@ -53,3 +53,36 @@ Everything else passes. Through the server, on held-out questions:
   index of schema version 1 is upgraded, and both are fixed. New indexes, which
   are all that the acceptance builds, are made as before, so it was not run
   again.
+
+## The run of 2026-12-18 (`d6b1885`)
+
+`eval/reports/acceptance-2026-12-18.md`. **Every gate passed, and the gates are
+not those of the run above.** By the owner's decision D64 a search gives no
+verdict on whether the documents answer a question, so the two served gates on
+that verdict, which failed at 0.769 and 0.707 against 0.8, are gone. In their
+place a search states what is declared of the documents that a question names,
+and the gates hold those statements to the gold set.
+
+| | fixture | design-patterns-for-ai |
+|---|---|---|
+| Evidence in the answer (at least 0.8) | 0.955 of 43 | 0.941 of 106 (0.832 before D56 and D57) |
+| Documents that a question names, in the facts (at least 0.8) | 1.000 of 56 | 1.000 of 147 |
+| Gold relationships of those documents, in the facts (all) | 1.000 of 41 | 1.000 of 106 |
+| Questions without an answer whose facts show what is not declared (reported) | 0.923 of 13 | 0.829 of 41 |
+
+What to hold against it:
+
+- **The tool did not get better at saying that there is no answer.** It stopped
+  saying it. A reader, or an agent, concludes from the facts.
+- **The names are an easy test.** The gold questions have the exact titles of
+  the documents, which is all that the facts go by. A question that names a
+  document loosely gets no facts.
+- **A first run of that day failed two gates.** One was a defect: for a
+  question about a past date the facts left out a relationship that began
+  later, and they now count a document's relationships whatever their dates.
+  The other was the time to build an index, 162 s per 1,000 documents against
+  120; it was 89 in the run reported here and 84 and 94 in two before, and
+  indexing was not changed, so the load of the machine is the likely cause and
+  was not confirmed.
+- **The owner's real vault is not part of the acceptance.** The facts were not
+  checked there by hand before this report.

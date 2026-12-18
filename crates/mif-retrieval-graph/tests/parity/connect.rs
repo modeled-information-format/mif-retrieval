@@ -125,3 +125,37 @@ fn lines_about_both_join_what_no_link_joins() {
     let lines: Vec<_> = found.said.iter().map(|s| (g.name(&s.id), s.line)).collect();
     assert_eq!((lines, found.within), (vec![("pump.md", 9)], 1));
 }
+
+/// D64: what is declared of a document, and between two.
+#[test]
+fn what_is_declared_of_a_document_and_between_two_is_counted() {
+    use mif_retrieval_graph::Direction;
+    let (g, _) = vault();
+    let counts = g.graph.by_type(g.id("pump.md")).unwrap();
+    let counts: Vec<_> = counts
+        .iter()
+        .map(|c| {
+            (
+                c.edge_type.as_str(),
+                c.declares,
+                c.declared_by,
+                c.not_holding,
+            )
+        })
+        .collect();
+    assert_eq!(counts, [("relates-to", 1, 1, 0)]);
+
+    let apart = g.graph.between(g.id("pump.md"), g.id("tank.md")).unwrap();
+    assert_eq!(
+        (apart.declared.len(), apart.hops, apart.shared),
+        (0, Some(2), 2)
+    );
+    let joined = g.graph.between(g.id("rule.md"), g.id("pump.md")).unwrap();
+    let ways: Vec<_> = joined
+        .declared
+        .iter()
+        .map(|w| (w.edge_type.as_str(), w.direction))
+        .collect();
+    assert_eq!(ways, [("relates-to", Direction::Incoming)]);
+    assert_eq!(joined.hops, Some(1));
+}

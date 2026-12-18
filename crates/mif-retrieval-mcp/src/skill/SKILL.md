@@ -40,9 +40,14 @@ words cannot.
    that say otherwise: read them too, and tell the user of the conflict.
 4. Before you give figures, dates, or names, call `mif_retrieval_check_claims` with your
    draft and the ids you cite. Correct or leave out what is not supported.
-5. If the documents do not answer, say so. `supported: false` in a search means
-   that a relationship in the question is not there, or that nothing is near enough
-   to it: the results are only the nearest. Say that, or ask in other words, but do not answer from them.
+5. If the documents do not answer, say so. The server gives no verdict on that.
+   `question` in a search has the facts to judge by: the documents that the question
+   names, how many relationships of each type each has, and what there is between two
+   of them (`declared`, `hops`, `shared`). A type that is not listed is one the document
+   has none of. When the question asks for a relationship that those facts do not show,
+   the results are only the nearest text: say that nothing is declared, look for a line
+   that states it with `mif_retrieval_find_path` and `include_text`, and do not answer
+   from results that do not say it.
 
 ## Time
 
