@@ -1,5 +1,5 @@
 ---
-title: 'Proposal: `inverse` and `weight` on Relationship Definitions'
+title: 'Proposal: inverse and weight on Relationship Definitions'
 description: 'A proposal to the MIF specification: let a relationship definition in an ontology name its inverse and its weight.'
 ---
 

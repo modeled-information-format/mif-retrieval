@@ -28,11 +28,17 @@ const docs = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "
 
 // ---------------------------------------------------------------- command line
 
+// The help text prints the value of each MIF_RETRIEVAL_* variable that is set,
+// which would put a path of this machine into a published page.
+function quiet(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("MIF_RETRIEVAL_")));
+}
+
 function help(path) {
   // A fixed width, so the text does not depend on the terminal it was made in.
   return execFileSync(bin, [...path, "--help"], {
     encoding: "utf8",
-    env: { ...process.env, COLUMNS: "100", NO_COLOR: "1" },
+    env: { ...quiet(process.env), COLUMNS: "100", NO_COLOR: "1" },
   }).trimEnd();
 }
 

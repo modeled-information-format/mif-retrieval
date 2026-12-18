@@ -1,5 +1,5 @@
 ---
-title: 'Proposal: Validity of a Relationship, in its `metadata`'
+title: 'Proposal: Validity of a Relationship, in its metadata'
 description: 'A proposal to the MIF specification: let a relationship say when it holds, in its metadata.'
 ---
 

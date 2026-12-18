@@ -135,14 +135,15 @@ The rule of 2026 did not hold then, so it is not in the answer.
 ## 6. Follow the relationships
 
 The authors wrote typed relationships into the documents. `connect` shows how
-two documents are joined by them:
+two documents are joined by them. It prints each shortest path; the first is
+shown here:
 
 ```sh
 mif-retrieval connect fixtures/corpus "Cool Store Practice" --to "Bluebell Drying Bean"
 ```
 
 ```text
-Joined by relationships in 4 hops, 4 shortest paths in all
+Joined by relationships in 4 hops, 2 shortest paths in all
 
 Path 1
   Cool Store Practice (_shared/practices/cool-store-practice.md)
@@ -156,11 +157,13 @@ Path 1
   Bluebell Drying Bean (_shared/varieties/bluebell-drying-bean.md)
 ```
 
-`gaps` lists what the documents lack. Its first three lines are the three
-relationships that the fixture leaves dangling on purpose:
+`gaps` lists what the documents lack. A relationship to a document you may not
+read counts as a gap for you, so ask as a reader of every scope. What remains
+are the three relationships that the fixture leaves dangling on purpose:
 
 ```sh
-mif-retrieval gaps fixtures/corpus --limit 3
+mif-retrieval gaps fixtures/corpus --limit 3 \
+    --scope local/board --scope local/_shared --scope local/_local
 ```
 
 ```text

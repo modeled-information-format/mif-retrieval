@@ -57,18 +57,18 @@ flowchart TB
   traversal --> pipeline
   models --> pipeline
   pipeline --> mcp
-  ingest --> mcp
   pipeline --> evaluation
   ingest --> evaluation
+  ingest --> cli
   mcp --> cli
   evaluation --> cli
 ```
 
 | Crate | Does |
 | --- | --- |
-| `mif-retrieval-core` | The shared types, the registry of relationship types, validity and freshness, scopes, and the store trait |
+| `mif-retrieval-core` | The shared types, validity and freshness, scopes and readers, and the reading of declared relationships |
 | `mif-retrieval-models` | The embedder and the reranker |
-| `mif-retrieval-ingest` | Documents to index rows: reading, removing hidden text, the scan for personal data, scopes, passages, entities |
+| `mif-retrieval-ingest` | Documents to index rows: reading, removing hidden text, the scan for personal data, scopes, passages, entities, and the registry of relationship types |
 | `mif-retrieval-store` | The SQLite index: its schema, search by words, search by vectors |
 | `mif-retrieval-graph` | Traversal, paths, dependents, changes, and personalized PageRank over the declared relationships |
 | `mif-retrieval-pipeline` | The path of a question: understanding it, routing, fusing, reranking, assembling the answer, checking claims |
