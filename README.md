@@ -15,21 +15,24 @@ edges.
 
 ## Status
 
-In development: phase 4 of the working concept. Indexing, hybrid and graph
+In development: the working concept, whose acceptance is open again. Indexing, hybrid and graph
 search, the MCP server, and the loader for releases exist and are measured;
-[Run the concept](docs/tutorials/run-the-concept.md) walks through them. What is
-left is the owner's acceptance. The development plan is two Kiro spec sets. The first
+[Run the concept](docs/tutorials/run-the-concept.md) walks through them. The owner
+accepted the concept on 2026-12-18 (decision D66). An independent audit of the
+task list on the same day then found tasks that are not wholly true as written,
+so the acceptance gate is open until the owner decides it again. Those tasks
+are unticked in the [task list](docs/specs/graph-rag/tasks.md), each with
+what was found ([the audit](docs/audits/2026-12-18-task-audit.md)). The development plan is two Kiro spec sets. The first
 is the working concept, the whole use case running on one machine; the second
 takes it to teams and enterprises and starts only after the concept's
 acceptance passes.
 
-Until that acceptance is recorded, everything stays on the owner's machine:
-this repository has no remote, and nothing is pushed, opened as an issue or
-pull request, or published (design decision D32).
+The repository is public on GitHub since 2026-12-18 (design decision D67,
+which ended D32). No tag, release or crate is published.
 
 | Spec set | Requirements | Design | Tasks |
 | --- | --- | --- | --- |
-| Working concept | [22 requirements](docs/specs/graph-rag/requirements.md) | [Design](docs/specs/graph-rag/design.md) | [Phases 0 to 4](docs/specs/graph-rag/tasks.md) |
+| Working concept | [23 requirements](docs/specs/graph-rag/requirements.md) | [Design](docs/specs/graph-rag/design.md) | [Phases 0 to 4](docs/specs/graph-rag/tasks.md) |
 | Team and enterprise scale | [12 requirements](docs/specs/graph-rag-scale/requirements.md) | [Design](docs/specs/graph-rag-scale/design.md) | [Phases S0 to S3](docs/specs/graph-rag-scale/tasks.md) |
 
 ## Install

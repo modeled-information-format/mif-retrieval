@@ -28,9 +28,13 @@ phase whose gate fails does not start the next one.
 
 ## Rules
 
-- **Local until accepted.** Until the owner records the concept acceptance
-  (task 4.5), nothing is pushed or published: no remote, no GitHub repository,
-  no issue, no pull request (design decision D32).
+- **Public, and nothing published.** The repository is on GitHub and public
+  since 2026-12-18 (design decision D67, which ended D32). Work goes to `main`
+  through a pull request, never by a direct push. No tag, release or crate is
+  published without the owner's explicit yes to that action.
+- **Done means merged.** A task is ticked only when its work is on `main` of
+  the repository it belongs to, and does what the task says. A gate is ticked
+  only on the owner's decision.
 - **Interfaces first.** A schema, trait, or tool is in `design.md` before it is
   in code. A change to a decision in the decision log needs a new recorded
   owner decision.

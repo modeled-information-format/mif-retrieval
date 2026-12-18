@@ -61,6 +61,9 @@ owner.
   - [ ] S0.2.1 Create `modeled-information-format/mif-retrieval` on GitHub, push `main`, and apply
         the organization's branch protection and hardening **(owner approves the create and
         push)**
+        _Audit 2026-12-18: the repository is created, public, and `main` is pushed (D67).
+        Vulnerability alerts, security updates, secret scanning and push protection are on.
+        `main` has no branch protection, so this stays open._
   - [ ] S0.2.2 Run the `attested-delivery-onboard` workflow for a Rust workspace and wire `rust.yml`
         like `mif-release`'s, every action pinned to a full SHA; the release workflow builds and
         attests the binary and publishes nothing without the owner's go-ahead; CI runs

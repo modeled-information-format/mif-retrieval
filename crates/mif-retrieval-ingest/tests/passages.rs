@@ -47,6 +47,29 @@ mod passages {
         }
     }
 
+    /// The summary of a document is a passage of its own, under no heading.
+    #[test]
+    fn a_summary_passage_has_the_header_of_the_document_and_no_heading() {
+        let (reading, text) = read("board/minutes/autumn-board-minutes.md");
+        let context = Context {
+            title: reading.document.title.clone(),
+            entity_type: Some("minutes".to_string()),
+            namespace: Some("board/minutes".to_string()),
+            ..Context::default()
+        };
+        let passages = split(&reading, &context, &words);
+        let summary = &passages[0];
+        assert_eq!((summary.section, summary.heading.as_deref()), (None, None));
+        let title = reading.document.title.as_deref().unwrap();
+        assert_eq!(summary.header, format!("{title} | minutes | board/minutes"));
+        // Its text is the title and the summary of the frontmatter, and of
+        // no section.
+        let said = text.lines().find_map(|line| line.strip_prefix("summary:"));
+        let said = said.unwrap().trim().trim_matches('"');
+        assert_eq!(summary.body.trim(), format!("{title}\n{said}"));
+        assert!(sections(&reading).iter().all(|s| !s.text.contains(said)));
+    }
+
     #[test]
     fn every_passage_has_a_header_and_its_own_text() {
         let (reading, _) = read("board/notes/invented-contacts.md");
