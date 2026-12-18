@@ -14,8 +14,8 @@ use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::concept::Source;
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
-use crate::pointer::{Pointer, dated, named, pointers};
-use crate::question::{Question, question};
+use crate::pointer::{Pointer, dated, pointers};
+use crate::question::{Matched, Question, all_named, question};
 use crate::{ToolError, args};
 
 /// The longest question.
@@ -203,15 +203,14 @@ impl Engine {
         let temporal = found.route == Some(Route::Temporal);
         let first = asked.similar_to.is_none() && asked.offset == 0;
         let names = if first {
-            named(&graph, &query.text)
+            all_named(&graph, &query.text, &found.links)
         } else {
             Vec::new()
         };
-        let better_asked = if first {
-            pointers(&names, temporal, dated)
-        } else {
-            Vec::new()
-        };
+        // What is only like the question is no name to send a reader after.
+        let sure = names.iter().filter(|(_, how)| *how != Matched::Alike);
+        let sure: Vec<DocId> = sure.map(|(id, _)| id.clone()).collect();
+        let better_asked = pointers(&sure, first && temporal, dated.filter(|_| first));
         let question = question(&graph, &names);
         let says = Says {
             listed: Listed {
