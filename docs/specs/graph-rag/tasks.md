@@ -355,11 +355,13 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 10.5, 12.1 to 12.5, 16.4, 22.1 to 22.4; Design: MCP server, Untrusted envelope,
     Read-only serving, Logging_
 
-- [ ] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
-  - [ ] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
+- [x] 2.8 Serve the rest of the protocol (before 2.6, as it changes the same crate as 2.5)
+  - [x] 2.8.1 An output schema, title, and annotations per tool, with every answer of the tests
         held to its schema
-        _Audit 2026-12-18: `check_claims` breaks its own output schema on `main`: it leaves out
-        `missing` when every sentence is supported. The fix is in pull request 3, not merged._
+        _Audit 2026-12-18: `check_claims` broke its own output schema on `main`: it left out
+        `missing` when every sentence was supported, and no test sent it such an answer. Pull
+        request 3 (`aadf51c`) is merged since: `missing` is always written, and the test of
+        `tests/stdio.rs` holds an answer of each kind to the schema._
   - [x] 2.8.2 Progress and cancellation between stages
   - [x] 2.8.3 Resources: documents by identifier and path, the index, templates, pages by cursor,
         caching hints
@@ -427,8 +429,8 @@ Its acceptance, task 4.5, is the entry condition of the
         `check_claims` with `answer` and `cited`, returning `checks`, each sentence's `checked`
         flag and supporting citations, and unresolved identifiers
         _Audit 2026-12-18: the port and its tests exist. Three groups of the plugin's claim tests
-        were not transcribed (`docs/reference/plugin-parity.md`), and the defect of 2.8.1 is in
-        this tool._
+        were not transcribed (`docs/reference/plugin-parity.md`), so this stays open. The defect
+        of 2.8.1, which was in this tool, is mended (`aadf51c`)._
   - [ ] 3.3.3 Abstention rule and `abstain_threshold` tuning
         _Audit 2026-12-18: no threshold was set: no score of the reranker told questions with an
         answer from those without one (`routing.toml`). The server's verdict was then removed
