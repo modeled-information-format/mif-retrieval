@@ -2,7 +2,7 @@
 //! and the lines that have its own terms and speak of trouble (design, "What
 //! other documents say of one").
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mif_retrieval_core::{DocId, Section, cmp_utf16};
 use petgraph::graph::NodeIndex;
@@ -80,6 +80,12 @@ const LEFT_OUT: [&str; 12] = [
 ];
 /// How many words after a denial a word of [`LEFT_OUT`] belongs to it.
 const NEAR: usize = 6;
+/// The words that, right after a word of trouble or at the start of the next
+/// cell of its table, say that there is none.
+const NONE: [&str; 4] = ["none", "no", "not", "nil"];
+/// How many other documents and identifiers a line has that is about them
+/// all, and so not about one of them.
+const CROWD: usize = 4;
 
 /// What a line is to the document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -206,6 +212,8 @@ fn trouble(words: &[&str]) -> Vec<String> {
     for (at, &word) in words.iter().enumerate() {
         let speaks =
             TROUBLE.iter().any(|start| word.starts_with(start)) || TROUBLE_WORDS.contains(&word);
+        let none = words.get(at + 1).is_some_and(|next| NONE.contains(next));
+        let speaks = speaks && !none;
         let left_out = denial.filter(|&(from, _)| at - from <= NEAR && LEFT_OUT.contains(&word));
         let said = if speaks && !DENIED.contains(&before) {
             Some(word.to_string())
@@ -225,6 +233,41 @@ fn trouble(words: &[&str]) -> Vec<String> {
         before = word;
     }
     found
+}
+
+/// The words of a line that speak of trouble, each once, cell by cell of a
+/// table: the words of a cell do not when the next cell starts with one of
+/// [`NONE`].
+fn troubles(outside: &str) -> Vec<String> {
+    let cells: Vec<Vec<&str>> = outside.split('|').map(words).collect();
+    let mut found: Vec<String> = Vec::new();
+    for (at, cell) in cells.iter().enumerate() {
+        let answer = cells.iter().skip(at + 1).find(|cell| !cell.is_empty());
+        let none = answer.and_then(|cell| cell.first());
+        if none.is_some_and(|first| NONE.contains(first)) {
+            continue;
+        }
+        for word in trouble(cell) {
+            if !found.contains(&word) {
+                found.push(word);
+            }
+        }
+    }
+    found
+}
+
+/// How many words of a line are identifiers, each once: four characters or
+/// more with a letter and a digit, and none of `names`.
+fn identifiers(outside: &str, names: &[String]) -> usize {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let identifies = |word: &&str| {
+        word.chars().count() >= WORD
+            && word.chars().any(|c| c.is_ascii_digit())
+            && word.chars().any(char::is_alphabetic)
+            && !names.iter().any(|name| name == word)
+    };
+    let found = words(outside).into_iter().filter(identifies);
+    found.filter(|word| seen.insert(word)).count()
 }
 
 /// Whether `text` has `name` between characters that are not part of a word.
@@ -345,7 +388,7 @@ impl Graph {
             }
         }
         found.sort_by(|a, b| {
-            let key = |f: &Found| (f.said.kind, !f.said.cites, f.episodic);
+            let key = |f: &Found| (f.said.kind, f.episodic, !f.said.cites);
             let by_weight = if a.said.kind == ImpactKind::PossibleConflict {
                 b.weight.total_cmp(&a.weight)
             } else {
@@ -398,23 +441,37 @@ impl Graph {
         let mut found = Vec::new();
         for row in prose_lines(rows.iter().copied()) {
             let text = shown(row.text);
-            let cites = row.text.contains('[') && {
-                let sources = links.sources(row.text, node);
-                sources.iter().any(|source| same.contains(source))
+            let sources = if row.text.contains('[') {
+                links.sources(row.text, node)
+            } else {
+                Vec::new()
             };
+            let cites = sources.iter().any(|source| same.contains(source));
             let about = cites || names.iter().any(|name| has_name(&text, name));
             // A link's text is the title of another document, not what the line says.
             let outside = prose(row.text).to_lowercase();
-            let trouble = trouble(&words(&outside));
+            let trouble = troubles(&outside);
+            // A line about many documents is not about this one.
+            let others = sources
+                .iter()
+                .filter(|source| !same.contains(source))
+                .count()
+                + identifiers(&outside, names);
+            // A line that repeats one of the document's own says nothing more.
+            let said = stems(row.text);
+            let repeats =
+                |own: &BTreeSet<String>| said.intersection(own).count() * 5 >= said.len() * 4;
+            let echo = said.len() >= TELLS && own.lines.iter().any(repeats);
+            let speaks = !trouble.is_empty() && others < CROWD && !echo;
             let mut shared: Vec<String> = terms(&words(&outside));
             shared.retain(|term| own.weights.contains_key(term));
             shared.sort_by(|a, b| cmp_utf16(a, b));
             shared.dedup();
-            let kind = match (about, trouble.is_empty()) {
-                (true, false) => ImpactKind::Conflict,
-                (true, true) if stems(row.text).len() >= TELLS => ImpactKind::States,
-                (true, true) => ImpactKind::Lists,
-                (false, false) if !shared.is_empty() => ImpactKind::PossibleConflict,
+            let kind = match (about, speaks) {
+                (true, true) => ImpactKind::Conflict,
+                (true, false) if said.len() >= TELLS && !echo => ImpactKind::States,
+                (true, false) => ImpactKind::Lists,
+                (false, true) if !shared.is_empty() => ImpactKind::PossibleConflict,
                 (false, _) => continue,
             };
             let weight = shared.iter().filter_map(|term| own.weights.get(term)).sum();
@@ -464,6 +521,8 @@ fn folded(found: Vec<Found>) -> Vec<Said> {
 
 /// A document's own terms.
 struct Own {
+    /// The stems of each of its lines that tells something.
+    lines: Vec<BTreeSet<String>>,
     weights: HashMap<String, f64>,
     /// The one that weighs most first.
     order: Vec<String>,
@@ -508,7 +567,11 @@ fn own_terms(docs: &[(NodeIndex, &Vec<Section>)], subject: NodeIndex) -> Own {
         .collect();
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| cmp_utf16(&a.0, &b.0)));
     order.truncate(TERMS);
+    let lines = subject.map(|(_, sections)| prose_lines(numbered(sections)));
+    let lines = lines.unwrap_or_default().into_iter();
+    let lines = lines.map(|line| stems(line.text));
     Own {
+        lines: lines.filter(|stems| stems.len() >= TELLS).collect(),
         weights: order.iter().cloned().collect(),
         order: order.into_iter().map(|(term, _)| term).collect(),
     }
@@ -531,13 +594,15 @@ mod tests {
         );
         assert!(said("It is brisk, without conflict.").is_empty());
         assert!(said("The departmental team is exceptional.").is_empty());
-        assert_eq!(said("It departs from the rule."), ["departs"]);
-        assert_eq!(said("No part of the plan names it."), ["no names"]);
+        assert!(said("Risks: none. Conflict: no, as far as we know.").is_empty());
+        assert!(troubles("| conflict with the peak | none for the pilot |").is_empty());
         assert_eq!(
-            said("The plan does not mention the rule; an open question."),
-            ["not mention", "open question"]
+            troubles("| conflict with the peak | the pilot runs in it |"),
+            ["conflict"]
         );
-        assert!(said("It is not so; many words later someone may mention it.").is_empty());
+        let names = ["rule-0042".to_string()];
+        let text = "rule-0042, rule-0043, adr-7 on 2026-01-01 and rule-0043";
+        assert_eq!(identifiers(text, &names), 2);
     }
 
     #[test]

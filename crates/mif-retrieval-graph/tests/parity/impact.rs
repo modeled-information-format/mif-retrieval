@@ -34,13 +34,15 @@ const NOTES: [Note; 8] = [
         "logs/visit.md",
         "Visit",
         "episodic",
-        "# Visit\n\nThe visit found an exception to RULE-0042 at the weir.\n",
+        "# Visit\n\nThe visit found an exception to RULE-0042 at the weir.\nNow in [[RULE-0042]]: \
+         a hand-wired pump is removed within a week, at risk.\n",
     ),
     (
         "other.md",
         "Other",
         "semantic",
-        "# Other\n\nRULE-00421 is another rule, and it has a risk.\n",
+        "# Other\n\nRULE-00421 is another rule, and it has a risk.\nA risk review binds \
+         RULE-0042, RULE-0050, RULE-0051, RULE-0052, and RULE-0053 at the weir.\n",
     ),
     ("sites/east.md", "East", "semantic", SAME),
     ("sites/north.md", "North", "semantic", SAME),
@@ -138,7 +140,17 @@ fn what_matters_comes_first_and_nothing_is_cut() {
                 String::new(),
                 "sites/north.md".to_string()
             ),
+            // A line about five rules is not a conflict with this one.
+            (States, "other.md", false, "risk".to_string(), String::new()),
+            // A log that repeats a line of the rule says nothing more.
             (Lists, "index.md", true, String::new(), String::new()),
+            (
+                Lists,
+                "logs/visit.md",
+                true,
+                "risk".to_string(),
+                String::new()
+            ),
         ]
     );
     let row = &found.said[1];
@@ -150,7 +162,7 @@ fn what_matters_comes_first_and_nothing_is_cut() {
     );
     assert_eq!(
         (found.total, found.concepts, found.next_offset),
-        (7, 5, None)
+        (9, 6, None)
     );
     assert_eq!(found.kinds[&Conflict], 3);
 }
@@ -165,7 +177,7 @@ fn the_lines_come_in_pages() {
     let first = first.unwrap();
     assert_eq!(
         (first.said.len(), first.total, first.next_offset),
-        (3, 7, Some(3))
+        (3, 9, Some(3))
     );
     let rest = g
         .graph

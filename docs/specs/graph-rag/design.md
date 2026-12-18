@@ -827,8 +827,16 @@ A line **speaks of trouble** when one of its words, outside links, starts with o
 before it is not `no`, `not`, `without`, `never`, `none`, or `nor`. It also
 does when one of those six is followed, within six words, by a form of
 `mention`, `name`, `cover`, or `address` (something is left out), and when it
-has `open question`. A line that says its trouble in other words is a
-`states` line, not lost. These are
+has `open question`. A word does not speak of trouble when the word after it
+is `none`, `no`, `not`, or `nil`, nor when it is in a cell of a table and the
+next cell that is not empty starts with one of those ("Conflict with the
+peak | None"). A line that links or has four or more other documents and
+identifiers (words of four characters or more with a letter and a digit) is
+about them all: whatever it says, it is no `conflict` and no
+`possible-conflict`. So is a line that repeats one of
+the document's own lines, four in five of its content stems being in that
+line: it is a `lists` line, as a log of changes to the document has them. A
+line that says its trouble in other words is a `states` line, not lost. These are
 English words, as the stop words of `check_claims` are; they are a constant of
 the graph crate. A line **tells** something when it has four or more content
 stems outside its links.
@@ -842,10 +850,10 @@ the number that have it. The 25 that weigh most count, ties by the term.
 
 | Kind | A line that | Order within the kind |
 |---|---|---|
-| `conflict` | cites or names the document and speaks of trouble | citing before naming; then documents whose concept type is not `episodic`; then source path, line |
+| `conflict` | cites or names the document and speaks of trouble | documents whose concept type is not `episodic` first, what holds before what happened; then citing before naming; then source path, line |
 | `possible-conflict` | does neither, has one of the document's own terms, and speaks of trouble | the sum of the weights of its terms, highest first; then source path, line |
 | `states` | cites or names it and tells something | as `conflict` |
-| `lists` | cites or names it and tells nothing more | as `conflict` |
+| `lists` | cites or names it and tells nothing more, or repeats a line of the document itself | as `conflict` |
 
 The kinds come in that order, so that what matters most is first. Lines of
 one kind with the same text are one entry, the first, with the other
