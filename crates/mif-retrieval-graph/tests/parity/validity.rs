@@ -326,3 +326,40 @@ fn a_supersession_is_dated_by_creation_and_a_ttl_runs_out() {
         ["2025-01-31 note ttl"]
     );
 }
+
+/// Not in the plugin (D60): what was created and what was changed.
+#[test]
+fn a_period_has_what_was_created_and_what_was_changed_in_it() {
+    use mif_retrieval_graph::ChangeKind::{Created, Modified};
+    let note = |n: usize, name: &str, created: &str, modified: &str, entity: &str| GraphDoc {
+        created: Some(at(created)),
+        modified: Some(at(modified)),
+        entity_type: Some(entity.to_string()),
+        ..doc(n, name)
+    };
+    let docs = vec![
+        note(1, "old", "2025-01-01", "2025-01-01", "rule"),
+        note(2, "edited", "2025-01-01", "2025-06-10", "rule"),
+        // One that is created and changed in the period is listed once.
+        note(3, "new", "2025-06-02", "2025-06-20", "pump"),
+    ];
+    let g = Named::new(docs, Vec::new(), "2026-01-01");
+    let (since, until) = (at("2025-06-01"), at("2025-06-30"));
+    let found = g
+        .graph
+        .changes_of(since, until, &[], &Filter::default(), FIRST);
+    let listed = found.changes.iter().map(|c| (c.kind, g.name(&c.from)));
+    assert_eq!(
+        listed.collect::<Vec<_>>(),
+        [(Created, "new"), (Modified, "edited")]
+    );
+    assert_eq!((found.total, found.created, found.modified), (2, 1, 1));
+    assert_eq!(found.entity_types["rule"], 1);
+    let only = g
+        .graph
+        .changes_of(since, until, &[Modified], &Filter::default(), FIRST);
+    assert_eq!((only.total, only.created, only.modified), (1, 0, 1));
+    // The plugin's list has neither.
+    let plugin = g.graph.changes(since, until, &Filter::default(), FIRST);
+    assert_eq!(plugin.total, 0);
+}

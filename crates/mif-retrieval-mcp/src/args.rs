@@ -2,7 +2,7 @@
 //! reads, and an argument that is not a field is refused (Requirement 12.4).
 
 use mif_retrieval_core::{DocId, Instant};
-use mif_retrieval_graph::{Combine, Direction, Follow, GapKind, Page};
+use mif_retrieval_graph::{ChangeKind, Combine, Direction, Follow, GapKind, Page};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -390,6 +390,31 @@ pub struct TraceImpact {
     pub as_of: Option<Instant>,
 }
 
+/// A kind of change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Happened {
+    /// A document was replaced by another.
+    Superseded,
+    /// A document stopped holding.
+    Ended,
+    /// A document was created.
+    Created,
+    /// A document that was there before was changed.
+    Modified,
+}
+
+impl From<Happened> for ChangeKind {
+    fn from(happened: Happened) -> Self {
+        match happened {
+            Happened::Superseded => Self::Superseded,
+            Happened::Ended => Self::Ended,
+            Happened::Created => Self::Created,
+            Happened::Modified => Self::Modified,
+        }
+    }
+}
+
 /// A kind of gap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -455,6 +480,9 @@ pub struct ListChanges {
     /// The end of the period, an ISO 8601 date or time [default: now].
     #[schemars(with = "Option<String>")]
     pub until: Option<Instant>,
+    /// Only these kinds of change [default: all].
+    #[serde(default)]
+    pub kinds: Vec<Happened>,
     /// Only changes of documents in these namespaces and those below them.
     #[serde(default)]
     pub namespace: OneOrMore,

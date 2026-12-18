@@ -104,8 +104,10 @@ impl Tool {
                  supported. A sentence without a figure or date is not checked."
             },
             Self::ListChanges => {
-                "What changed between two dates: documents that were replaced, and documents that \
-                 stopped holding."
+                "What changed between two dates: documents that were created, documents that were \
+                 changed, documents that were replaced, and documents that stopped holding, oldest \
+                 first, with how many of each kind and entity type. Narrow a long list with kinds \
+                 and the filters."
             },
             Self::TraceImpact => {
                 "What a change to one document touches: the lines in other documents that cite or \

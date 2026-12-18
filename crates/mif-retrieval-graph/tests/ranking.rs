@@ -32,6 +32,7 @@ mod ranking {
             concept_type: None,
             entity_type: None,
             created: None,
+            modified: None,
             recorded_at: None,
             valid_from: None,
             valid_until: None,
