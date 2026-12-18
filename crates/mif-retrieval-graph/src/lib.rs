@@ -15,6 +15,7 @@ mod claims;
 mod dependents;
 mod error;
 mod fold;
+mod gaps;
 mod graph;
 mod impact;
 mod neighborhood;
@@ -32,6 +33,7 @@ pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, remove
 pub use dependents::{Dependent, Dependents, Texts, Via};
 pub use error::GraphError;
 pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};
+pub use gaps::{Gap, GapKind, GapQuery, Gaps, Inverse, MAX_GAPS, Usual};
 pub use graph::{Direction, Follow, Graph, Page};
 pub use impact::{Impact, ImpactKind, MAX_IMPACT, Said};
 pub use neighborhood::{

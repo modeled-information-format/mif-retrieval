@@ -161,6 +161,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive. The three baselines are recorded again: with whole sections and pages of 8,000 tokens less of a page is evidence and more of the evidence is in it (`eval/reports/whole-text.md`) | Owner, 2026-12-17 |
 | D57 | A search result shows the block that the passage it found is from, in whole lines, and a short section whole; the section and the document are read on request. Passages alone would be cut text: they are cut by size, and many start within a table or a sentence. Whole sections left room for few results | Owner, 2026-12-17 |
 | D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's vault (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
+| D59 | An eleventh tool, `find_gaps`, answers the gaps question over all documents: relationships declared from one side only, targets that no document has, and documents without a relationship that is usual for their entity type. The rules are learned from the documents and stated with their numbers; none is written into the tool | Owner, 2026-12-17 (the four question kinds; "Merge and go on") |
 
 ## Architecture
 
@@ -177,7 +178,7 @@ flowchart LR
     ST[("mif-retrieval-store: SQLite index")]
     GR["mif-retrieval-graph: traversal, PPR"]
     PL["mif-retrieval-pipeline: filter, hybrid, graph, fuse, rerank, assemble, claims"]
-    MCP["mif-retrieval-mcp: ten tools over stdio"]
+    MCP["mif-retrieval-mcp: eleven tools over stdio"]
     EV["mif-retrieval-eval: gold set, arms, gates"]
     CLI["mif-retrieval-cli: the mif-retrieval binary"]
   end
@@ -803,6 +804,7 @@ at the query instant. Primitive semantics port the plugin's
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
 | `list_changes` | limit 50 (max 200) | Port of `changesBetween`: time, kind, from, to |
 | `trace_impact` | limit 25 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one" |
+| `find_gaps` | limit 25 (max 100) | Gaps by kind (`one-sided`, `broken-target`, `missing-usual`), the surest rule first; see "What the documents lack" |
 
 **What other documents say of one** (D58; satisfies the owner's first question
 kind, impact). `trace_impact` answers "what does a change to this document
@@ -876,6 +878,50 @@ impl Graph {
     pub fn impact(&self, texts: &Texts, concept: &DocId, include_expired: bool, page: Page)
         -> Result<Impact, GraphError>;
 }
+```
+
+**What the documents lack** (D59; satisfies the owner's question kind, gaps).
+`find_gaps` answers a question about all the documents: which relationships
+are missing. It makes no rule of its own about what a document should have.
+It learns from the documents what they usually do, says each rule with its
+numbers, and lists the documents that do not follow it. Only documents that
+hold at the instant, and relationships that hold then between two of them,
+are read, unless `include_expired`.
+
+- **Inverse types.** For a type `T`, of the pairs of documents where the first
+  declares `T` to the second, count those where the second declares `U` back.
+  `T` and `U` are inverse when each is the type that answers the other most
+  often (ties by the type's name), each in three of five of its pairs or
+  more, and each type has ten pairs or more. `T` may be `U`.
+- **Usual relationships.** For an entity type that ten documents or more
+  have, a type `T` is usual to declare when four in five of them or more
+  declare it, and usual to receive when four in five or more are the target
+  of it.
+
+| Kind | A gap | Order within the kind |
+|---|---|---|
+| `one-sided` | a document declares `T` to another, and that one does not declare the inverse back; the gap is at the one that does not | the share of the rule, highest first; then source path, type, the other's path |
+| `broken-target` | a relationship's target is a path or the identifier of a document, and no document has it | source path, type, target |
+| `missing-usual` | a document does not declare, or is not the target of, a type that is usual for its entity type, and not all of them do | as `one-sided` |
+
+The kinds come in that order: the first two are what the documents
+themselves say; a `missing-usual` gap is a lead, since the few that differ
+may differ for a reason (the top of a hierarchy has no parent). Each gap has
+`have` and `of`, the numbers of its rule. The answer has the rules: the
+inverse pairs and the usual relationships, with their numbers, also those
+that every document follows.
+
+```rust
+pub enum GapKind { OneSided, BrokenTarget, MissingUsual }
+pub struct Gap { kind, id, other: Option<DocId>, edge_type, expected: Option<String>,
+    target: Option<String>, direction: Option<Direction>, have: usize, of: usize }
+pub struct Inverse { edge_type, inverse, have: usize, of: usize }
+pub struct Usual { entity_type, edge_type, direction: Direction, have: usize, of: usize }
+pub struct GapQuery { kinds: Vec<GapKind>, entity_types: Vec<String>, types: Vec<String>,
+    include_expired: bool, page: Page }
+pub struct Gaps { total, kinds: BTreeMap<GapKind, usize>, inverses: Vec<Inverse>,
+    usual: Vec<Usual>, gaps: Vec<Gap>, next_offset: Option<usize> }
+impl Graph { pub fn gaps(&self, query: &GapQuery) -> Gaps; }
 ```
 
 A hidden node (expired or not yet valid at the instant, unless
@@ -1272,6 +1318,7 @@ index.
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of` |
 | `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
+| `mif_retrieval_find_gaps` | `kinds`, `entity_type`, `types`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D59) |
 
 `concept`, `path_to`, and `similar_to` name a document by its identifier, its
 path in the bundle, or its whole title; the other inputs that name one take

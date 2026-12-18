@@ -2,7 +2,7 @@
 //! reads, and an argument that is not a field is refused (Requirement 12.4).
 
 use mif_retrieval_core::{DocId, Instant};
-use mif_retrieval_graph::{Combine, Direction, Follow, Page};
+use mif_retrieval_graph::{Combine, Direction, Follow, GapKind, Page};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -383,6 +383,53 @@ pub struct TraceImpact {
     /// The most lines, up to 100 [default: 25].
     pub limit: Option<usize>,
     /// How many lines to skip, for the next page.
+    #[serde(default)]
+    pub offset: usize,
+    /// Answer for this ISO 8601 date or time [default: now].
+    #[schemars(with = "Option<String>")]
+    pub as_of: Option<Instant>,
+}
+
+/// A kind of gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Lack {
+    /// A relationship that only one of two documents declares.
+    OneSided,
+    /// A relationship to a document that is not there.
+    BrokenTarget,
+    /// A relationship that is usual for the document's entity type.
+    MissingUsual,
+}
+
+impl From<Lack> for GapKind {
+    fn from(lack: Lack) -> Self {
+        match lack {
+            Lack::OneSided => Self::OneSided,
+            Lack::BrokenTarget => Self::BrokenTarget,
+            Lack::MissingUsual => Self::MissingUsual,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindGaps {
+    /// The kinds of gap to find [default: all].
+    #[serde(default)]
+    pub kinds: Vec<Lack>,
+    /// Only gaps at documents of this entity type, or of one of several.
+    #[serde(default)]
+    pub entity_type: OneOrMore,
+    /// Only gaps of these relationship types.
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// Read documents that are expired or superseded too.
+    #[serde(default)]
+    pub include_expired: bool,
+    /// The most gaps, up to 100 [default: 25].
+    pub limit: Option<usize>,
+    /// How many gaps to skip, for the next page.
     #[serde(default)]
     pub offset: usize,
     /// Answer for this ISO 8601 date or time [default: now].

@@ -168,5 +168,6 @@ pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
             "trace_impact",
             json!({"concept": id, "limit": 100, "include_expired": true}),
         ),
+        ("find_gaps", json!({"limit": 100, "include_expired": true})),
     ]
 }

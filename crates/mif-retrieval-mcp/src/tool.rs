@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
-use crate::{args, claims, concept, concepts, impact, relations, search, view};
+use crate::{args, claims, concept, concepts, gaps, impact, relations, search, view};
 
 /// A tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,11 +20,12 @@ pub enum Tool {
     CheckClaims,
     ListChanges,
     TraceImpact,
+    FindGaps,
 }
 
 impl Tool {
     /// Every tool, as they are listed (Requirement 12.3).
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Search,
         Self::GetConcept,
         Self::ReadConcepts,
@@ -35,6 +36,7 @@ impl Tool {
         Self::CheckClaims,
         Self::ListChanges,
         Self::TraceImpact,
+        Self::FindGaps,
     ];
 
     /// The tool that a client calls `name`.
@@ -55,6 +57,7 @@ impl Tool {
             Self::CheckClaims => "mif_retrieval_check_claims",
             Self::ListChanges => "mif_retrieval_list_changes",
             Self::TraceImpact => "mif_retrieval_trace_impact",
+            Self::FindGaps => "mif_retrieval_find_gaps",
         }
     }
 
@@ -110,6 +113,12 @@ impl Tool {
                  exception, a departure), then possible conflicts in documents that do not link \
                  it, then what its dependents state about it."
             },
+            Self::FindGaps => {
+                "What is missing among all the documents: a relationship that only one of two \
+                 documents declares, a relationship to a document that is not there, and \
+                 documents without a relationship that nearly all of their entity type have. The \
+                 rules are learned from the documents and come with their numbers."
+            },
         }
     }
 
@@ -125,6 +134,7 @@ impl Tool {
             Self::CheckClaims => schema_for_type::<args::CheckClaims>(),
             Self::ListChanges => schema_for_type::<args::ListChanges>(),
             Self::TraceImpact => schema_for_type::<args::TraceImpact>(),
+            Self::FindGaps => schema_for_type::<args::FindGaps>(),
         }
     }
 
@@ -140,6 +150,7 @@ impl Tool {
             Self::CheckClaims => schema_for_output::<claims::Checked>(),
             Self::ListChanges => schema_for_output::<relations::Changes>(),
             Self::TraceImpact => schema_for_output::<impact::Output>(),
+            Self::FindGaps => schema_for_output::<gaps::Output>(),
         }
     }
 
@@ -155,6 +166,7 @@ impl Tool {
             Self::CheckClaims => "Check an answer's figures and dates",
             Self::ListChanges => "List what changed",
             Self::TraceImpact => "Trace what a document touches",
+            Self::FindGaps => "Find what is missing",
         }
     }
 

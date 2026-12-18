@@ -85,3 +85,17 @@ Read the lines in their order. A `conflict` cites or names the document and
 speaks of trouble. A `possible-conflict` does not link it and only shares its
 terms: read it before you rest on it. `states` lines are what its dependents
 say of it. Go on at `next_offset`.
+
+## mif_retrieval_find_gaps
+
+Rules without the relationship that nearly every rule has:
+
+```json
+{"kinds": ["missing-usual"], "entity_type": "rule"}
+```
+
+The answer has the rules it learned from the documents (`inverses`, `usual`)
+with their numbers, and then the gaps. A `one-sided` or `broken-target` gap
+is what the documents say. A `missing-usual` gap is a lead: say how many of
+how many have the relationship, and that this one may differ for a reason.
+

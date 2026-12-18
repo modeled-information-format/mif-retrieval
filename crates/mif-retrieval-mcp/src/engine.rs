@@ -276,6 +276,7 @@ impl Engine {
             Tool::CheckClaims => self.claims(arguments, work),
             Tool::ListChanges => self.changes(arguments, now, work),
             Tool::TraceImpact => self.impact(arguments, now, work),
+            Tool::FindGaps => self.gaps(arguments, now, work),
         }
     }
 
