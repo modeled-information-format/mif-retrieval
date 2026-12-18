@@ -23,14 +23,27 @@ mod reference {
     #[test]
     #[ignore = "loads a model"]
     fn vectors_are_those_of_the_reference() {
-        let reference = reference();
-        let texts = texts(&reference);
         let models = Models::built_in().unwrap();
         let models = models.with_embedder("gte-modernbert-base").unwrap();
+        check_vectors(&models, &reference()["vectors"]);
+    }
+
+    /// The default embedder, which is what an index has unless its creator
+    /// chose another.
+    #[test]
+    #[ignore = "loads a model"]
+    fn the_default_embedder_gives_the_reference_vectors() {
+        let models = Models::built_in().unwrap();
+        check_vectors(&models, &reference()["embedders"]["all-MiniLM-L6-v2"]);
+    }
+
+    /// Compares what the selected embedder gives with `expected`.
+    fn check_vectors(models: &Models, expected: &Value) {
+        let reference = reference();
+        let texts = texts(&reference);
         let model = models.load_embedder().unwrap();
-        assert_eq!(reference["vectors"]["model"], model.id().to_string());
-        let expected: Vec<Vec<f32>> =
-            serde_json::from_value(reference["vectors"]["values"].clone()).unwrap();
+        assert_eq!(expected["model"], model.id().to_string());
+        let expected: Vec<Vec<f32>> = serde_json::from_value(expected["values"].clone()).unwrap();
         let vectors = model.embed_passages(&texts).unwrap();
         assert_eq!((vectors.len(), expected.len()), (20, 20));
         for ((text, vector), expected) in texts.iter().zip(&vectors).zip(&expected) {
