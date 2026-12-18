@@ -7,7 +7,10 @@
 of MCP Apps does, and connects it to a real `mif-retrieval serve` on an index
 of the fixture bundle, which is invented. Every tool call that the view makes
 goes to that server. The trial runs once with the host's theme light and once
-dark, and from the moment the graph is shown it uses the keyboard only.
+dark. The documents, a document's details, and the button that asks for the
+graph around a document are reached and used with the keyboard. The checkbox
+of a relationship type is not: the script puts the focus on it, and only then
+switches it with the keyboard.
 
 | Check | Light | Dark |
 | --- | --- | --- |
@@ -25,7 +28,7 @@ dark, and from the moment the graph is shown it uses the keyboard only.
 | Enter chooses the document and opens its details | passed (Storage Standard) | passed (Storage Standard) |
 | its text is read from the server | passed (96 characters) | passed (96 characters) |
 | what a document says is shown as text, not as markup | passed | passed |
-| Space switches a relationship type off and on | passed (3 types) | passed (3 types) |
+| Space switches a relationship type off and on, once the script has put the focus there | passed (3 types) | passed (3 types) |
 | Tab reaches "Show the graph around this one" | passed | passed |
 | Enter on it asks the server and shows the new graph, with the focus on its first document | passed (4 documents around Storage Standard) | passed (4 documents around Storage Standard) |
 | it shows a path between two documents | passed (2 documents in 2 columns) | passed (2 documents in 2 columns) |
@@ -37,7 +40,18 @@ dark, and from the moment the graph is shown it uses the keyboard only.
 
 The other two pictures in `view-trial/` show a path between two documents.
 
+## Whether the trial can fail
+
+It was run on two copies of the view that were broken on purpose, and thrown
+away afterwards. With documents that the Tab key does not reach, 16 of the 38
+checks failed, among them "Tab reaches a document". With another text for a
+refused request, the 2 checks of that text failed. Both runs ended with exit
+code 1 and wrote their report.
+
 ## What this does not show
+
+- That the keyboard reaches the checkboxes of the relationship types. The
+  script gives one the focus itself.
 
 - No person tried it. A program pressed the keys and read the page; nobody
   judged whether the view is pleasant or clear to use.

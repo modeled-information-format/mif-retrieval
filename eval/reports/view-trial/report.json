@@ -87,7 +87,7 @@
   },
   {
    "theme": "light",
-   "what": "Space switches a relationship type off and on",
+   "what": "Space switches a relationship type off and on, once the script has put the focus there",
    "passed": true,
    "found": "3 types"
   },
@@ -197,7 +197,7 @@
   },
   {
    "theme": "dark",
-   "what": "Space switches a relationship type off and on",
+   "what": "Space switches a relationship type off and on, once the script has put the focus there",
    "passed": true,
    "found": "3 types"
   },

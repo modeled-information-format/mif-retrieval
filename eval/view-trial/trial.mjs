@@ -3,13 +3,18 @@
 // It loads crates/mif-retrieval-mcp/src/view/neighborhood.html in an iframe of
 // headless Chrome, as a host of MCP Apps does, and connects it to a real
 // `mif-retrieval serve` on an index of the fixture bundle. Every tool call that
-// the view makes goes to that server. It runs once in light and once in dark,
-// and is driven from the keyboard only.
+// the view makes goes to that server. It runs once in light and once in dark.
+// The documents, a document's details, and the button that asks for more are
+// reached and used with the keyboard. The checkbox of a relationship type is
+// given the focus by this script and then switched with the keyboard, so the
+// trial does not show that the keyboard reaches it.
 //
 //   node eval/view-trial/trial.mjs <mif-retrieval> <index.db> <out-dir>
 //
 // It needs `puppeteer-core` and Chrome. It fails with exit code 1 when a check
-// does, and writes report.json and one screenshot per theme all the same.
+// does. A wait that runs out is a failed check, and report.json is written
+// whatever happens. VIEW names another file to try than the view of this
+// repository.
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -24,8 +29,10 @@ if (!out) {
 const CHROME = process.env.CHROME
   ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const here = path.dirname(new URL(import.meta.url).pathname);
-const view = readFileSync(
-  path.join(here, "../../crates/mif-retrieval-mcp/src/view/neighborhood.html"), "utf8");
+const view = readFileSync(process.env.VIEW
+  ?? path.join(here, "../../crates/mif-retrieval-mcp/src/view/neighborhood.html"), "utf8");
+// How long the view gets for one step.
+const PATIENCE = { timeout: 10_000 };
 mkdirSync(out, { recursive: true });
 
 // The server, spoken to over standard input and output.
@@ -92,6 +99,8 @@ const host = `<!doctype html><html><body style="margin:0">
 </script></body></html>`;
 
 const trial = async (browser, theme, start, other) => {
+  // Whether `waited` came about in time.
+  const came = (waited) => waited.then(() => true, () => false);
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 760 });
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
@@ -106,13 +115,15 @@ const trial = async (browser, theme, start, other) => {
     document.getElementById("app").srcdoc = html;
   }, theme, view);
   const frame = await (await page.waitForSelector("#app")).contentFrame();
-  await page.waitForFunction(() => window.log.includes("ui/notifications/initialized"));
-  check(theme, "the view starts and tells the host that it is ready", true);
+  const ready = await came(page.waitForFunction(
+    () => window.log.includes("ui/notifications/initialized"), PATIENCE));
+  check(theme, "the view starts and tells the host that it is ready", ready);
+  if (!ready) return page.close();
 
   // A neighborhood, as the server gives it.
   const around = await call("mif_retrieval_expand_neighborhood", { id: start });
   await page.evaluate((params) => window.give("ui/notifications/tool-result", params), around);
-  await frame.waitForSelector(".node");
+  const drawn = await came(frame.waitForSelector(".node", PATIENCE));
   const state = () => frame.evaluate(() => ({
     nodes: document.querySelectorAll(".node").length,
     columns: document.querySelectorAll(".column").length,
@@ -129,8 +140,9 @@ const trial = async (browser, theme, start, other) => {
   }));
   let now = await state();
   const served = around.structuredContent.untrusted.nodes.length;
-  check(theme, "it shows every document of the server's answer", now.nodes === served,
+  check(theme, "it shows every document of the server's answer", drawn && now.nodes === served,
     `${now.nodes} of ${served} in ${now.columns} columns`);
+  if (!drawn) return page.close();
   check(theme, "it has taken the host's theme", now.theme === theme, now.theme);
 
   // Colors, as the browser computed them.
@@ -154,10 +166,9 @@ const trial = async (browser, theme, start, other) => {
 
   // The keyboard only, from here on.
   await page.focus("#app");
-  for (let i = 0; i < 40 && typeof (now = await state()).focus !== "string" || now.column < 0; i += 1) {
+  for (let i = 0; i < 40 && now.column < 0; i += 1) {
     await page.keyboard.press("Tab");
     now = await state();
-    if (now.column >= 0) break;
   }
   check(theme, "Tab reaches a document", now.column >= 0, now.focus);
   const first = now.focus;
@@ -177,26 +188,29 @@ const trial = async (browser, theme, start, other) => {
   check(theme, "the left arrow comes back to the first column", now.focus === first, now.focus);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await frame.waitForFunction(() => {
+  const read = await came(frame.waitForFunction(() => {
     const text = document.querySelector("#detail pre")?.textContent ?? "";
     return text !== "" && text !== "Reading";
-  });
+  }, PATIENCE));
   now = await state();
   check(theme, "Enter chooses the document and opens its details",
     now.pressed === there && now.detail, now.pressed);
   check(theme, "its text is read from the server",
-    calls.includes("mif_retrieval_get_concept") && now.text.length > 20
+    read && calls.includes("mif_retrieval_get_concept") && now.text.length > 20
       && !now.text.startsWith("The "), `${now.text.length} characters`);
   check(theme, "what a document says is shown as text, not as markup",
-    !(await frame.evaluate(() => document.querySelector("#detail pre").children.length)));
+    (await frame.evaluate(() => document.querySelector("#detail pre")?.children.length)) === 0);
 
-  // A relationship type, switched off and on by the keyboard.
+  // A relationship type, switched off and on. The script puts the focus on
+  // its checkbox; only the switching is by the keyboard.
+  const ticked = () => frame.evaluate(() => document.querySelector("#types input")?.checked);
   await frame.evaluate(() => document.querySelector("#types input")?.focus());
   await page.keyboard.press("Space");
-  const off = await frame.evaluate(() => document.querySelector("#types input").checked);
+  const off = await ticked();
   await page.keyboard.press("Space");
-  const on = await frame.evaluate(() => document.querySelector("#types input").checked);
-  check(theme, "Space switches a relationship type off and on", !off && on, `${now.types} types`);
+  const on = await ticked();
+  check(theme, "Space switches a relationship type off and on, once the script has put the focus there",
+    off === false && on === true, `${now.types} types`);
 
   // The graph around the chosen document, asked for from the view.
   const before = calls.filter((name) => name === "mif_retrieval_expand_neighborhood").length;
@@ -208,11 +222,9 @@ const trial = async (browser, theme, start, other) => {
   check(theme, "Tab reaches \"Show the graph around this one\"", onButton);
   await page.screenshot({ path: path.join(out, `${theme}-neighborhood.png`) });
   await page.keyboard.press("Enter");
-  await page.waitForFunction((n) => window.calls?.() > n, {}, before).catch(() => {});
-  await frame.waitForFunction((title) =>
+  await came(frame.waitForFunction((title) =>
     document.activeElement?.classList.contains("node")
-      && document.querySelector(".column .node")?.firstChild.textContent === title, {}, there)
-    .catch(() => {});
+      && document.querySelector(".column .node")?.firstChild.textContent === title, PATIENCE, there));
   now = await state();
   const after = calls.filter((name) => name === "mif_retrieval_expand_neighborhood").length;
   check(theme, "Enter on it asks the server and shows the new graph, with the focus on its first document",
@@ -221,17 +233,19 @@ const trial = async (browser, theme, start, other) => {
   // A path between two documents.
   const way = await call("mif_retrieval_find_path", { from: start, to: other });
   await page.evaluate((params) => window.give("ui/notifications/tool-result", params), way);
-  await frame.waitForFunction(() => document.querySelector(".column h2")?.textContent === "From here");
+  const led = await came(frame.waitForFunction(
+    () => document.querySelector(".column h2")?.textContent === "From here", PATIENCE));
   now = await state();
-  check(theme, "it shows a path between two documents", now.columns >= 2 && now.nodes >= 2,
+  check(theme, "it shows a path between two documents", led && now.columns >= 2 && now.nodes >= 2,
     `${now.nodes} documents in ${now.columns} columns`);
   await page.screenshot({ path: path.join(out, `${theme}-path.png`) });
 
   // An answer that was refused.
   await page.evaluate(() => window.give("ui/notifications/tool-result", { isError: true }));
-  await frame.waitForFunction(() => document.getElementById("status").textContent === "The request was refused");
-  check(theme, "a refused request is said so", true);
-  await page.close();
+  const said = await came(frame.waitForFunction(
+    () => document.getElementById("status").textContent === "The request was refused", PATIENCE));
+  check(theme, "a refused request is said so", said);
+  return page.close();
 };
 
 await request("initialize", { protocolVersion: "2025-06-18", capabilities: {},
@@ -263,13 +277,18 @@ if (!start) {
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
 const version = await browser.version();
 try {
-  for (const theme of ["light", "dark"]) await trial(browser, theme, start, other);
+  for (const theme of ["light", "dark"]) {
+    // Whatever goes wrong in a theme is a failed check of it, and the other
+    // theme is still tried.
+    await trial(browser, theme, start, other).catch((error) =>
+      check(theme, "the trial ran to its end", false, String(error.message).split("\n")[0]));
+  }
 } finally {
   await browser.close();
   server.kill();
+  writeFileSync(path.join(out, "report.json"),
+    `${JSON.stringify({ browser: version, start, other, checks }, null, 1)}\n`);
 }
 const failed = checks.filter((c) => !c.passed);
-writeFileSync(path.join(out, "report.json"),
-  `${JSON.stringify({ browser: version, start, other, checks }, null, 1)}\n`);
 console.log(`${checks.length - failed.length} of ${checks.length} checks passed in ${version}`);
 process.exit(failed.length ? 1 : 0);

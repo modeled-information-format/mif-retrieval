@@ -372,9 +372,11 @@ Its acceptance, task 4.5, is the entry condition of the
         dark and from the keyboard
         _Audit 2026-12-18: the view exists and is tested for loading nothing. No record showed
         that it was tried in a browser. Since then `just view-trial` runs it in headless Chrome
-        against a real server, in light and dark and from the keyboard only: 38 of 38 checks
-        passed (`eval/reports/view-trial-2026-12-18.md`). No person tried it, and no client such
-        as Claude Desktop; the report says what the trial does not show._
+        against a real server, in light and dark: 38 of 38 checks passed
+        (`eval/reports/view-trial-2026-12-18.md`). The documents, their details, and the button
+        for more are reached with the keyboard; the checkbox of a relationship type is given the
+        focus by the script, so that the keyboard reaches it is not shown. No person tried it,
+        and no client such as Claude Desktop; the report says what else the trial does not show._
   - [x] 2.8.10 Leak and canary tests over every feature, for every scope
   - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
 

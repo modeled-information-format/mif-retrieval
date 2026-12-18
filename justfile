@@ -88,7 +88,7 @@ eval-full: test-models eval-sanity
 acceptance:
     eval/acceptance/run.sh
 
-# Try the graph view in headless Chrome, in light and dark and from the keyboard
+# Try the graph view in headless Chrome, in light and dark, with the keyboard
 view-trial out="target/view-trial":
     cargo build -q --release -p mif-retrieval-cli
     cd eval/view-trial && npm ci --silent
