@@ -90,6 +90,7 @@ export default defineConfig({
             { label: "MIF home", link: "https://modeled-information-format.github.io/" },
             { label: "Ecosystem docs", link: "https://modeled-information-format.github.io/docs/" },
             { label: "mif-rs", link: "https://modeled-information-format.github.io/mif-rs/" },
+            { label: "mif-release", link: "https://modeled-information-format.github.io/mif-release/" },
             { label: "mif-docs plugin", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
             { label: "Ontology corpus", link: "https://modeled-information-format.github.io/ontologies/" },
             { label: "Research harness", link: "https://modeled-information-format.github.io/research-harness-template/" },
