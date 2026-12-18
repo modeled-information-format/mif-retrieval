@@ -345,12 +345,38 @@ fn names(graph: &Graph, node: NodeIndex) -> Vec<String> {
     names
 }
 
+/// The lines that are about two documents at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Together {
+    /// How many lines there are, on this page and the others.
+    pub total: usize,
+    /// How many of them are in one of the two documents, before lines with
+    /// the same text are made one.
+    pub within: usize,
+    /// The lines of this page; the kind of one is the graver of its two.
+    pub said: Vec<Said>,
+    /// The offset of the next page, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<usize>,
+}
+
 /// A line that was found, before the page is cut.
 struct Found {
     said: Said,
     node: NodeIndex,
     episodic: bool,
     weight: f64,
+}
+
+impl Found {
+    fn copy(&self) -> Self {
+        Self {
+            said: self.said.clone(),
+            node: self.node,
+            episodic: self.episodic,
+            weight: self.weight,
+        }
+    }
 }
 
 impl Graph {
@@ -364,10 +390,115 @@ impl Graph {
         include_expired: bool,
         page: Page,
     ) -> Result<Impact, GraphError> {
+        let (found, excluded, own) = self.found(texts, concept, include_expired, None)?;
+        let said = folded(found);
+        let concepts: HashSet<&DocId> = said.iter().map(|line| &line.id).collect();
+        let mut kinds = BTreeMap::new();
+        for line in &said {
+            *kinds.entry(line.kind).or_insert(0) += 1;
+        }
+        let (concepts, total) = (concepts.len(), said.len());
+        let (said, next_offset) = page.of(said, MAX_IMPACT);
+        Ok(Impact {
+            total,
+            concepts,
+            kinds,
+            excluded_expired: excluded,
+            terms: own.order,
+            said,
+            next_offset,
+        })
+    }
+
+    /// The lines that are about two documents at once: those of each that
+    /// are about the other, and those of other documents that are about
+    /// both. A line is about a document as in [`Graph::impact`], so that the
+    /// two need no relationship and no link between them; in the other of
+    /// the two, a title of one word names a document too, and a line of
+    /// another document cites or names one of the two at least.
+    ///
+    /// The lines of the two come first, then by the graver of a line's two
+    /// kinds, a line that only lists one of them last.
+    pub fn together(
+        &self,
+        texts: &Texts,
+        (from, to): (&DocId, &DocId),
+        include_expired: bool,
+        page: Page,
+    ) -> Result<Together, GraphError> {
+        let ends = [self.node(from)?, self.node(to)?];
+        let (of_from, ..) = self.found(texts, from, include_expired, Some(ends[1]))?;
+        let (of_to, ..) = self.found(texts, to, include_expired, Some(ends[0]))?;
+        let place = |found: &Found| (found.node, found.said.line);
+        let mut other: HashMap<_, Found> = of_to.into_iter().map(|f| (place(&f), f)).collect();
+        let mut lines = Vec::new();
+        for mut found in of_from {
+            let twin = other.remove(&place(&found));
+            let within = found.node == ends[1];
+            let Some(twin) = twin.or_else(|| within.then(|| found.copy())) else {
+                continue;
+            };
+            let kinds = [found.said.kind, twin.said.kind];
+            // A line that neither cites nor names either is about neither.
+            if !within && kinds == [ImpactKind::PossibleConflict; 2] {
+                continue;
+            }
+            let lists = kinds.contains(&ImpactKind::Lists);
+            let graver = kinds[0].min(kinds[1]);
+            found.said.kind = if lists { ImpactKind::Lists } else { graver };
+            let words = twin.said.trouble.into_iter();
+            let more: Vec<String> = words
+                .filter(|word| !found.said.trouble.contains(word))
+                .collect();
+            found.said.trouble.extend(more);
+            lines.push((!within, lists, found));
+        }
+        // What is left of the other's is about both when it is in the first.
+        let rest = other.into_values().filter(|found| found.node == ends[0]);
+        lines.extend(rest.map(|found| (false, found.said.kind == ImpactKind::Lists, found)));
+        lines.sort_by_key(|(elsewhere, lists, found)| {
+            let said = &found.said;
+            (
+                *elsewhere,
+                *lists,
+                said.kind,
+                found.episodic,
+                found.node,
+                said.line,
+            )
+        });
+        let within = lines.iter().filter(|(elsewhere, ..)| !elsewhere).count();
+        let said = folded(lines.into_iter().map(|(.., found)| found).collect());
+        let total = said.len();
+        let (said, next_offset) = page.of(said, MAX_IMPACT);
+        Ok(Together {
+            total,
+            within,
+            said,
+            next_offset,
+        })
+    }
+
+    /// Every line that is about the document, in the order of an answer, how
+    /// many were left out as history, and the document's own terms. In the
+    /// document `near` a title of one word names the document too.
+    fn found(
+        &self,
+        texts: &Texts,
+        concept: &DocId,
+        include_expired: bool,
+        near: Option<NodeIndex>,
+    ) -> Result<(Vec<Found>, usize, Own), GraphError> {
         let subject = self.node(concept)?;
         let links = Links::new(self);
         let same = self.replaced_by(subject);
         let names = names(self, subject);
+        // In the document `near`, which is asked about with this one, its
+        // title is its name though it is one word.
+        let title = self.at_node(subject).and_then(|doc| doc.title.as_deref());
+        let title = title.map(|title| title.trim().to_lowercase());
+        let word = title.filter(|title| title.chars().count() >= WORD && !names.contains(title));
+        let loose: Vec<String> = names.iter().cloned().chain(word).collect();
         let docs: Vec<(NodeIndex, &Vec<Section>)> = {
             let docs = texts.docs().iter();
             let mut docs: Vec<_> = docs
@@ -380,7 +511,8 @@ impl Graph {
         let own = own_terms(&docs, subject);
         let (mut found, mut excluded) = (Vec::new(), 0);
         for &(node, sections) in docs.iter().filter(|(node, _)| !same.contains(node)) {
-            let about = self.about(&links, node, sections, (subject, &same), (&names, &own));
+            let names = if near == Some(node) { &loose } else { &names };
+            let about = self.about(&links, node, sections, (subject, &same), (names, &own));
             if !include_expired && self.stands(node) != Standing::Current {
                 excluded += about.len();
             } else {
@@ -400,23 +532,7 @@ impl Graph {
                 .then(by_weight)
                 .then_with(|| place(a).cmp(&place(b)))
         });
-        let said = folded(found);
-        let concepts: HashSet<&DocId> = said.iter().map(|line| &line.id).collect();
-        let mut kinds = BTreeMap::new();
-        for line in &said {
-            *kinds.entry(line.kind).or_insert(0) += 1;
-        }
-        let (concepts, total) = (concepts.len(), said.len());
-        let (said, next_offset) = page.of(said, MAX_IMPACT);
-        Ok(Impact {
-            total,
-            concepts,
-            kinds,
-            excluded_expired: excluded,
-            terms: own.order,
-            said,
-            next_offset,
-        })
+        Ok((found, excluded, own))
     }
 
     /// The lines of the document at `node` that are about the `subject`.

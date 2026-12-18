@@ -163,6 +163,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's vault (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
 | D59 | An eleventh tool, `find_gaps`, answers the gaps question over all documents: relationships declared from one side only, targets that no document has, and documents without a relationship that is usual for their entity type. The rules are learned from the documents and stated with their numbers; none is written into the tool | Owner, 2026-12-17 (the four question kinds; "Merge and go on") |
 | D60 | `list_changes` also lists the documents that were created in the period (`created`) and those created before it and last changed in it (`modified`, at the instant of the last change), and counts the changes by kind and by entity type. `kinds` narrows the list; without it every kind is listed, which is more than the plugin's `changesBetween` lists. A vault whose documents are edited in place and seldom superseded had almost nothing to say of a period before this. The index holds one version of a document, so it does not say what changed in one | Owner, 2026-12-17 (the four question kinds; change over time) |
+| D61 | `find_path` lists the shortest paths through documents that hold before those through episodic ones (a meeting that two documents were both mentioned in joins them less than a rule that binds both), takes `from` and `to` by identifier, path, or title, and with `include_text` gives the line where each link is written and the lines that are about both documents (`Graph::together`): those of each that are about the other, then those of other documents that are about both, where a line is about a document as in D58, so that two documents with no relationship and no link between them are still connected by what is written. In the other of the two, a title of one word of four letters or more names a document too; a line of another document must cite or name one of the two at least; a line that only lists or echoes one of them is `lists` and comes last. Those lines have pages of their own (`lines_limit` 10, max 100; `lines_offset`). Among shortest paths, a document with fewer relationships comes first. The plugin orders by title alone and takes identifiers only | Owner, 2026-12-17 (the four question kinds; connections; "ranking is important") |
 
 ## Architecture
 
@@ -800,7 +801,7 @@ at the query instant. Primitive semantics port the plugin's
 | Primitive | Defaults and caps | Normative order |
 | --- | --- | --- |
 | `expand_neighborhood` | depth 1 (max 2), nodes 25 (max 60), edges 240, direction either | Start, then breadth-first discovery; each node's edges by type, outgoing before incoming, then far-end source path, all in UTF-16 code-unit order; edges between frontier nodes at the last hop added after the walk; in pages of nodes, each with the edges from its nodes to one another and to those of earlier pages; a page ends early where its edges would pass 240, after at least one node |
-| `find_path` | max hops 4 (1 to 6), limit 3 (max 5) | Shortest paths only; next nodes by lowercased title, then source path |
+| `find_path` | max hops 4 (1 to 6), limit 3 (max 5) | Shortest paths only; next nodes: those whose concept type is not `episodic` first (D61), then by lowercased title, then source path |
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
 | `list_changes` | limit 50 (max 200) | Port of `changesBetween`, and the documents created and changed in the period (D60): time, kind (ended, superseded, created, modified), from, to |
@@ -941,6 +942,9 @@ impl Graph {
     pub fn dependents(&self, texts: &Texts, changed: &DocId, old_lines: &[String],
         include_expired: bool, page: Page) -> Result<Dependents, GraphError>;
     pub fn changes(&self, since: Instant, until: Instant, filter: &Filter, page: Page) -> Changes;
+    pub fn stated(&self, texts: &Texts, pairs: &[(DocId, DocId)]) -> Vec<Option<Stated>>;
+    pub fn together(&self, texts: &Texts, ends: (&DocId, &DocId), include_expired: bool,
+        page: Page) -> Result<Together, GraphError>;
     pub fn changes_of(&self, since: Instant, until: Instant, kinds: &[ChangeKind], filter: &Filter,
         page: Page) -> Changes;
     pub fn standing(&self, id: &DocId) -> Option<Standing>;
@@ -1316,7 +1320,7 @@ index.
 | `mif_retrieval_read_concepts` | `concepts` (1 to 20), `about`, `max_chars`, `offset`, `revision`, `as_of` | The whole texts of several, in the order given, in pages; with `about`, how each is related to that document |
 | `mif_retrieval_list_relationships` | the plugin's inputs: `concept`, `combine`, `depth`, `direction`, `types`, `path`, `path_to`, `neighbor_counts`, `counts_only`, `include_expired`, `limit`, `offset`, `as_of` | |
 | `mif_retrieval_expand_neighborhood` | `id`, `depth`, `types`, `direction`, `include_expired`, `include_text`, `limit`, `offset`, `as_of` | Inputs as the plugin's, and `offset` |
-| `mif_retrieval_find_path` | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `limit`, `as_of` | Inputs as the plugin's |
+| `mif_retrieval_find_path` | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `include_text`, `lines_limit`, `lines_offset`, `limit`, `as_of` | Inputs as the plugin's, but `from` and `to` are named as `concept` is, and `include_text` gives with each document the first line of it that links the next, or of the next that links it (D61) |
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, `kinds`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of`; `kinds` is not in the plugin (D60) |

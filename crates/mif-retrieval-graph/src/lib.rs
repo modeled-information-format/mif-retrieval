@@ -30,12 +30,12 @@ mod weights;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
-pub use dependents::{Dependent, Dependents, Texts, Via};
+pub use dependents::{Dependent, Dependents, Stated, Texts, Via};
 pub use error::GraphError;
 pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};
 pub use gaps::{Gap, GapKind, GapQuery, Gaps, Inverse, MAX_GAPS, Usual};
 pub use graph::{Direction, Follow, Graph, Page};
-pub use impact::{Impact, ImpactKind, MAX_IMPACT, Said};
+pub use impact::{Impact, ImpactKind, MAX_IMPACT, Said, Together};
 pub use neighborhood::{
     MAX_NEIGHBORHOOD_DEPTH, MAX_NEIGHBORHOOD_EDGES, MAX_NEIGHBORHOOD_NODES, Neighborhood, Omitted,
     Reached, TypedEdge,
