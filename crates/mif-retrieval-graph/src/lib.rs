@@ -30,7 +30,7 @@ mod weights;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
-pub use dependents::{Dependent, Dependents, Texts, Via};
+pub use dependents::{Dependent, Dependents, Stated, Texts, Via};
 pub use error::GraphError;
 pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};
 pub use gaps::{Gap, GapKind, GapQuery, Gaps, Inverse, MAX_GAPS, Usual};

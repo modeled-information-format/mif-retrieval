@@ -39,6 +39,52 @@ impl Texts {
     }
 }
 
+/// The line of a document that links another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stated {
+    /// The document the line is in.
+    pub id: DocId,
+    /// The line's number in the document's file, from 1.
+    pub line: usize,
+    /// The line, whole.
+    pub text: String,
+}
+
+impl Graph {
+    /// For each pair of documents, the first line of the first that links
+    /// the second, or else the first line of the second that links the first:
+    /// where their relationship is written out, when it is. A line with four
+    /// content stems or more outside its links comes before one that only
+    /// lists links.
+    pub fn stated(&self, texts: &Texts, pairs: &[(DocId, DocId)]) -> Vec<Option<Stated>> {
+        let links = Links::new(self);
+        let sections: HashMap<&DocId, &Vec<Section>> = texts
+            .0
+            .iter()
+            .map(|(id, sections)| (id, sections))
+            .collect();
+        let line = |from: &DocId, to: &DocId| {
+            let (node, far) = (self.node(from).ok()?, self.node(to).ok()?);
+            let numbered = sections.get(from)?.iter();
+            let numbered = numbered.flat_map(|s| (s.start_line..).zip(s.text.split('\n')));
+            let prose = prose_lines(numbered).into_iter();
+            let prose = prose.filter(|line| line.text.contains('['));
+            let linking = prose.filter(|line| links.sources(line.text, node).contains(&far));
+            let linking: Vec<_> = linking.collect();
+            // A line that tells something, before one that only lists links.
+            let tells = linking.iter().find(|line| stems(line.text).len() >= 4);
+            let found = tells.or_else(|| linking.first())?;
+            Some(Stated {
+                id: from.clone(),
+                line: found.line,
+                text: found.text.trim().to_string(),
+            })
+        };
+        let stated = pairs.iter().map(|(a, b)| line(a, b).or_else(|| line(b, a)));
+        stated.collect()
+    }
+}
+
 /// Why a line rests on an old one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]

@@ -79,7 +79,8 @@ type Onward<'g> = HashMap<NodeIndex, HashMap<NodeIndex, Vec<Link<'g>>>>;
 impl Graph {
     /// The shortest paths from one document to another of at most `max_hops`,
     /// and the first `limit` of them: compared document by document from the
-    /// start, by title in lower case and then by path.
+    /// start, one whose concept type is not `episodic` first, then one with
+    /// fewer relationships, then by title in lower case and then by path.
     ///
     /// Neither end is hidden, since they are what is asked about.
     pub fn paths(
@@ -181,12 +182,29 @@ impl Graph {
         }
         let rank = |node: &NodeIndex| {
             let doc = self.at_node(*node);
-            doc.map(|doc| (doc.name().to_lowercase(), doc.source.clone()))
-                .unwrap_or_default()
+            // What happened once joins two documents less than what holds.
+            let episodic = doc.is_some_and(|doc| doc.concept_type.as_deref() == Some("episodic"));
+            // One that is related to few documents joins two of them more
+            // than one that is related to very many.
+            let related = self.links(*node).len();
+            doc.map(|doc| {
+                (
+                    episodic,
+                    related,
+                    doc.name().to_lowercase(),
+                    doc.source.clone(),
+                )
+            })
+            .unwrap_or_default()
         };
         let next = onward.get(&last).into_iter().flat_map(HashMap::keys);
         let mut next: Vec<(_, NodeIndex)> = next.map(|node| (rank(node), *node)).collect();
-        next.sort_by(|((a, x), _), ((b, y), _)| cmp_utf16(a, b).then_with(|| cmp_utf16(x, y)));
+        next.sort_by(|((e, m, a, x), _), ((f, n, b, y), _)| {
+            (e, m)
+                .cmp(&(f, n))
+                .then_with(|| cmp_utf16(a, b))
+                .then_with(|| cmp_utf16(x, y))
+        });
         for (_, node) in next {
             path.push(node);
             self.extend(onward, goal, path, limit, found);

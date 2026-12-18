@@ -150,6 +150,18 @@ pub struct OnPath {
     doc: DocRef,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     to_next: Vec<WayOn>,
+    /// The line that links the document and the next, where one does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stated: Option<StatedOn>,
+}
+
+/// A line that links two documents of a path.
+#[derive(Serialize, JsonSchema)]
+struct StatedOn {
+    /// The document that the line is in: one of the two.
+    doc: Option<DocRef>,
+    line: usize,
+    text: Text,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -412,11 +424,42 @@ impl Engine {
         known_types(&graph, &asked.types)?;
         let follow = args::follow(asked.types, asked.direction, asked.include_expired);
         let limit = asked.limit.unwrap_or(3);
-        let found = work.step(Stage::Graph, |_| {
-            graph.paths(&asked.from, &asked.to, hops, limit, &follow)
+        let (from, to) = (resolve(&graph, &asked.from)?, resolve(&graph, &asked.to)?);
+        let who = &self.settings.who;
+        let (found, stated) = work.step(Stage::Graph, |index| {
+            let found = graph.paths(&from, &to, hops, limit, &follow)?;
+            let ids = |path: &Vec<mif_retrieval_graph::Step>| {
+                let ids = path.iter().map(|step| step.id.clone());
+                let next = path.iter().skip(1).map(|step| step.id.clone());
+                ids.zip(next).collect::<Vec<_>>()
+            };
+            let pairs: Vec<(DocId, DocId)> = found.paths.iter().flat_map(ids).collect();
+            let stated = if asked.include_text {
+                graph.stated(&Texts::load(index, who)?, &pairs)
+            } else {
+                Vec::new()
+            };
+            Ok::<_, mif_retrieval_graph::GraphError>((found, stated))
         })?;
+        let mut stated = stated.into_iter();
         let paths = found.paths.into_iter();
-        let paths: Vec<Vec<OnPath>> = paths.map(|path| on_path(&graph, path)).collect();
+        let paths = paths.map(|path| {
+            let mut path = on_path(&graph, path);
+            let joined = path.len().saturating_sub(1);
+            for step in path.iter_mut().take(joined) {
+                let line = stated.next().flatten();
+                step.stated = line.map(|line| StatedOn {
+                    doc: DocRef::of(&graph, &line.id),
+                    line: line.line,
+                    text: Text {
+                        doc: line.id,
+                        text: line.text,
+                    },
+                });
+            }
+            path
+        });
+        let paths: Vec<Vec<OnPath>> = paths.collect();
         let says = PathsSay {
             as_of: graph.at(),
             hops: found.hops,
@@ -548,7 +591,11 @@ pub fn on_path(graph: &Graph, path: Vec<mif_retrieval_graph::Step>) -> Vec<OnPat
             direction: way.direction,
         });
         let to_next = ways.collect();
-        DocRef::of(graph, &step.id).map(|doc| OnPath { doc, to_next })
+        DocRef::of(graph, &step.id).map(|doc| OnPath {
+            doc,
+            to_next,
+            stated: None,
+        })
     });
     steps.collect()
 }

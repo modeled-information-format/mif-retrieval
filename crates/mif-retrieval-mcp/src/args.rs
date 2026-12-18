@@ -328,12 +328,14 @@ pub struct ExpandNeighborhood {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FindPath {
-    /// The identifier of the document to start from.
-    #[schemars(with = "String")]
-    pub from: DocId,
-    /// The identifier of the document to reach.
-    #[schemars(with = "String")]
-    pub to: DocId,
+    /// The document to start from, by identifier, path, or title.
+    pub from: String,
+    /// The document to reach, by identifier, path, or title.
+    pub to: String,
+    /// With each document, the line that links it to the next, where one
+    /// does.
+    #[serde(default)]
+    pub include_text: bool,
     /// The most hops, from 1 to 6 [default: 4].
     pub max_hops: Option<usize>,
     /// Only these relationship types.
