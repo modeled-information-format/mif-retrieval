@@ -164,7 +164,7 @@ const trial = async (browser, theme, start, other) => {
   check(theme, "the page is as light or as dark as the theme says",
     dark === (theme === "dark"), colors.page);
 
-  // The keyboard only, from here on.
+  // The keyboard, from here on, but for the focus on a checkbox further down.
   await page.focus("#app");
   for (let i = 0; i < 40 && now.column < 0; i += 1) {
     await page.keyboard.press("Tab");
