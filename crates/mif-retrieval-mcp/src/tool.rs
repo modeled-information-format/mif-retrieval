@@ -5,13 +5,14 @@ use std::sync::Arc;
 use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
-use crate::{args, claims, concept, relations, search, view};
+use crate::{args, claims, concept, concepts, relations, search, view};
 
 /// A tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Search,
     GetConcept,
+    ReadConcepts,
     ListRelationships,
     ExpandNeighborhood,
     FindPath,
@@ -22,9 +23,10 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, as they are listed (Requirement 12.3).
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Search,
         Self::GetConcept,
+        Self::ReadConcepts,
         Self::ListRelationships,
         Self::ExpandNeighborhood,
         Self::FindPath,
@@ -43,6 +45,7 @@ impl Tool {
         match self {
             Self::Search => "mif_retrieval_search",
             Self::GetConcept => "mif_retrieval_get_concept",
+            Self::ReadConcepts => "mif_retrieval_read_concepts",
             Self::ListRelationships => "mif_retrieval_list_relationships",
             Self::ExpandNeighborhood => "mif_retrieval_expand_neighborhood",
             Self::FindPath => "mif_retrieval_find_path",
@@ -61,9 +64,15 @@ impl Tool {
                  as_of, asks for what held then."
             },
             Self::GetConcept => {
-                "Read one document: its text or one section of it, how fresh it is, what replaces \
-                 it, and how many relationships it has of each type; with include, also its \
-                 citations, provenance, and entities."
+                "Read one document whole, or one section of it: its text, how fresh it is, what \
+                 replaces it, and how many relationships it has of each type; with include, also \
+                 its citations, provenance, and entities. Text is never cut: a long one goes on \
+                 at next_offset."
+            },
+            Self::ReadConcepts => {
+                "Read several documents whole, one after the other, such as those behind an \
+                 answer; with about, each with how it is related to that document. Text is never \
+                 cut: what does not fit goes on at next_offset."
             },
             Self::ListRelationships => {
                 "List the typed relationships of one document or several, those they declare and \
@@ -99,6 +108,7 @@ impl Tool {
         match self {
             Self::Search => schema_for_type::<args::Search>(),
             Self::GetConcept => schema_for_type::<args::GetConcept>(),
+            Self::ReadConcepts => schema_for_type::<args::ReadConcepts>(),
             Self::ListRelationships => schema_for_type::<args::ListRelationships>(),
             Self::ExpandNeighborhood => schema_for_type::<args::ExpandNeighborhood>(),
             Self::FindPath => schema_for_type::<args::FindPath>(),
@@ -112,6 +122,7 @@ impl Tool {
         match self {
             Self::Search => schema_for_output::<search::Output>(),
             Self::GetConcept => schema_for_output::<concept::Output>(),
+            Self::ReadConcepts => schema_for_output::<concepts::Output>(),
             Self::ListRelationships => schema_for_output::<relations::Relationships>(),
             Self::ExpandNeighborhood => schema_for_output::<relations::Neighborhood>(),
             Self::FindPath => schema_for_output::<relations::Paths>(),
@@ -125,6 +136,7 @@ impl Tool {
         match self {
             Self::Search => "Search documents",
             Self::GetConcept => "Read a document",
+            Self::ReadConcepts => "Read several documents",
             Self::ListRelationships => "List relationships",
             Self::ExpandNeighborhood => "Explore around a document",
             Self::FindPath => "Find how two documents are related",

@@ -52,21 +52,37 @@ struct Hit {
     superseded_more: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     heading: Option<Name>,
-    /// The section that answers best.
+    /// What answers best, in whole lines.
     text: Text,
-    /// Whether the text is only a part of that section; `get_concept` has it
-    /// whole.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    cut: bool,
+    /// What the text is: its whole "section"; a "block" of a longer section,
+    /// which is the paragraph, list, or table rows that were found, rows under
+    /// the head of their table; or the "passage" that was found, where it is a
+    /// part of one very long line.
+    shows: &'static str,
+    /// Where the section is, when the text is not all of it: `get_concept`
+    /// reads it from that offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    section: Option<Longer>,
     /// Some of its relationships, those to other results first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     relationships: Vec<Line>,
+    /// How many it has; `list_relationships` has them all.
+    relationships_total: usize,
     /// The documents that it contradicts, or that contradict it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     conflicts_with: Vec<DocRef>,
     /// What it cites.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     citations: Vec<Source>,
+}
+
+/// Where a section is in its document, in characters.
+#[derive(Serialize, JsonSchema)]
+struct Longer {
+    /// How many come before it.
+    offset: usize,
+    /// How many it has.
+    chars: usize,
 }
 
 /// A relationship of a result.
@@ -271,8 +287,13 @@ fn hit(graph: &Graph, row: FoldRow<Candidate>, piece: Piece) -> Option<Hit> {
             doc: row.id,
             text: piece.text,
         },
-        cut: piece.cut,
+        shows: piece.shown.name(),
+        section: piece.longer.map(|place| Longer {
+            offset: place.offset,
+            chars: place.chars,
+        }),
         relationships: lines.collect(),
+        relationships_total: piece.relationships_total,
         conflicts_with: DocRef::all(graph, &piece.conflicts_with),
         citations: piece.citations.into_iter().map(Source::from).collect(),
     })

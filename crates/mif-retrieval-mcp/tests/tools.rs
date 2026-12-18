@@ -19,9 +19,10 @@ mod tools {
 
     use crate::support::{SCOPES, Words, calls, engine, index, principal};
 
-    const TOOLS: [&str; 8] = [
+    const TOOLS: [&str; 9] = [
         "search",
         "get_concept",
+        "read_concepts",
         "list_relationships",
         "expand_neighborhood",
         "find_path",
@@ -263,6 +264,58 @@ mod tools {
         let (_, untrusted) = refused("get_concept", section);
         let headings = untrusted.unwrap()["headings"].to_string();
         assert!(headings.contains("Visitor Note on Labels"), "{headings}");
+    }
+
+    /// Decision D56: whatever the length of a page, nothing is left out.
+    #[test]
+    fn whole_documents_are_read_in_pages() {
+        let file = index("whole").unwrap();
+        let engine = quiet(&file);
+        let ids: Vec<String> = documents(&file).into_keys().collect();
+        let inner = |text: &Value| -> String {
+            let text = text.as_str().unwrap();
+            let (_, text) = text.split_once('>').unwrap();
+            text.strip_suffix("</retrieved-content>").unwrap().into()
+        };
+        let mut whole = Vec::new();
+        for id in &ids {
+            let (mut text, mut offset, mut revision) = (String::new(), json!(0), Value::Null);
+            while !offset.is_null() {
+                let page = json!({"concept": id, "max_chars": 200, "offset": offset, "revision": revision});
+                let body = call(&engine, "get_concept", page).unwrap();
+                text += &inner(&body["untrusted"]["concept"]["text"]);
+                offset = body["next_offset"].clone();
+                revision = body["revision"].clone();
+            }
+            let body = call(&engine, "get_concept", json!({"concept": id})).unwrap();
+            assert_eq!(text, inner(&body["untrusted"]["concept"]["text"]));
+            whole.push(text);
+        }
+        assert!(whole.iter().any(|text| text.chars().count() > 200));
+        let some = ids.len().min(20);
+        let mut read = vec![String::new(); some];
+        let mut offset = json!(0);
+        while !offset.is_null() {
+            let page = json!({"concepts": &ids[..some], "about": ids[0], "max_chars": 900, "offset": offset});
+            let body = call(&engine, "read_concepts", page).unwrap();
+            for part in body["untrusted"]["concepts"].as_array().unwrap() {
+                let place = ids.iter().position(|id| part["id"] == **id).unwrap();
+                assert!(part["relation"].is_array(), "{part}");
+                read[place] += &inner(&part["text"]);
+            }
+            offset = body["next_offset"].clone();
+        }
+        assert_eq!(read, whole[..some]);
+    }
+
+    #[test]
+    fn pages_of_two_versions_are_not_joined() {
+        let file = index("revision").unwrap();
+        let engine = quiet(&file);
+        let ids: Vec<String> = documents(&file).into_keys().collect();
+        let old = json!({"concepts": [ids[0]], "revision": "0000000000000000"});
+        let refusal = call(&engine, "read_concepts", old).unwrap_err();
+        assert_eq!(refusal.problem.status, 409);
     }
 
     #[test]

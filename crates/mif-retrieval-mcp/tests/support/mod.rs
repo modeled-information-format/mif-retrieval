@@ -132,6 +132,10 @@ pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
             json!({"concept": id, "include": ["citations", "provenance", "entities"]}),
         ),
         (
+            "read_concepts",
+            json!({"concepts": [id, other], "about": other}),
+        ),
+        (
             "list_relationships",
             json!({"concept": id, "depth": 3, "limit": 100, "neighbor_counts": true, "include_expired": true}),
         ),

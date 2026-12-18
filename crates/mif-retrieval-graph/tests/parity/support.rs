@@ -161,3 +161,8 @@ pub fn notes(notes: &[(String, String)], when: &str) -> Named {
     }
     Named::new(docs, edges, when)
 }
+
+/// The first page of `limit` documents.
+pub const fn first(limit: usize) -> Page {
+    Page { limit, offset: 0 }
+}

@@ -7,38 +7,41 @@ use petgraph::graph::NodeIndex;
 use serde::Serialize;
 
 use crate::GraphError;
-use crate::graph::{Follow, Graph, Link};
+use crate::graph::{Follow, Graph, Link, Page};
 use crate::walk::{Key, key, walk};
 
 /// The most hops of a neighborhood.
 pub const MAX_NEIGHBORHOOD_DEPTH: usize = 2;
-/// The most documents of a neighborhood, besides the start.
+/// The most documents of a page of a neighborhood, besides the start.
 pub const MAX_NEIGHBORHOOD_NODES: usize = 60;
-/// The most relationships of a neighborhood.
+/// The most relationships of such a page, unless one document has more.
 pub const MAX_NEIGHBORHOOD_EDGES: usize = 240;
 
 /// The documents within some hops of a start, and the relationships among
 /// them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Neighborhood {
-    /// The start, then the documents reached, nearest first.
+    /// On the first page the start, then the documents reached, nearest first.
     pub nodes: Vec<Reached>,
-    /// The relationships among those documents, each once.
+    /// The relationships of those documents among themselves and with those of
+    /// earlier pages, each once.
     pub edges: Vec<TypedEdge>,
     /// The documents within the depth before any cap, without the start.
     pub total_nodes: usize,
     /// The relationships within the depth before any cap.
     pub total_edges: usize,
-    /// What is not in the answer.
+    /// What is not on this page.
     pub omitted: Omitted,
+    /// How many documents come before the next page, when there is one.
+    pub next_offset: Option<usize>,
 }
 
 /// What a neighborhood leaves out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Omitted {
-    /// Documents that the cap left out.
+    /// Documents on other pages.
     pub nodes: usize,
-    /// Relationships that the caps left out.
+    /// Relationships on other pages.
     pub edges: usize,
     /// Documents that do not hold at the instant, or that only a relationship
     /// that does not hold leads to.
@@ -77,38 +80,66 @@ struct Passed<'g> {
 
 impl Graph {
     /// The documents within `depth` hops of `start` and the relationships
-    /// among them, the nearest `nodes` of them. One between two of the
-    /// farthest documents is included.
+    /// among them, in pages of documents, nearest first. One between two of the
+    /// farthest documents is included. A page ends early where it would have
+    /// too many relationships.
     pub fn neighborhood(
         &self,
         start: &DocId,
         depth: usize,
-        nodes: usize,
+        page: Page,
         follow: &Follow,
     ) -> Result<Neighborhood, GraphError> {
         let start = self.node(start)?;
         let depth = depth.clamp(1, MAX_NEIGHBORHOOD_DEPTH);
         let (hops, edges, passed) = self.around(start, depth, follow);
-        let kept = nodes.clamp(1, MAX_NEIGHBORHOOD_NODES) + 1;
-        let shown: HashSet<NodeIndex> = hops.iter().take(kept).map(|(node, _)| *node).collect();
+        let limit = page.limit.clamp(1, MAX_NEIGHBORHOOD_NODES);
+        // The start is before the first of the documents that are counted.
+        let first = if page.offset == 0 { 0 } else { page.offset + 1 };
+        let most = page.offset.saturating_add(limit).saturating_add(1);
+        let places = hops
+            .iter()
+            .enumerate()
+            .map(|(place, (node, _))| (*node, place));
+        let places: HashMap<NodeIndex, usize> = places.collect();
+        // A relationship is on the page of the later of its two documents.
+        let place = |(from, _, to): &Key<'_>| {
+            let place = |end: &Result<NodeIndex, &str>| places.get(&(*end).ok()?).copied();
+            Some(place(from)?.max(place(to)?))
+        };
+        let mut counts = vec![0_usize; hops.len()];
+        for place in edges.iter().filter_map(place) {
+            if let Some(count) = counts.get_mut(place) {
+                *count += 1;
+            }
+        }
+        let mut among = 0;
+        let full = (first..hops.len().min(most)).find(|&place| {
+            among += counts.get(place).copied().unwrap_or_default();
+            among > MAX_NEIGHBORHOOD_EDGES && place > first
+        });
+        let end = full.unwrap_or_else(|| hops.len().min(most)).max(first);
         let typed = |(from, edge_type, to): &Key<'_>| {
-            let from = from.ok().filter(|from| shown.contains(from))?;
-            let to = to.ok().filter(|to| shown.contains(to))?;
+            let (from, to) = (from.ok()?, to.ok()?);
             Some(TypedEdge {
                 from: self.at_node(from)?.id.clone(),
                 edge_type: (*edge_type).to_string(),
                 to: self.at_node(to)?.id.clone(),
             })
         };
-        let reached = hops.iter().take(kept).filter_map(|&(node, hop)| {
-            let id = self.at_node(node)?.id.clone();
-            Some(Reached { id, hop })
-        });
+        let reached = hops
+            .iter()
+            .take(end)
+            .skip(first)
+            .filter_map(|&(node, hop)| {
+                let id = self.at_node(node)?.id.clone();
+                Some(Reached { id, hop })
+            });
         let reached: Vec<Reached> = reached.collect();
         let among: Vec<TypedEdge> = edges
             .iter()
+            .filter(|edge| place(edge).is_some_and(|place| (first..end).contains(&place)))
             .filter_map(typed)
-            .take(MAX_NEIGHBORHOOD_EDGES)
             .collect();
         Ok(Neighborhood {
             total_nodes: hops.len() - 1,
@@ -119,6 +150,7 @@ impl Graph {
                 expired: passed.hidden.len(),
                 unresolved: passed.unresolved.len(),
             },
+            next_offset: (end < hops.len()).then(|| end.saturating_sub(1)),
             nodes: reached,
             edges: among,
         })

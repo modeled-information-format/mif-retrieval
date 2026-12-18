@@ -10,6 +10,7 @@
 //! [`assemble`] puts together what an agent reads of the documents found.
 
 mod asked;
+mod block;
 mod context;
 mod dates;
 mod error;
@@ -19,7 +20,8 @@ mod rerank;
 mod route;
 mod support;
 
-pub use context::{CONTEXT_TOKENS, MAX_LINES, Piece, assemble};
+pub use block::{Shown, WHOLE_CHARS, block};
+pub use context::{CONTEXT_TOKENS, MAX_LINES, Piece, Place, assemble};
 pub use dates::date_expression;
 pub use error::PipelineError;
 pub use hybrid::{Candidate, DEPTH, Factors, Found, Mode, Query, Searcher, Trace};

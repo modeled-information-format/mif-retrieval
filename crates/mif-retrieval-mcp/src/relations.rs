@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mif_retrieval_core::{DocId, Instant, Stage};
 use mif_retrieval_graph::{
     ChangeKind, Counts, Direction, EndReason, Graph, MAX_DEPTH, MAX_HOPS, MAX_NEIGHBORHOOD_DEPTH,
-    MAX_PATH_STEPS, Omitted, PathStep, Related, RelationshipQuery, Texts, Via,
+    MAX_PATH_STEPS, Omitted, Page, PathStep, Related, RelationshipQuery, Texts, Via,
 };
 use mif_retrieval_store::Filter;
 use schemars::JsonSchema;
@@ -19,8 +19,6 @@ use crate::{ToolError, args};
 
 /// The most documents whose relationships are listed together.
 const MAX_CONCEPTS: usize = 10;
-/// How much of a document's text stands for it in a neighborhood.
-const BEGINNING: usize = 300;
 
 /// Numbers of relationships by type.
 #[derive(Serialize, JsonSchema)]
@@ -99,15 +97,18 @@ pub struct NeighborhoodSays {
     total_edges: usize,
     #[schemars(with = "LeftOut")]
     omitted: Omitted,
+    /// The offset of the next page of documents, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_offset: Option<usize>,
 }
 
 /// How [`Omitted`] is written.
 #[derive(JsonSchema)]
 #[expect(dead_code, reason = "only its schema is used")]
 struct LeftOut {
-    /// Documents beyond the limit.
+    /// Documents that are on other pages.
     nodes: usize,
-    /// Relationships beyond the most that are returned.
+    /// Relationships that are on other pages.
     edges: usize,
     /// Documents that do not hold then.
     expired: usize,
@@ -144,7 +145,7 @@ pub struct PathsSay {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct OnPath {
+pub struct OnPath {
     #[serde(flatten)]
     doc: DocRef,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -336,14 +337,17 @@ impl Engine {
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
         known_types(&graph, &asked.types)?;
         let follow = args::follow(asked.types, asked.direction, asked.include_expired);
-        let limit = asked.limit.unwrap_or(25);
+        let page = Page {
+            limit: asked.limit.unwrap_or(25),
+            offset: asked.offset,
+        };
         let found = work.step(Stage::Graph, |_| {
-            graph.neighborhood(&asked.id, depth, limit, &follow)
+            graph.neighborhood(&asked.id, depth, page, &follow)
         })?;
         let mut nodes = Vec::with_capacity(found.nodes.len());
         for node in found.nodes {
             let text = if asked.include_text {
-                self.beginning(&node.id, work)?
+                self.summary(&node.id, work)?
             } else {
                 None
             };
@@ -365,6 +369,7 @@ impl Engine {
             total_nodes: found.total_nodes,
             total_edges: found.total_edges,
             omitted: found.omitted,
+            next_offset: found.next_offset,
         };
         Answer::of(
             nodes.len(),
@@ -375,8 +380,8 @@ impl Engine {
         )
     }
 
-    /// The summary of `id`, or else the beginning of its text.
-    fn beginning(&self, id: &DocId, work: &mut Work<'_>) -> Result<Option<Text>, ToolError> {
+    /// The summary of `id`, or else its first passage.
+    fn summary(&self, id: &DocId, work: &mut Work<'_>) -> Result<Option<Text>, ToolError> {
         let rows = self.rows(work, id)?;
         let text = rows.and_then(|rows| {
             let first = rows.passages.into_iter().next().map(|p| p.body);
@@ -384,7 +389,7 @@ impl Engine {
         });
         Ok(text.map(|text| Text {
             doc: id.clone(),
-            text: text.chars().take(BEGINNING).collect(),
+            text,
         }))
     }
 
@@ -403,18 +408,8 @@ impl Engine {
         let found = work.step(Stage::Graph, |_| {
             graph.paths(&asked.from, &asked.to, hops, limit, &follow)
         })?;
-        let on_path = |step: mif_retrieval_graph::Step| {
-            let ways = step.to_next.into_iter().map(|way| WayOn {
-                edge_type: Name(way.edge_type),
-                direction: way.direction,
-            });
-            let to_next = ways.collect();
-            DocRef::of(&graph, &step.id).map(|doc| OnPath { doc, to_next })
-        };
         let paths = found.paths.into_iter();
-        let paths: Vec<Vec<OnPath>> = paths
-            .map(|path| path.into_iter().filter_map(on_path).collect())
-            .collect();
+        let paths: Vec<Vec<OnPath>> = paths.map(|path| on_path(&graph, path)).collect();
         let says = PathsSay {
             as_of: graph.at(),
             hops: found.hops,
@@ -528,4 +523,17 @@ impl Engine {
             },
         )
     }
+}
+
+/// The documents of a path.
+pub fn on_path(graph: &Graph, path: Vec<mif_retrieval_graph::Step>) -> Vec<OnPath> {
+    let steps = path.into_iter().filter_map(|step| {
+        let ways = step.to_next.into_iter().map(|way| WayOn {
+            edge_type: Name(way.edge_type),
+            direction: way.direction,
+        });
+        let to_next = ways.collect();
+        DocRef::of(graph, &step.id).map(|doc| OnPath { doc, to_next })
+    });
+    steps.collect()
 }

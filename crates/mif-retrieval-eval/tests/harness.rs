@@ -104,7 +104,7 @@ mod harness {
             .filter(|d| !gold.contains(d));
         // Ranks: 1 other, 2 gold, 3 to 10 others, 11 gold. The second passage
         // fills the context, so the third does not fit.
-        let mut ranked = vec![found(others.next().unwrap(), 1_000), found(gold[0], 1_000)];
+        let mut ranked = vec![found(others.next().unwrap(), 4_000), found(gold[0], 4_000)];
         ranked.extend(others.by_ref().take(8).map(|d| found(d, 1)));
         ranked.push(found(gold[1], 1));
         let ranking = Ranking {
@@ -121,7 +121,7 @@ mod harness {
         close(&scores, "ndcg@10", gain(2.0) / (gain(1.0) + gain(2.0)));
         close(&scores, "evidence-recall", 0.5);
         close(&scores, "evidence-precision", 0.5);
-        close(&scores, "context-tokens", 2_000.0);
+        close(&scores, "context-tokens", 8_000.0);
         assert!(!scores.contains_key("path-correctness"));
         assert!(!scores.contains_key("entity-linking"));
         assert!(!scores.contains_key("abstention-accuracy"));
