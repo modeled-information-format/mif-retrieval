@@ -673,6 +673,13 @@ I can correct the text or the frontmatter before an agent answers from either.
     document that the principal may see stands right before it, the server
     SHALL hold what is stated to what that document declares, and SHALL name
     that document in the conflict; IF no such link stands right before it,
-    THEN nothing SHALL be stated.
+    THEN nothing SHALL be stated. The clause of "which" SHALL end at the
+    first comma after the type that is not in parentheses, and what follows
+    that comma SHALL NOT be read as a target: a comma may close the clause or
+    part two targets, the words do not say which, and a wrong report is worse
+    than one that is missed. In "[[X]], which supersedes [[A]], [[B]], and
+    [[C]]" only A is therefore read.
+17. In any other clause, a link after a comma that words follow SHALL NOT be
+    read as a target, since it may be the subject of a clause of its own.
 16. A line right after a list entry, with no empty line between, SHALL be
     read as part of that entry, whether it is set in or not.

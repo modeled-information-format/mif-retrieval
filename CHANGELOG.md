@@ -25,7 +25,8 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
   link to; "it" after a link may mean either document, and is a conflict
   only when neither declares it), a stated `relates-to` is borne
   out by any declared relationship, and figures and dates are checked on
-  request. "Which" after a link means the linked document. A sentence over
+  request. "Which" after a link means the linked document, and its clause
+  ends at the first comma. A sentence over
   several lines is read as one, a paragraph that
   opens with a link to no document states nothing without a subject, a
   relationship that has ended is not declared, and types that read the same

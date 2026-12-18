@@ -1590,7 +1590,7 @@ fn which_before_a_type_is_the_document_linked_right_before_it() {
         )]
     );
     // Every target of the clause is held to that document.
-    let two = "See the [[ledger]], which flows to [[billing]], and [[archive]].";
+    let two = "See the [[ledger]], which flows to [[billing]] and [[archive]].";
     assert_eq!(
         which(two, LEDGER_FLOWS),
         [(
@@ -1654,5 +1654,210 @@ fn which_without_a_document_right_before_it_states_nothing() {
             BILLING.to_string(),
             vec![]
         )]
+    );
+}
+
+// --- where a clause of "which" ends, 2026-12-18 --------------------------------
+
+/// What `orders.md` states with "which" or else: who it is about and the
+/// target, in the order of the answer: by the path of the target.
+fn toward(body: &str, ledger: &str) -> Vec<(Option<String>, String)> {
+    let found = which(body, ledger).into_iter();
+    found
+        .map(|(_, about, _, target, _)| (about, target))
+        .collect()
+}
+
+/// Rule W2: when the document before "which" is itself an entry of a list,
+/// its clause ends at the first comma after the type, and what follows that
+/// comma is the next entry of the list, not a target.
+#[test]
+fn a_which_clause_of_a_list_entry_ends_at_the_first_comma() {
+    let ledger = || Some("caps/ledger.md".to_string());
+    let (flows, billing) = ("flows-to".to_string(), BILLING.to_string());
+    let bounded = "relationships:\n  - {type: bounded-by, target: /caps/billing.md}\n";
+    // The sentence of the bundle: the entry after the clause is not held to
+    // the ledger, whatever the ledger declares.
+    let entry = "- Explanation: [[archive]], [[related]], and [[ledger]], which flows to \
+                 [[billing]], and [[types]]";
+    assert_eq!(
+        which(entry, bounded),
+        [(
+            RelationshipDiffers,
+            ledger(),
+            flows.clone(),
+            billing.clone(),
+            strings(&["bounded-by"])
+        )]
+    );
+    assert_eq!(
+        which(entry, ""),
+        [(
+            RelationshipNotDeclared,
+            ledger(),
+            flows,
+            billing.clone(),
+            vec![]
+        )]
+    );
+    assert_eq!(which(entry, LEDGER_FLOWS), []);
+    // Each joiner of a list: a comma, "and", "or", and a comma with either.
+    for joined in [
+        "See [[archive]], [[ledger]], which flows to [[billing]], [[types]].",
+        "See [[archive]] and [[ledger]], which flows to [[billing]], and [[types]].",
+        "See [[archive]] or **[[ledger]]**, which flows to [[billing]], or [[types]].",
+        "See [[archive]], or [[ledger]] which flows to [[billing]], [[types]], and [[related]].",
+    ] {
+        assert_eq!(
+            toward(joined, ""),
+            [(ledger(), billing.clone())],
+            "{joined}"
+        );
+    }
+    // Targets that "and" or "or" joins with no comma are of the clause.
+    let two = "See [[related]] and [[ledger]], which flows to [[billing]] and [[archive]], and [[types]].";
+    assert_eq!(
+        toward(two, ""),
+        [
+            (ledger(), "caps/archive.md".to_string()),
+            (ledger(), billing)
+        ]
+    );
+    // A comma in parentheses ends nothing.
+    let aside = "See [[related]] and [[ledger]], which flows to [[billing]] (old, slow) and [[archive]], and [[types]].";
+    assert_eq!(toward(aside, "").len(), 2);
+}
+
+/// Rule W2: over several lines, the conflict has the lines of the clause
+/// and no line of the next entry.
+#[test]
+fn a_which_clause_of_a_list_entry_has_its_own_lines() {
+    let body = "- Explanation: [[archive]],\n  [[related]],\n  and [[ledger]], which flows to\n  \
+                [[billing]], and\n  [[types]]";
+    let b = bundle(&caps(body, "", ""));
+    let found = b.conflicts(&[ORDERS], &[]);
+    let found: Vec<_> = found.into_iter().map(|c| (c.line, c.text)).collect();
+    assert_eq!(
+        found,
+        [(
+            Some(9),
+            "and [[ledger]], which flows to [[billing]], and".to_string()
+        )]
+    );
+}
+
+/// Rule W3: the clause of "which" ends at the first comma after the type
+/// whether its document is an entry of a list or not. A comma may close the
+/// clause or part two targets, the words do not say which, and a wrong
+/// report is worse than one that is missed: only what stands before the
+/// comma is read.
+#[test]
+fn a_which_clause_ends_at_the_first_comma_in_a_list_or_not() {
+    let first = [(Some("caps/ledger.md".to_string()), BILLING.to_string())];
+    for body in [
+        "See the [[ledger]], which flows to [[billing]], [[archive]], and [[types]].",
+        "- [[related]]: old. The [[ledger]], which flows to [[billing]], [[archive]], and [[types]].",
+        "See [[related]] with the [[ledger]], which flows to [[billing]], [[archive]], and [[types]].",
+        "See [[related]]. And [[ledger]], which flows to [[billing]], [[archive]], and [[types]].",
+        // The document may open a list whose next entries follow its clause.
+        "[[ledger]], which flows to [[billing]], [[archive]], and [[types]] are kept.",
+        // It may be in a list with something that is no link.
+        "The old book, and [[ledger]], which flows to [[billing]], and [[types]].",
+        "The old book or the [[ledger]], which flows to [[billing]], [[types]].",
+    ] {
+        assert_eq!(toward(body, ""), first, "{body}");
+        assert_eq!(toward(body, LEDGER_FLOWS), [], "{body}");
+    }
+}
+
+/// With no link after the type, nothing is stated: the words after it are
+/// the object, and what follows is another entry.
+#[test]
+fn a_which_clause_with_no_link_after_the_type_states_nothing() {
+    for body in [
+        "- Decisions: [[archive]], and [[ledger]], which flows to the old book, removed in May\n\
+         - Explanation: [[billing]], and [[types]]",
+        "- Decisions: [[archive]], and [[ledger]], which flows to\n  the old book, removed in \
+         May\n- Explanation: [[billing]]",
+        "See [[archive]], and [[ledger]], which flows to the old book, [[billing]].",
+        "See the [[ledger]], which flows to the old book, kept with [[billing]].",
+    ] {
+        assert_eq!(which(body, ""), [], "{body}");
+    }
+}
+
+/// Other clauses in a list of links: a clause in parentheses does not reach
+/// past them, and the targets of an entry's own clause are a list of
+/// targets.
+#[test]
+fn a_clause_does_not_take_the_next_entry_of_a_list_around_it() {
+    let ledger = || Some("caps/ledger.md".to_string());
+    for body in [
+        "See [[archive]], [[ledger]] (flows to [[billing]]), and [[types]].",
+        "See [[archive]], [[ledger]] (which flows to [[billing]]), and [[types]].",
+        "See the old one (flows to [[billing]]), and [[types]].",
+    ] {
+        assert_eq!(which(body, ""), [], "{body}");
+    }
+    // A clause in parentheses that starts a sentence is of the page, and
+    // ends with them.
+    let page = "Old. (Flows to [[billing]]), and [[types]].";
+    assert_eq!(toward(page, ""), [(None, BILLING.to_string())]);
+    // An entry that says what its document does has a list of targets.
+    let entry = "- [[ledger]]: flows to [[billing]], and [[archive]], [[types]]";
+    assert_eq!(
+        toward(entry, ""),
+        [
+            (ledger(), "caps/archive.md".to_string()),
+            (ledger(), BILLING.to_string()),
+            (ledger(), "caps/types.md".to_string())
+        ]
+    );
+}
+
+/// Outside "which", a list of targets is read whole. A link after a comma
+/// that words follow may be the subject of a clause of its own, so it is no
+/// target, and what a link with a colon after it says is not held to the
+/// document that the paragraph opens with.
+#[test]
+fn a_link_after_a_comma_that_words_follow_is_no_target() {
+    let ledger = || Some("caps/ledger.md".to_string());
+    for (body, about) in [
+        (
+            "- [[ledger]]: flows to [[billing]], [[archive]]: bounded by [[types]]",
+            ledger(),
+        ),
+        (
+            "- [[ledger]] flows to [[billing]], [[archive]] is bounded by [[types]].",
+            ledger(),
+        ),
+        (
+            "- [[ledger]]: flows to [[billing]], [[archive]] holds the rest.",
+            ledger(),
+        ),
+        (
+            "Flows to [[billing]], [[archive]] is bounded by [[types]].",
+            None,
+        ),
+        (
+            "Flows to [[billing]], and [[archive]] is kept, [[types]] too.",
+            None,
+        ),
+    ] {
+        assert_eq!(toward(body, ""), [(about, BILLING.to_string())], "{body}");
+    }
+    // A list of targets is still read whole, with asides and joiners.
+    for body in [
+        "Flows to [[billing]], [[archive]], and [[types]].",
+        "Flows to [[billing]], [[archive]] (old, slow), or **[[types]]**.",
+        "Flows to [[billing]] (new), the [[archive]] and [[types]]; then more words.",
+        "(Flows to [[billing]], [[archive]], [[types]])",
+    ] {
+        assert_eq!(toward(body, "").len(), 3, "{body}");
+    }
+    // Words after a target before any comma change nothing.
+    assert_eq!(
+        toward("Flows to [[billing]] in the east, as said.", "").len(),
+        1
     );
 }

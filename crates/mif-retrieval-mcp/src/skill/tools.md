@@ -140,9 +140,13 @@ A relationship that has ended at `as_of` is not declared, unless
 `include_expired` is set. The line
 is about `about` when it has one, and else about `doc`, where the line is.
 `about` is the document that the paragraph opens with a link to, or the one
-linked right before "which" ("[[ledger]], which flows to [[billing]]"); in a
-list such as "A, which supersedes B, and C", check that C is a target and
-not the next entry. A paragraph
+linked right before "which" ("[[ledger]], which flows to [[billing]]"). The
+clause of "which" ends at its first comma, since a comma may close the
+clause or part two targets and a wrong report is worse than a missed one:
+in "[[X]], which supersedes [[A]], [[B]], and [[C]]" only A is checked, so
+read B and C yourself. In any other clause a list of targets is read whole,
+but a link after a comma that words follow ("cured by [[a]], and [[b]] done
+properly") is not checked. A paragraph
 that opens with a broken link, a link to somewhere outside, or a link to a
 document you may not see states nothing with a clause that has no subject or
 a pronoun as its subject, so a list of outside sources is not held against

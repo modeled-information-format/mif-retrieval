@@ -566,6 +566,19 @@ struct Clauses<'l, 't> {
     opens: Opens,
 }
 
+/// Where the first comma of `text` is that is not in parentheses.
+fn comma(text: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    text.bytes().position(|byte| {
+        match byte {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            _ => {},
+        }
+        byte == b',' && depth == 0
+    })
+}
+
 /// Puts [`LINK`] in place of each byte of `plain` from `at` to `end`.
 fn blank(plain: &mut String, at: usize, end: usize) {
     if at <= end && plain.is_char_boundary(at) && plain.is_char_boundary(end) {
@@ -654,27 +667,66 @@ impl<'l, 't> Clauses<'l, 't> {
             if plain.as_bytes().get(to) == Some(&b'?') {
                 return None;
             }
-            let (by, first) = self.whose(start, titled)?;
+            let (by, first, which) = self.whose(start, titled)?;
+            // The clause of "which" ends at the first comma. The comma may
+            // close the clause or part two targets, and the words do not
+            // say which; a wrong report is worse than one that is missed.
+            let to = if which {
+                comma(part(end, to)).map_or(to, |at| end + at)
+            } else {
+                to
+            };
             let links = self.of.links.iter();
             let mut objects = links.filter(|l| l.node == target && l.at >= end && l.at < to);
             let stated = objects.any(|link| {
                 let gap = part(end, link.at).replace(LINK, " ");
-                OBJECT_GAP.is_match(&ASIDE.replace(&gap, " "))
+                OBJECT_GAP.is_match(&ASIDE.replace(&gap, " ")) && !self.doubtful(end, link, to)
             });
             let space = part(first, start).len() - part(first, start).trim_start().len();
             stated.then_some((by, first + space, to))
         })
     }
 
+    /// Whether `link`, in the clause of a name that ends at the byte `end`,
+    /// may be the subject of a clause of its own and not a target: it comes
+    /// after a comma, and words follow it before the next comma, the next
+    /// link, or the end of the clause at `to`. "Flows to [[a]], [[b]] holds
+    /// the rest" says nothing of b.
+    fn doubtful(&self, end: usize, link: &Linked, to: usize) -> bool {
+        let plain = self.plain.as_str();
+        let part = |from: usize, to: usize| plain.get(from..to).unwrap_or_default();
+        if comma(part(end, link.at)).is_none() {
+            return false;
+        }
+        let after = self.of.links.iter().map(|next| next.at);
+        let next = after.filter(|&at| at >= link.end && at < to).min();
+        let rest = part(link.end, next.unwrap_or(to));
+        let rest = comma(rest).map_or(rest, |at| rest.get(..at).unwrap_or_default());
+        let rest = rest.replace(LINK, " ");
+        let rest = ASIDE.replace(&rest, " ");
+        !OBJECT_GAP.is_match(rest.trim_end_matches([')', ' ']))
+    }
+
+    /// Whether the label that ends at the byte `end` is a link with a colon
+    /// that is not the link the paragraph opens with: "[[b]]: bounded by"
+    /// in the middle of a paragraph is said of b, which is not read.
+    fn labelled(&self, end: usize) -> bool {
+        let before = self.plain.get(..end).unwrap_or_default();
+        let before = before.trim_end().trim_end_matches(':');
+        let before = before.trim_end_matches(['*', '_', ' ']);
+        let name = before.trim_end_matches(LINK);
+        name.len() < before.len() && !OPENING.is_match(name)
+    }
+
     /// Whose relationship a name states that is at the byte `start` of the
-    /// paragraph, and where its clause starts; none when it is denied, or of
-    /// something that is no document.
-    fn whose(&self, start: usize, titled: Option<&Pattern>) -> Option<(By, usize)> {
+    /// paragraph, where its clause starts, and whether "which" is its
+    /// subject; none when it is denied, or of something that is no document.
+    fn whose(&self, start: usize, titled: Option<&Pattern>) -> Option<(By, usize, bool)> {
         let plain = self.plain.as_str();
         let part = |from: usize, to: usize| plain.get(from..to).unwrap_or_default();
         if let Some(which) = WHICH.all(part(0, start)).next() {
             let at = which.get(0)?.start();
-            return Some((self.which(at)?, at));
+            return Some((self.which(at)?, at, true));
         }
         let clause = |at: usize| {
             let before = self.ends.iter().filter(|e| e.1 <= at);
@@ -686,6 +738,7 @@ impl<'l, 't> Clauses<'l, 't> {
         let labels = LABEL.all(part(0, start)).filter_map(|label| label.get(0));
         let labels: Vec<usize> = labels.map(|label| label.end()).collect();
         let from = labels.iter().copied().fold(before, usize::max);
+
         // The name of the document may have in it what ends a clause or a
         // label, so it is looked for from every place where one ends.
         let places = self.ends.iter().map(|e| e.1).chain(labels.iter().copied());
@@ -699,8 +752,9 @@ impl<'l, 't> Clauses<'l, 't> {
             return None;
         }
         match named {
-            Some(at) => Some((By::Page, at)),
-            None => Some((self.subject(part(from, start), from, start)?, before)),
+            Some(at) => Some((By::Page, at, false)),
+            None if from > before && self.labelled(from) => None,
+            None => Some((self.subject(part(from, start), from, start)?, before, false)),
         }
     }
 
