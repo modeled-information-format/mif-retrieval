@@ -141,7 +141,7 @@ Its acceptance, task 4.5, is the entry condition of the
         with at least 80 held-out temporal questions
   - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
-- [ ] 0.5 Build the harness and record the baseline
+- [x] 0.5 Build the harness and record the baseline
   - [x] 0.5.1 Arms runner with a 2,000-token context budget counted with the fixed MiniLM
         tokenizer; arm 1 on the eval crate's FTS5 table; arms 2 and 3 on today's `mif-store`
         `Semantic` and `Hybrid` modes through its public `query` API with MiniLM
@@ -159,11 +159,14 @@ Its acceptance, task 4.5, is the entry condition of the
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
         named when a clone lacks the commit in `eval/gold.lock` or is not at the one in
         `eval/plugin.lock`
-  - [ ] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
+  - [x] 0.5.5 Pin a 200-question MultiHop-RAG sample and a 100-question FRAMES slice under
         `eval/sanity/` with their sources and licenses; run them when the pipeline or harness
         changes and report the scores without gating on them
         _Audit 2026-12-18: both sets are pinned, and were run once, at phase 0. They were not run
-        again when the pipeline or the harness changed._
+        again when the pipeline or the harness changed. They were run again on 2026-12-18 on
+        `main` at `788ce85` (`eval/reports/sanity-2026-12-18.md`): the pipeline is 0.04 below
+        bm25 on MultiHop-RAG and 0.15 above it on FRAMES, with intervals that overlap. Run them
+        again with `just eval-sanity` when the pipeline changes; nothing does so by itself._
   - _Requirements: 13.4, 13.5, 13.7, 14.1, 14.3, 14.4, 14.5, 15.1; Design: Arms, Metrics,
     Statistics, Sanity runs, Where it runs, Decision log D16, D32_
 
