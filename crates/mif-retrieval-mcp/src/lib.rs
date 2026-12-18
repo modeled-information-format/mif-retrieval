@@ -20,6 +20,7 @@ mod events;
 mod gaps;
 mod impact;
 mod pages;
+mod pointer;
 mod prompts;
 mod relations;
 mod resources;
