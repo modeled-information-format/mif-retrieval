@@ -373,13 +373,16 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 2.8.10 Leak and canary tests over every feature, for every scope
   - _Requirements: 23.1 to 23.13; Design: The protocol beyond tools, Decision log D43, D44_
 
-- [ ] 2.6 Draft the specification proposals
-  - [ ] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
+- [x] 2.6 Draft the specification proposals
+  - [x] 2.6.1 Draft one issue text per proposal under `docs/proposals/`, then five Structured MADR
         ADRs from ADR-023 on a local branch in a `MIF` worktree, with Audit sections citing code,
         each an additive optional change with Markdown and JSON-LD examples
-        _Audit 2026-12-18: the five issue texts are on `main`. The five ADRs are not on `main` of
-        `MIF`: they are in its pull request 375, corrected after a review found fifteen defects,
-        and await the owner._
+        _Audit 2026-12-18: the five issue texts are on `main`. The five ADRs were not on `main`
+        of `MIF` when the audit read it. They are now: its pull request 375 was merged on
+        2026-12-18 (`53d9a73`), after eight rounds of review and with the owner's decision on
+        every question that review raised written into each record. All five have the status
+        proposed; accepting them is a later step of the owner's. The issue texts under
+        `docs/proposals/` were written before those decisions and do not have them._
   - [x] 2.6.2 Test that ingest reads the same fields from bundle configuration and relationship
         `metadata`, so that releasing the proposals (scale task S0.2) changes only the source of
         those values
