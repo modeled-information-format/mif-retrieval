@@ -126,11 +126,22 @@ mod indexer {
             documents: &[Document],
             trial: bool,
         ) -> Result<Build, IngestError> {
+            self.load_with(version, documents, trial, None)
+        }
+
+        /// The same, with the relationship and entity types of `definitions`.
+        fn load_with(
+            &self,
+            version: &str,
+            documents: &[Document],
+            trial: bool,
+            definitions: Option<&Path>,
+        ) -> Result<Build, IngestError> {
             let mut index = Index::open(&self.folder.join("index.db")).unwrap();
             let indexer = self.indexer(Some(version));
             let batch = Batch {
                 documents,
-                definitions: None,
+                definitions,
                 source_commit: None,
             };
             let build = if trial {
@@ -704,6 +715,99 @@ mod indexer {
         let third = bench.load("1.2.0", &documents, false).unwrap();
         assert_eq!(counts(&third), (0, 0, 2, 0));
         assert_eq!(release(TAPE).as_deref(), Some("1.1.0"));
+    }
+
+    /// The rules of whoever loads a release are for the release.
+    #[test]
+    fn a_load_leaves_the_scope_of_what_the_release_does_not_hold() {
+        let mut bench = Bench::new("release-scope");
+        bench.run();
+        let scope = |bench: &Bench, path: &str| {
+            let rows = bench.all("index.db").into_iter();
+            rows.map(|r| r.meta)
+                .find(|m| m.source == path)
+                .unwrap()
+                .acl_scope
+        };
+        assert_eq!(scope(&bench, POLLINATION).to_string(), "local/_shared");
+
+        // Rules that match the release alone, and nothing else of the index.
+        bench.scopes =
+            "[[rules]]\npath = \"_shared/tools/**\"\nscope = \"local/tools\"\n".to_string();
+        let documents = bench.handed(&[TAPE]);
+        bench.load("1.0.0", &documents, true).unwrap();
+        bench.load("1.0.0", &documents, false).unwrap();
+        assert_eq!(scope(&bench, TAPE).to_string(), "local/tools");
+        assert_eq!(scope(&bench, POLLINATION).to_string(), "local/_shared");
+    }
+
+    /// What a relationship type means is in no document, so a trial has to
+    /// look at it too.
+    #[test]
+    fn a_trial_sees_that_a_relationship_type_is_described_anew() {
+        const TOMATO: &str = "_shared/varieties/rosewater-tomato.md";
+        const ONTOLOGY: &str = ".mif/ontologies/seed-library.ontology.yaml";
+        let bench = Bench::new("release-meanings");
+        let corpus = bench.folder.join("corpus");
+        let documents = bench.handed(&[TOMATO]);
+        let load = |trial| {
+            bench
+                .load_with("1.0.0", &documents, trial, Some(&corpus))
+                .unwrap()
+        };
+        load(false);
+        assert!(!load(true).index_changed);
+
+        bench.edit(
+            ONTOLOGY,
+            "A variety is grown in a plot",
+            "A variety is grown in a bed",
+        );
+        let trial = load(true);
+        assert_eq!(counts(&trial), (0, 0, 1, 0));
+        assert!(trial.index_changed);
+        assert!(load(false).index_changed);
+        assert!(!load(true).index_changed);
+
+        // An entity type that is described anew, and one with a new name: a
+        // trial and a load say the same of each.
+        for (from, to) in [
+            (
+                "A variety of seed the library keeps and lends",
+                "A variety of seed the library keeps",
+            ),
+            (
+                "      - \"cultivar\"",
+                "      - \"cultivar\"\n      - \"landrace\"",
+            ),
+        ] {
+            bench.edit(ONTOLOGY, from, to);
+            assert!(load(true).index_changed, "{to}");
+            assert!(load(false).index_changed, "{to}");
+            assert!(!load(true).index_changed, "{to}");
+        }
+    }
+
+    /// A trial writes no document, and still knows which relationship types
+    /// the index is to hold.
+    #[test]
+    fn a_trial_sees_a_relationship_type_that_a_document_brings() {
+        const TOMATO: &str = "_shared/varieties/rosewater-tomato.md";
+        let bench = Bench::new("release-new-type");
+        let corpus = bench.folder.join("corpus");
+        let mut documents = bench.handed(&[TOMATO]);
+        let load = |documents: &[Document], trial| {
+            bench
+                .load_with("1.0.0", documents, trial, Some(&corpus))
+                .unwrap()
+        };
+        load(&documents, false);
+        let (old, new) = ("\"seedlib:grown-in\"", "\"seedlib:tended-by\"");
+        assert!(documents[0].markdown.contains(old));
+        documents[0].markdown = documents[0].markdown.replace(old, new);
+        assert!(load(&documents, true).index_changed);
+        assert!(load(&documents, false).index_changed);
+        assert!(!load(&documents, true).index_changed);
     }
 
     /// A document whose text is not read again has no names after a migration.

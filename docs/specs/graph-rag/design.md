@@ -1712,6 +1712,14 @@ repositories use the same `mif-rs` version (0.15.0); the branch runs
   retired records still valid. Straight after `apply` it reports nothing, as
   the contract's idempotency rule requires.
 
+A load leaves what the index holds beyond the release as it is, the scope of
+each such document too: the scope rules of whoever loads a release are for the
+release, so a document of the index that no rule matches does not stop a load.
+A trial (`Indexer::try_load`) also says whether the meanings of the
+relationship types that the index is to hold, the entity types, or the names
+of the entity types would be written anew, which no record shows: it compares
+their texts and embeds nothing, and a load says the same.
+
 Building a release needs a profile. The fixture vault gets
 `fixtures/release/profile.yaml`, mapping each fixture entity type to a
 contract and its status attribute (`proposed`, `active` to `accepted`,
