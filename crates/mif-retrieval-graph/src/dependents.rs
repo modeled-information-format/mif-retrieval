@@ -29,6 +29,11 @@ impl Texts {
     }
 
     /// The sections of each document.
+    pub(crate) fn docs(&self) -> &[(DocId, Vec<Section>)] {
+        &self.0
+    }
+
+    /// The sections of each document.
     pub const fn new(texts: Vec<(DocId, Vec<Section>)>) -> Self {
         Self(texts)
     }
@@ -89,7 +94,7 @@ static MARKDOWN: LazyLock<Pattern> = LazyLock::new(|| {
 });
 
 /// Finds the documents that a line links.
-struct Links<'g> {
+pub(crate) struct Links<'g> {
     graph: &'g Graph,
     paths: HashMap<&'g str, NodeIndex>,
     /// The documents by file name without `.md`, in lower case.
@@ -97,7 +102,7 @@ struct Links<'g> {
 }
 
 impl<'g> Links<'g> {
-    fn new(graph: &'g Graph) -> Self {
+    pub(crate) fn new(graph: &'g Graph) -> Self {
         let mut paths = HashMap::new();
         let mut names: HashMap<String, Vec<NodeIndex>> = HashMap::new();
         for doc in graph.docs() {
@@ -119,7 +124,7 @@ impl<'g> Links<'g> {
     /// The documents that `line` of the document at `from` links, each once,
     /// in their order. An embedded file is not a citation, nor is a link to
     /// the document itself.
-    fn sources(&self, line: &str, from: NodeIndex) -> Vec<NodeIndex> {
+    pub(crate) fn sources(&self, line: &str, from: NodeIndex) -> Vec<NodeIndex> {
         let source = self.graph.source(from);
         let linked = |pattern: &Pattern, find: &dyn Fn(&str) -> Option<NodeIndex>| {
             let links = pattern.all(line).filter(|link| link[1].is_empty());
@@ -288,7 +293,7 @@ impl Graph {
 
     /// The document at `node` and every one that it supersedes, at any depth.
     /// A line written against an earlier version still rests on this one.
-    fn replaced_by(&self, node: NodeIndex) -> HashSet<NodeIndex> {
+    pub(crate) fn replaced_by(&self, node: NodeIndex) -> HashSet<NodeIndex> {
         let mut same = HashSet::from([node]);
         let mut todo = vec![node];
         while let Some(node) = todo.pop() {
@@ -344,7 +349,7 @@ impl Graph {
     }
 
     /// The types of the relationships that `from` declares to `to`.
-    fn declared(&self, from: NodeIndex, to: NodeIndex) -> Vec<String> {
+    pub(crate) fn declared(&self, from: NodeIndex, to: NodeIndex) -> Vec<String> {
         let links = self.links(from).into_iter();
         let links = links.filter(|l| l.direction == Direction::Outgoing && l.far == Some(to));
         let types: BTreeSet<&str> = links.map(|l| l.relation.edge_type.as_str()).collect();

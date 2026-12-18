@@ -72,3 +72,16 @@ Lines elsewhere that repeat a figure about to change:
 ```json
 {"since": "2025-01-01", "until": "2025-03-31"}
 ```
+
+## mif_retrieval_trace_impact
+
+What other documents say of a rule, conflicts first:
+
+```json
+{"concept": "rules/watering.md"}
+```
+
+Read the lines in their order. A `conflict` cites or names the document and
+speaks of trouble. A `possible-conflict` does not link it and only shares its
+terms: read it before you rest on it. `states` lines are what its dependents
+say of it. Go on at `next_offset`.

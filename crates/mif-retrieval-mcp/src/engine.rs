@@ -275,6 +275,7 @@ impl Engine {
             Tool::ListDependents => self.dependents(arguments, now, work),
             Tool::CheckClaims => self.claims(arguments, work),
             Tool::ListChanges => self.changes(arguments, now, work),
+            Tool::TraceImpact => self.impact(arguments, now, work),
         }
     }
 

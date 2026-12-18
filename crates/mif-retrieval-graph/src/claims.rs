@@ -108,7 +108,7 @@ static NO_PROSE: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"^\s*(?:$|!\[|%%|\|?[\s:|\-]+\|?\s*$)"));
 
 /// `line` without links, addresses, comments, and code.
-fn prose(line: &str) -> String {
+pub(crate) fn prose(line: &str) -> String {
     let mut text = line.to_string();
     for pattern in MARKUP.iter() {
         text = pattern.replace(&text, " ").into_owned();
