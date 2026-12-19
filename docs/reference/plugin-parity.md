@@ -77,8 +77,26 @@ it has, whatever the filters and the instant: they show what else is there. And
 has the plugin's rules for what a figure and a date are and for when a document
 states one, and the expectations of `tests/claims.test.ts` about them are
 transcribed beside the code (`claims.rs` and `stated.rs` in
-`crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`. Three
-groups of that file are not, since they are about an author's vault and not
-about an answer: lines that rest on an outside source named by tag, citations
-that the text and the frontmatter disagree on, and the relationship that a text
-states.
+`crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`.
+
+Three more groups of that file are about an author's bundle and not about an
+answer: lines that rest on an outside source named by tag, citations that the
+text and the frontmatter disagree on, and the relationship that a text states.
+The plugin's functions for them are ported as library functions of
+`mif-retrieval-graph` (`checks.rs`, `citations.rs`, and `phrase.rs` in its
+`src/`), and no tool or command calls them. Their expectations are transcribed
+in `tests/parity/claims.rs`, each test under the name of the plugin's:
+
+| Group | Tests | Expectations | Transcribed |
+|---|---|---|---|
+| Lines that rest on an outside source named by tag | 4 | 9 | 4 tests, 9 expectations |
+| Citation mismatches | 4 | 5 | 3 tests, 4 expectations |
+| The relationship a text states | 3 | 23 | 3 tests, 23 expectations |
+
+One test is not applicable: "is always part of the bundle checks, as
+information", of the citation mismatches. Its one expectation is about the
+codes and messages of the plugin's `bundleDiagnostics`, a check of a whole
+bundle in the editor, which `mif-retrieval` does not have.
+
+A line's number in these functions is its place in the document's file, from
+1, as everywhere in `mif-retrieval`; the plugin counts from 0 in the body.

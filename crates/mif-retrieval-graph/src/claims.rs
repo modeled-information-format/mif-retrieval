@@ -100,7 +100,7 @@ static FIGURE: LazyLock<Pattern> = LazyLock::new(|| {
 });
 static UNIT: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^\s*(?:%|x\b|×|percent)"));
 
-static FENCE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^\s*(?:```|~~~)"));
+pub(crate) static FENCE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^\s*(?:```|~~~)"));
 static HEADING: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^(#{1,6})\s"));
 static MIRROR: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"^#{1,6}\s+(?:Relationships|Citations)\s*$"));

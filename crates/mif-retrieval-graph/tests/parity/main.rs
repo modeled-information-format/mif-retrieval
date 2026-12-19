@@ -2,6 +2,8 @@
 //! `eval/plugin.lock`, on this crate's answers.
 
 #[cfg(test)]
+mod claims;
+#[cfg(test)]
 mod connect;
 #[cfg(test)]
 mod dependents;

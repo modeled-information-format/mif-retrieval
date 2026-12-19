@@ -32,6 +32,10 @@ crates.io. Everything the repository holds is under `[Unreleased]`.
   build, `cargo deny`, and the fast evaluation. They take the place of a job
   that only counted TODO markers, so a pull request is now compiled and tested
   before it merges.
+- Library ports of three of the plugin's claim checks in `mif-retrieval-graph`:
+  lines that rest on an outside source named by tag, citation mismatches, and
+  the relationship that a text states, with the plugin's tests of them. No
+  tool or command changed.
 
 ### Fixed
 

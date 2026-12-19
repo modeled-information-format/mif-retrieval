@@ -427,17 +427,20 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 3.2.3 One-hop typed expansion for arm 5
   - _Requirements: 8.3, 8.4, 8.5; Design: Pipeline and routing_
 
-- [ ] 3.3 Wire context assembly, claim checks, and abstention
+- [x] 3.3 Wire context assembly, claim checks, and abstention
   - [x] 3.3.1 Sections, relationship lines, citations with roles, `conflicts-with` neighbors, the
         2,000-token cut
         _Audit 2026-12-18: true when done. Since D56 nothing is cut at 2,000 tokens: an answer is
         paged._
-  - [ ] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
+  - [x] 3.3.2 Port the plugin's figure and date rules; transcribe `tests/claims.test.ts`;
         `check_claims` with `answer` and `cited`, returning `checks`, each sentence's `checked`
         flag and supporting citations, and unresolved identifiers
         _Audit 2026-12-18: the port and its tests exist. Three groups of the plugin's claim tests
         were not transcribed (`docs/reference/plugin-parity.md`), so this stays open. The defect
         of 2.8.1, which was in this tool, is mended (`aadf51c`)._
+        _2026-12-18: the three groups are transcribed (`tests/parity/claims.rs`), with the plugin's
+        functions ported as library functions. One case rests on the plugin's bundle checks, which
+        this project does not have, and is listed as not applicable. No tool or command changed._
   - [x] ~~3.3.3 Abstention rule and `abstain_threshold` tuning~~
         _Closed and not done. Audit 2026-12-18: no threshold was set: no score of the reranker
         told questions with an answer from those without one (`routing.toml`). The server's
