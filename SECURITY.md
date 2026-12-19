@@ -15,12 +15,26 @@ We will respond within 72 hours and coordinate a fix and disclosure timeline.
 ## Verifying Release Artifacts
 
 Every release artifact is signed with GitHub's Sigstore-backed attestation
-infrastructure. Before using any artifact, consumers should verify:
+infrastructure. From release 0.1.0 a release holds two kinds of artifact, and
+the `verify` job of `release.yml` checks each kind before anything is
+published:
 
-1. **SLSA build provenance** — proves the artifact was produced by this
-   repository's CI workflow, not tampered with post-build.
-2. **SBOM attestation** — proves the artifact is bound to a CycloneDX
-   Software Bill of Materials.
+| Artifact | File name | Attestations it carries |
+|---|---|---|
+| The program, one per platform | `mif-retrieval-<version>-<platform>` (`linux-amd64`, `linux-arm64`, `macos-arm64`, `macos-amd64`, `windows-amd64` with `.exe`) | SLSA build provenance and the SBOM |
+| The source archive | `mif-retrieval-<version>-source.tar.gz` | SLSA build provenance, the SAST, SCA, and IaC/license gate verdicts, and the VEX disposition |
+
+The release also holds the SBOM document
+(`mif-retrieval-<version>-sbom.cdx.json`) and a checksums file; neither is an
+attestation subject.
+
+Before using an artifact, consumers should verify:
+
+1. **SLSA build provenance** (the program and the source archive): proves the
+   artifact was produced by this repository's release workflow and not changed
+   after the build.
+2. **SBOM attestation** (the program only): proves the binary is bound to a
+   CycloneDX Software Bill of Materials.
 
 ### Prerequisites
 
@@ -38,12 +52,14 @@ gh attestation verify <artifact-file> \
 Replace `<artifact-file>` with the downloaded release file, e.g.:
 
 ```bash
-gh attestation verify mif-retrieval-1.0.0.tar.gz \
+gh attestation verify mif-retrieval-0.1.0-linux-amd64 \
   --repo modeled-information-format/mif-retrieval \
   --predicate-type "https://slsa.dev/provenance/v1"
 ```
 
 ### Verify SBOM Attestation
+
+The SBOM attestation is on the program files, not on the source archive.
 
 ```bash
 gh attestation verify <artifact-file> \
@@ -52,6 +68,8 @@ gh attestation verify <artifact-file> \
 ```
 
 ### Verify Both in One Script
+
+For a program file:
 
 ```bash
 #!/usr/bin/env bash
@@ -78,18 +96,18 @@ echo "All attestations verified for: $ARTIFACT"
 Usage:
 
 ```bash
-bash verify-artifact.sh mif-retrieval-1.0.0.tar.gz
+bash verify-artifact.sh mif-retrieval-0.1.0-linux-amd64
 ```
 
 ### What a Passing Verification Looks Like
 
 ```
-Loaded digest sha256:abc123... for file://mif-retrieval-1.0.0.tar.gz
+Loaded digest sha256:abc123... for file://mif-retrieval-0.1.0-linux-amd64
 Loaded 1 attestation from GitHub API
 ✓ Verification succeeded!
 
-repo:          modeled-information-format/mif-retrieval@refs/tags/v1.0.0
-workflow:      .github/workflows/release.yml@refs/tags/v1.0.0
+repo:          modeled-information-format/mif-retrieval@refs/tags/v0.1.0
+workflow:      .github/workflows/release.yml@refs/tags/v0.1.0
 ```
 
 A failed verification exits non-zero and prints an error. **Treat any
@@ -117,7 +135,9 @@ GitHub Actions OIDC token.
 Beyond provenance + SBOM (verified with `--repo`, above), this repository
 seam-signs a verdict for every artifact-characterizing gate, bound to the subject
 digest: **SAST** (CodeQL), **SCA** (OSV), and **IaC/license** (Trivy) in
-`release.yml`, and **DAST** (ZAP) in `dast.yml`. Each is signed by the central
+`release.yml`, and **DAST** (ZAP) in `dast.yml`. In `release.yml` the subject
+is the source archive, `mif-retrieval-<version>-source.tar.gz`; the program
+files carry no gate verdict, so set `SUBJECT` to the source archive. Each is signed by the central
 attestation seam `reusable-attest-scan.yml`; under SLSA Build L3 the signer
 identity is that central workflow, so verification **requires**
 `--signer-workflow` (one signer/predicate per command) — `--owner`/`--repo`
@@ -156,7 +176,7 @@ bound to the subject digest; read the predicate body for the verdict itself
   40-character commit SHAs (never mutable tags or branch names).
 - The pin-check CI job (`ci.yml`) enforces this on every PR.
 - A CycloneDX SBOM is generated and attested on every release.
-- The release pipeline is fail-closed: `verify` must pass before `publish`
+- The release pipeline is fail-closed: `verify` must pass before `release`
   can execute. There is no path from build to release that bypasses
   attestation verification.
 
