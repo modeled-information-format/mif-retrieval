@@ -22,21 +22,22 @@ working pipeline — not a skeleton — that any team can copy, adapt the build 
 for their toolchain, and have a production-grade attested release pipeline
 running immediately.
 
-The one adaptation point is the `Build artifact` step in `release.yml`. The
-artifact can be a compiled binary, a tarball, a package archive, or any other
-file that lands in `dist/`. Every other stage — attestation, verification,
-publication — is toolchain-agnostic and is not meant to be modified.
+In this repository `release.yml` follows the release workflow of `mif-rs`.
+Its `build` job compiles the `mif-retrieval` program for five platforms, and
+its `source` job packs the source snapshot that the gate verdicts are signed
+over. The `test` and `audit` jobs run beside them, and the `release` job
+publishes.
 
 ---
 
 ## The central invariant
 
 ```
-build → attest-provenance → generate+attest-SBOM → fail-closed-verify → publish
+build → attest-provenance → generate+attest-SBOM → fail-closed-verify → release
 ```
 
 No step is optional. GitHub Actions enforces the dependency order through the
-`needs:` graph. If `verify` fails, `publish` does not execute — there is no code
+`needs:` graph. If `verify` fails, `release` does not execute: there is no code
 path from build to release that bypasses verification.
 
 A tag publishes nothing unattested.
@@ -50,10 +51,17 @@ is not a security control — it is record-keeping. The property that actually
 matters is that publication is **conditional on verification passing**.
 
 The `verify` job in `release.yml` calls `gh attestation verify` for every
-predicate type the pipeline produced: SLSA build provenance, CycloneDX SBOM, and
-the three seam-signed gate verdicts (SAST, SCA, IaC/license). If any check
-returns non-zero the job fails and `publish` — which declares `needs: [verify]`
-— is never scheduled.
+predicate type the pipeline produced. On each program file it checks SLSA build
+provenance and the CycloneDX SBOM attestation. On the source snapshot it checks
+SLSA build provenance, the three seam-signed gate verdicts (SAST, SCA,
+IaC/license), and the VEX disposition. It also fails when the set of files is
+not complete. If any check returns non-zero the job fails and `release`, which
+declares `needs: [meta, verify, audit, test]`, is never scheduled.
+
+Signing happens only on a tag. A manual run (`workflow_dispatch`) builds every
+platform, runs the tests, the audit, and the gate scans, generates the SBOM,
+and packs the source snapshot, and it signs nothing: the attestation steps and
+the `attest-*`, `vex`, `verify`, and `release` jobs are skipped, as in `mif-rs`.
 
 This is the distinction between an attested pipeline and a pipeline that happens
 to call some attestation actions.
@@ -119,8 +127,8 @@ The template ships two gate contexts:
   because it is a repo-level signal, not an artifact verdict.
 
 - **`release.yml`** re-runs SAST, SCA, and IaC/license against the exact source
-  tree that is being packaged into the release artifact. Their verdicts are then
-  seam-signed and bound to the artifact digest. This is deliberate duplication:
+  tree that is packed into the source snapshot. Their verdicts are then
+  seam-signed and bound to the source snapshot's digest. This is deliberate duplication:
   merge-time gates keep the branch clean; release-time gates produce the
   attestations that travel with the artifact.
 

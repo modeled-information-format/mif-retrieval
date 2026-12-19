@@ -69,24 +69,27 @@ the gates run.
 
 ## `release.yml` — Attested release pipeline
 
-Trigger: tag push matching `v*.*.*`; `workflow_dispatch` (dry-run — `publish` is tag-gated).
+Trigger: tag push matching `v*.*.*`; `workflow_dispatch` (dry-run: the attestation, `verify`, and `release` jobs and steps are tag-gated, so a dry-run builds, tests, audits, and scans, and signs and publishes nothing).
 
-The invariant: `build → attest-provenance → generate+attest-SBOM → fail-closed-verify → [tag-gated] publish`.
+The invariant: `build → attest-provenance → generate+attest-SBOM → fail-closed-verify → [tag-gated] release`. The jobs, platforms, and artifact names follow `mif-rs`'s `release.yml`.
 
 | Job | Depends on | Key permissions | What it produces |
 |---|---|---|---|
-| `meta` | — | `contents: read` | Artifact name and version outputs |
-| `build` | `meta` | `id-token: write`, `attestations: write` | Tarball in `dist/`; SLSA build provenance attestation; subject digest output |
-| `sbom` | `meta`, `build` | `id-token: write`, `attestations: write` | CycloneDX SBOM (Syft via `anchore/sbom-action`); SBOM attestation bound to `dist/*` |
-| `gate-sast` | `meta` | `security-events: write` | CodeQL SARIF for `languages: actions` |
-| `attest-sast` | `meta`, `build`, `gate-sast` | `attestations: write` | Seam-signed attestation, predicate `sast/v1`, bound to subject digest |
-| `gate-sca` | `meta` | `security-events: write` | OSV-Scanner SARIF |
-| `attest-sca` | `meta`, `build`, `gate-sca` | `attestations: write` | Seam-signed attestation, predicate `sca/v1`, bound to subject digest |
+| `meta` | — | `contents: read` | Version output |
+| `build` | `meta` | `id-token: write`, `attestations: write` | The `mif-retrieval` binary for `linux-amd64`, `linux-arm64`, `macos-arm64`, `macos-amd64`, and `windows-amd64`, each named `mif-retrieval-<version>-<platform>`; SLSA build provenance attestation on each |
+| `source` | `meta` | `id-token: write`, `attestations: write` | Source snapshot `mif-retrieval-<version>-source.tar.gz`; SLSA build provenance attestation; subject digest output |
+| `test` | — | `contents: read` | `cargo test --workspace --all-features --locked` |
+| `audit` | — | `contents: read` | `cargo audit` |
+| `sbom` | `meta`, `build` | `id-token: write`, `attestations: write` | CycloneDX SBOM (Syft via `anchore/sbom-action`); SBOM attestation bound to every binary |
+| `gate-sast` | `meta` | `security-events: write` | CodeQL SARIF for `languages: rust` |
+| `gate-sca` | `meta` | `security-events: write` | OSV-Scanner SARIF for `Cargo.lock` |
 | `gate-trivy` | `meta` | `security-events: write` | Trivy IaC/license SARIF |
-| `attest-iac-license` | `meta`, `build`, `gate-trivy` | `attestations: write` | Seam-signed attestation, predicate `iac-license/v1`, bound to subject digest |
-| `vex` | `meta`, `build` | `id-token: write`, `attestations: write` | OpenVEX disposition, self-signed by `reusable-vex.yml`, predicate `openvex.dev/ns/v0.2.0`, bound to subject digest |
-| `verify` | `meta`, `build`, `sbom`, `attest-sast`, `attest-sca`, `attest-iac-license`, `vex` | `attestations: read` | Fail-closed `gh attestation verify` for all six predicates; job failure blocks `publish` |
-| `publish` | `meta`, `verify` (tag-gated) | `contents: write` | GitHub Release with checksums; skipped on `workflow_dispatch` |
+| `attest-sca` | `meta`, `source`, `gate-sca` (tag-gated) | `attestations: write` | Seam-signed attestation, predicate `sca/v1`, bound to the source snapshot's digest |
+| `attest-iac-license` | `meta`, `source`, `gate-trivy` (tag-gated) | `attestations: write` | Seam-signed attestation, predicate `iac-license/v1`, bound to the source snapshot's digest |
+| `attest-sast` | `meta`, `source`, `gate-sast` (tag-gated) | `attestations: write` | Seam-signed attestation, predicate `sast/v1`, bound to the source snapshot's digest |
+| `vex` | `meta`, `source` (tag-gated) | `id-token: write`, `attestations: write` | OpenVEX disposition, self-signed by `reusable-vex.yml`, predicate `openvex.dev/ns/v0.2.0`, bound to the source snapshot's digest |
+| `verify` | `meta`, `build`, `sbom`, `source`, `attest-sca`, `attest-iac-license`, `attest-sast`, `vex` (tag-gated) | `attestations: read` | Fail-closed `gh attestation verify`: provenance and SBOM on every binary; provenance, the three gate verdicts, and VEX on the source snapshot; job failure blocks `release` |
+| `release` | `meta`, `verify`, `audit`, `test` (tag-gated) | `contents: write` | GitHub Release with the binaries, the source snapshot, the SBOM, and checksums; skipped on `workflow_dispatch` |
 
 ### Predicate types produced by `release.yml`
 
@@ -99,7 +102,7 @@ The invariant: `build → attest-provenance → generate+attest-SBOM → fail-cl
 | IaC/license verdict | `reusable-attest-scan.yml` (seam) | `https://modeled-information-format.github.io/attestations/iac-license/v1` |
 | VEX disposition | `reusable-vex.yml` (self-signed) | `https://openvex.dev/ns/v0.2.0` |
 
-`verify` checks all six predicates before `publish` is allowed to execute.
+`verify` checks all six predicates before `release` is allowed to execute.
 
 ---
 

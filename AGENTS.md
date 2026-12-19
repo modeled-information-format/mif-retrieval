@@ -30,7 +30,7 @@ phase whose gate fails does not start the next one.
 
 ## Rules
 
-- **Public, and nothing published.** The repository is on GitHub and public
+- **Public, and no release without the owner's yes.** The repository is on GitHub and public
   since 2026-12-18 (design decision D67, which ended D32). Work goes to `main`
   through a pull request, never by a direct push. The documentation site is
   published from `main` to GitHub Pages (D68). No tag, release or crate is

@@ -5,13 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Nothing is released yet: there is no tag, no release, and no crate on
-crates.io. Everything the repository holds is under `[Unreleased]`.
+No crate is on crates.io.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 ### Added
 
+- Releases carry the `mif-retrieval` program for Linux x86_64 and arm64, macOS
+  arm64 and x86_64, and Windows x86_64 beside the source archive, each
+  attested.
 - The workspace of nine crates: `mif-retrieval-core`, `-models`, `-ingest`,
   `-store`, `-graph`, `-pipeline`, `-mcp`, `-eval`, and `-cli`.
 - The `mif-retrieval` binary: `index`, `search`, `impact`, `connect`,

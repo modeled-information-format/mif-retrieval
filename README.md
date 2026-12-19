@@ -51,8 +51,8 @@ acceptance passes.
 
 The repository is public on GitHub since 2026-12-18 (design decision D67,
 which ended D32). Work reaches `main` through pull requests, and the
-documentation is published to GitHub Pages from `main` (D68). No tag, release
-or crate is published.
+documentation is published to GitHub Pages from `main` (D68). From release
+0.1.0 the program is published on GitHub Releases. No crate is published.
 
 | Spec set | Requirements | Design | Tasks |
 | --- | --- | --- | --- |
@@ -61,7 +61,17 @@ or crate is published.
 
 ## Install
 
-Build from this checkout with Rust 1.95 or later and
+From release 0.1.0, download the program for your platform from the
+[GitHub releases](https://github.com/modeled-information-format/mif-retrieval/releases).
+The files are named `mif-retrieval-<version>-<platform>`, where the platform
+is `linux-amd64`, `linux-arm64`, `macos-arm64`, `macos-amd64`, or
+`windows-amd64` (with `.exe`). Verify the file before you run it:
+
+```sh
+gh attestation verify <file> --repo modeled-information-format/mif-retrieval
+```
+
+Or build from this checkout with Rust 1.95 or later and
 [`just`](https://just.systems):
 
 ```sh
