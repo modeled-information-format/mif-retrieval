@@ -341,7 +341,8 @@ impl Graph {
     /// Holds each line of the documents `only`, or of every document by path,
     /// to the documents that the line links. `texts` has the text of the
     /// documents, and `heads` what their frontmatter says; a document that
-    /// has no text there is not read.
+    /// has no text there is read as an empty one, so what it cites is linked
+    /// nowhere.
     pub fn check_claims(
         &self,
         texts: &Texts,
@@ -354,14 +355,12 @@ impl Graph {
         let nodes: Vec<NodeIndex> = only.map_or_else(
             || {
                 // Nodes are in the order of paths.
-                let mut all: Vec<NodeIndex> = bodies.keys().copied().collect();
+                let all = self.docs().filter_map(|doc| self.node(&doc.id).ok());
+                let mut all: Vec<NodeIndex> = all.collect();
                 all.sort_unstable();
                 all
             },
-            |only| {
-                let known = only.iter().filter_map(|id| self.node(id).ok());
-                known.filter(|node| bodies.contains_key(node)).collect()
-            },
+            |only| only.iter().filter_map(|id| self.node(id).ok()).collect(),
         );
         let mut checker = Checker {
             graph: self,

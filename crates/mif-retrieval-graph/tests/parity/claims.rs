@@ -254,6 +254,22 @@ fn asks_nothing_of_a_concept_with_no_citations() {
     assert_eq!(mismatches(&[], "See https://example.test/c."), []);
 }
 
+/// The plugin's `checkClaims` reads every concept, also one whose body is
+/// empty: each address it cites is then linked nowhere.
+#[test]
+fn checks_a_concept_that_has_citations_and_no_text() {
+    let cited = vec!["https://example.test/a"];
+    let (g, _, heads) = bundle(&[("notes/empty.md", String::new(), cited)]);
+    let none = Texts::new(Vec::new());
+    let only = [g.id("notes/empty.md").clone()];
+    for only in [Some(only.as_slice()), None] {
+        let report = g.graph.check_claims(&none, &heads, only);
+        assert_eq!(report.concepts, 1);
+        let kinds: Vec<_> = report.problems.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, [ClaimProblemKind::CitationNotLinked]);
+    }
+}
+
 // The relationship a text states.
 
 /// The plugin's `stated(body, target)`: what `caps/orders.md`, whose
