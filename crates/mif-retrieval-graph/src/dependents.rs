@@ -139,6 +139,17 @@ static MARKDOWN: LazyLock<Pattern> = LazyLock::new(|| {
     Pattern::new(r#"(!?)\[(?:[^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)"#)
 });
 
+/// A link of a line to a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Linked {
+    /// The document it leads to.
+    pub(crate) node: NodeIndex,
+    /// Where it starts in the line, in bytes.
+    pub(crate) at: usize,
+    /// Where it ends.
+    pub(crate) end: usize,
+}
+
 /// Finds the documents that a line links.
 pub(crate) struct Links<'g> {
     graph: &'g Graph,
@@ -167,21 +178,34 @@ impl<'g> Links<'g> {
         }
     }
 
-    /// The documents that `line` of the document at `from` links, each once,
-    /// in their order. An embedded file is not a citation, nor is a link to
-    /// the document itself.
-    pub(crate) fn sources(&self, line: &str, from: NodeIndex) -> Vec<NodeIndex> {
+    /// The links of `line` of the document at `from` to other documents, in
+    /// their order. An embedded file is not a citation, nor is a link to the
+    /// document itself.
+    pub(crate) fn links(&self, line: &str, from: NodeIndex) -> Vec<Linked> {
         let source = self.graph.source(from);
         let linked = |pattern: &Pattern, find: &dyn Fn(&str) -> Option<NodeIndex>| {
             let links = pattern.all(line).filter(|link| link[1].is_empty());
-            let found = links.filter_map(|l| Some((l.get(0)?.start(), find(&l[2])?)));
-            found.filter(|&(_, node)| node != from).collect()
+            let found = links.filter_map(|l| {
+                let all = l.get(0)?;
+                Some(Linked {
+                    node: find(&l[2])?,
+                    at: all.start(),
+                    end: all.end(),
+                })
+            });
+            found.filter(|link| link.node != from).collect()
         };
-        let mut found: Vec<(usize, NodeIndex)> = linked(&WIKI, &|to| self.wiki(to, source));
+        let mut found: Vec<Linked> = linked(&WIKI, &|to| self.wiki(to, source));
         found.extend(linked(&MARKDOWN, &|to| self.resolved(to, source)));
-        found.sort_by_key(|(start, _)| *start);
+        found.sort_by_key(|link| link.at);
+        found
+    }
+
+    /// The documents that `line` of the document at `from` links, each once,
+    /// in their order.
+    pub(crate) fn sources(&self, line: &str, from: NodeIndex) -> Vec<NodeIndex> {
         let mut seen = HashSet::new();
-        let nodes = found.into_iter().map(|(_, node)| node);
+        let nodes = self.links(line, from).into_iter().map(|link| link.node);
         nodes.filter(|&node| seen.insert(node)).collect()
     }
 

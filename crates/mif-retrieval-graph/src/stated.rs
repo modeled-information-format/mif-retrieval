@@ -69,7 +69,11 @@ impl Evidence {
 
     /// Whether a passage that shares a word with the claim's `words` states
     /// the number `figure`. A date states its year, and no other figure.
-    fn states_figure(&self, figure: &str, words: &std::collections::BTreeSet<String>) -> bool {
+    pub(crate) fn states_figure(
+        &self,
+        figure: &str,
+        words: &std::collections::BTreeSet<String>,
+    ) -> bool {
         let number = Pattern::new(&format!(
             r"(?:^|[^\d.:]){}(?![\d:]|\.\d)",
             figure.replace('.', r"\.")
@@ -87,7 +91,7 @@ impl Evidence {
 
     /// Whether the document states the ISO date `date`: as it is, in words, or
     /// as a day such as "Thursday" within two weeks of the date it is about.
-    fn states_date(&self, date: &str) -> bool {
+    pub(crate) fn states_date(&self, date: &str) -> bool {
         let when = self.when.map(|when| when.to_string());
         if when.is_some_and(|when| when.starts_with(date))
             || self.passages.iter().any(|passage| passage.contains(date))

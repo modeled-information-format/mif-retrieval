@@ -11,6 +11,8 @@
 //! starts, by personalized PageRank.
 
 mod changes;
+mod checks;
+mod citations;
 mod claims;
 mod dependents;
 mod error;
@@ -22,6 +24,7 @@ mod impact;
 mod neighborhood;
 mod paths;
 mod pattern;
+mod phrase;
 mod rank;
 mod relationships;
 mod standing;
@@ -30,6 +33,10 @@ mod walk;
 mod weights;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
+pub use checks::{
+    ClaimProblem, ClaimProblemKind, ClaimReport, Frontmatter, Outside, UnverifiableLine,
+};
+pub use citations::citation_mismatches;
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
 pub use dependents::{Dependent, Dependents, Stated, Texts, Via};
 pub use error::GraphError;
@@ -43,6 +50,7 @@ pub use neighborhood::{
     Reached, TypedEdge,
 };
 pub use paths::{MAX_HOPS, MAX_PATHS, Paths, Step, Way};
+pub use phrase::StatedRelationship;
 pub use rank::{RankGraph, RankOptions, Seeds, Tie, Walked};
 pub use relationships::{
     Combine, Counts, MAX_DEPTH, MAX_PATH_STEPS, MAX_RELATIONSHIPS, PathStep, Related,
