@@ -554,7 +554,9 @@ jobs:
           name: Release ${{ needs.meta.outputs.version }}
           generate_release_notes: true
           draft: false
-          prerelease: false
+          # A tag with a hyphen (v0.2.0-rc.1) is a pre-release, not the latest
+          # release. mif-rs's file has `false` here.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
