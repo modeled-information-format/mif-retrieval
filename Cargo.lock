@@ -1623,26 +1623,29 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
 name = "mif-core"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3d25e2653b5aad64979e22342f0f085637a3e740d844e067af127ab4251ffe0"
+checksum = "1749cf61acc499ea9d3cf61cd89ee30851b6758d3db40f361ebef6003a72664f"
 dependencies = [
+ "mif-problem",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "toml",
  "uuid",
 ]
 
 [[package]]
 name = "mif-embed"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fce22304398f89dce9c0a0076c8218ee49d2cf9a20d96875001aa3e1f3612679"
+checksum = "d90c83560483d3552acccffe336416eb8399fd962f70be7bbbf6b5bd72f5d207"
 dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
- "dirs 7.0.0",
  "hf-hub",
+ "mif-core",
  "mif-problem",
  "serde_json",
  "thiserror 2.0.21",
@@ -1651,9 +1654,9 @@ dependencies = [
 
 [[package]]
 name = "mif-frontmatter"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d00ebb6066ffa47f9861aa57fd64604cef3b5bcfa761cdbd1ab17b1ce9256939"
+checksum = "2aeb90e527c7238c1b5b756f0dcf071f802e308fd02065aa9d6629e67f2b01b5"
 dependencies = [
  "mif-problem",
  "serde",
@@ -1664,9 +1667,9 @@ dependencies = [
 
 [[package]]
 name = "mif-ontology"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "466093e4e43ea3c8477b22f82a7bfe5b48bc507b9c5c6414eed3aa9763ff90fd"
+checksum = "8f0e9788c051bd0d3a3bff056de433a929d81d1cee72e66b29cb21ba7a9c1b00"
 dependencies = [
  "jsonschema",
  "mif-core",
@@ -1680,9 +1683,9 @@ dependencies = [
 
 [[package]]
 name = "mif-problem"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f467e6c4cae488dfb20f4892ba9a7287d7432385cb4ab4f3477690b95ddcc004"
+checksum = "c88e59b95bb7bad835438dee64c13d9e0f035d63ae3cb3f553b27aa113c16663"
 dependencies = [
  "serde",
  "serde_json",
@@ -1864,9 +1867,9 @@ dependencies = [
 
 [[package]]
 name = "mif-schema"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68153c258f53d405767bddb506f5969c398c7b5a67cd72df7dad68974239e454"
+checksum = "5963fc207d6e006829666864c2baccbc927b9d1f84191798a769c4991face5bd"
 dependencies = [
  "jsonschema",
  "mif-core",
@@ -1877,9 +1880,9 @@ dependencies = [
 
 [[package]]
 name = "mif-store"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d801b832c401dfdce76adcf4a71109c928faa232d58ddfb5831789c790787c1"
+checksum = "702b79a98d63e8066696a439a6065981eb6ab668bfff4b34d7f5209221468ff0"
 dependencies = [
  "mif-problem",
  "rusqlite",
