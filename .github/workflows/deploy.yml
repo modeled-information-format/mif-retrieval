@@ -5,18 +5,16 @@ name: Deploy to GitHub Pages
 # project Pages at /mif-retrieval. Modeled on the deploy.yml of mif-rs and the
 # mif-docs plugin: only GitHub-owned actions, each pinned to a full commit SHA
 # (withastro/action nests pnpm/action-setup, which the organization's Actions
-# allow-list rejects). A pull request that touches the docs or the site builds
-# and checks the links, and publishes nothing.
+# allow-list rejects). Every pull request builds the site and checks the links,
+# and publishes nothing: "Build site" is a required check, which Dependabot
+# auto-merge relies on, and a required check must report on every pull request,
+# so there is no path filter.
 
 "on":
   push:
     branches: [main]
   pull_request:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "site/**"
-      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
