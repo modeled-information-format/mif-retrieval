@@ -105,7 +105,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ 0d1d922
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-zap.yml@1ea131b22095a9543e314c5437c6f3b371e6a5b6
+      modeled-information-format/.github/.github/workflows/reusable-zap.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       target: ${{ inputs.target }}
       fail-action: false
@@ -120,7 +120,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ 0d1d922
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@1ea131b22095a9543e314c5437c6f3b371e6a5b6
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       subject-name: ${{ needs.subject.outputs.subject-name }}
       subject-digest: ${{ needs.subject.outputs.subject-digest }}
