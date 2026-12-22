@@ -39,7 +39,7 @@ impl EventId {
         reason = "no two are the same, so none is the default"
     )]
     pub fn new() -> Self {
-        Self(Ulid::r#gen())
+        Self(Ulid::generate())
     }
 }
 
