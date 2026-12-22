@@ -34,7 +34,7 @@ citations:
   - '@type': Citation
     citationType: repository
     citationRole: source
-    title: mif-rs 0.15.0 workspace (mif-store, mif-embed, mif-mcp, mif-ontology, mif-rh)
+    title: mif-rs 0.17.0 workspace (mif-store, mif-embed, mif-mcp, mif-ontology, mif-rh)
     url: https://github.com/modeled-information-format/mif-rs
   - '@type': Citation
     citationType: repository
@@ -523,8 +523,9 @@ one name have two indexes; the configuration names a folder and not a file for
 the same reason. A path in the configuration file that starts with `~` is in the
 home folder, and a relative one is relative to that
 file. A file that is named but missing is an error. Downloaded models are in
-the cache folder that `mif-embed` uses and that cannot be set:
-`$XDG_CACHE_HOME/mif/models` on Linux, `~/Library/Caches/mif/models` on macOS.
+the cache folder that `mif-embed` uses, `mif_core::Folders::models`:
+`$XDG_CACHE_HOME/mif/models`, by default `~/.cache/mif/models`, on every
+platform.
 
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
@@ -666,7 +667,7 @@ Qwen3 models. A passage's text is tokenized so that no marker in it, such as
 `<|im_end|>` or `<think>`, becomes one: a document must not write its own
 score.
 
-Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
+Models load from the Hugging Face cache under `mif_core::Folders::models`,
 as `mif-embed` does, at revisions pinned in `models.toml` as full commits; the
 loader checks each checkpoint's tensor names against what the candle model
 asks for (for example, gte-modernbert-base leaves out the `model.` prefix) and
@@ -1690,7 +1691,7 @@ following its guide `docs/how-to/write-a-loader.md`: generic over a transport
 (D28). Until the `mif-retrieval` crates are on crates.io, it depends on
 `mif-retrieval-ingest` and `mif-retrieval-store` by path on the local
 checkout, so it runs locally and is not merged (Requirement 17.4). Both
-repositories use the same `mif-rs` version (0.15.0); the branch runs
+repositories use the same `mif-rs` version (0.17.0); the branch runs
 `mif-release`'s own `just check`, including `cargo deny`.
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)

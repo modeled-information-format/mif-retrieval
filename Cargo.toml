@@ -25,30 +25,29 @@ homepage = "https://mif-spec.dev"
 # resolution, validation, passage splitting, and problem details come from
 # these and are never reimplemented here (Requirement 20.2). Released versions
 # from crates.io only; no git or path dependencies on mif-rs.
-mif-core = "0.15.0"
-mif-embed = "0.15.0"
-mif-frontmatter = "0.15.0"
-mif-ontology = "0.15.0"
-mif-problem = "0.15.0"
-mif-schema = "0.15.0"
-mif-store = "0.15.0"
+mif-core = "0.17.0"
+mif-embed = "0.17.0"
+mif-frontmatter = "0.17.0"
+mif-ontology = "0.17.0"
+mif-problem = "0.17.0"
+mif-schema = "0.17.0"
+mif-store = "0.17.0"
 
 # The versions and features that mif-embed uses, so there is one copy of each.
 candle-core = "0.11.1"
 candle-nn = "0.11.1"
 candle-transformers = "0.11.1"
-dirs = "7.0.0"
 hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
 tokenizers = { version = "0.23.1", default-features = false, features = ["progressbar", "fancy-regex"] }
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
-fancy-regex = { version = "0.19.2", default-features = false, features = ["std", "unicode", "perf"] }
+fancy-regex = { version = "0.20.2", default-features = false, features = ["std", "unicode", "perf"] }
 globset = { version = "0.4.22", default-features = false }
 percent-encoding = "2.3.2"
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 regex = "1.13.2"
-jsonschema = { version = "0.65.0", default-features = false }
+jsonschema = { version = "0.66.1", default-features = false }
 rmcp = { version = "3.15.0", default-features = false, features = ["server", "transport-io", "elicitation", "skill-digest"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "fallible_uint"] }
 schemars = "1.2.3"
@@ -60,7 +59,7 @@ serde_json = { version = "1.0.150", features = ["float_roundtrip", "preserve_ord
 serde_norway = "0.9.42"
 sha2 = "0.11.3"
 toml = "1.0"
-ulid = "2"
+ulid = "3"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
 
 [workspace.dependencies.mif-retrieval-core]

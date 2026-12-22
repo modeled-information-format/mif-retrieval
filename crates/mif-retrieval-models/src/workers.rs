@@ -73,9 +73,9 @@ mod tests {
     #[test]
     fn one_failure_fails_the_whole() {
         let result = each(&[1, 2, 3], |n| match n {
-            2 => Err(ModelError::NoCacheDir),
+            2 => Err(ModelError::Config(String::new())),
             _ => Ok(*n),
         });
-        assert!(matches!(result, Err(ModelError::NoCacheDir)));
+        assert!(matches!(result, Err(ModelError::Config(_))));
     }
 }

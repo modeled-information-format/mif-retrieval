@@ -40,7 +40,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/pin-check.yml@f29366f7dbe223fcf14e8994483fec667faa3164
+      modeled-information-format/.github/.github/workflows/pin-check.yml@1ea131b22095a9543e314c5437c6f3b371e6a5b6
 
   # ---------------------------------------------------------------------------
   # The Rust gates. Each job runs one recipe of `just check`, with the command
@@ -129,7 +129,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install cargo-deny
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny
       - name: Run cargo-deny
@@ -167,4 +167,4 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@f29366f7dbe223fcf14e8994483fec667faa3164
+      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@1ea131b22095a9543e314c5437c6f3b371e6a5b6
