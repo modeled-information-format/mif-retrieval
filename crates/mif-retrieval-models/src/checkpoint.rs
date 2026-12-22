@@ -26,10 +26,13 @@ pub struct Checkpoint<'a> {
 }
 
 impl<'a> Checkpoint<'a> {
-    /// The files of `id`, in the cache folder that `mif-embed` uses too.
+    /// The files of `id`, in the cache folder that `mif-embed` uses too:
+    /// [`mif_core::Folders::models`].
     pub fn open(id: &'a ModelId) -> Result<Self, ModelError> {
-        let folder = dirs::cache_dir().ok_or(ModelError::NoCacheDir)?;
-        let cache = Cache::new(folder.join("mif").join("models"));
+        let folder = mif_core::Folders::load()
+            .and_then(|folders| folders.models())
+            .map_err(ModelError::NoCacheDir)?;
+        let cache = Cache::new(folder);
         // The models are public. Without this, a Hugging Face login saved on
         // the machine would be sent with every request.
         let api = ApiBuilder::from_cache(cache.clone())

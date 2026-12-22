@@ -523,8 +523,9 @@ one name have two indexes; the configuration names a folder and not a file for
 the same reason. A path in the configuration file that starts with `~` is in the
 home folder, and a relative one is relative to that
 file. A file that is named but missing is an error. Downloaded models are in
-the cache folder that `mif-embed` uses and that cannot be set:
-`$XDG_CACHE_HOME/mif/models` on Linux, `~/Library/Caches/mif/models` on macOS.
+the cache folder that `mif-embed` uses, `mif_core::Folders::models`:
+`$XDG_CACHE_HOME/mif/models`, by default `~/.cache/mif/models`, on every
+platform.
 
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
@@ -666,7 +667,7 @@ Qwen3 models. A passage's text is tokenized so that no marker in it, such as
 `<|im_end|>` or `<think>`, becomes one: a document must not write its own
 score.
 
-Models load from the Hugging Face cache under `dirs::cache_dir()/mif/models`,
+Models load from the Hugging Face cache under `mif_core::Folders::models`,
 as `mif-embed` does, at revisions pinned in `models.toml` as full commits; the
 loader checks each checkpoint's tensor names against what the candle model
 asks for (for example, gte-modernbert-base leaves out the `model.` prefix) and

@@ -9,6 +9,13 @@ No crate is on crates.io.
 
 ## [Unreleased]
 
+### Changed
+
+- The `mif-*` crates move from 0.15.0 to 0.17.0. Downloaded models are now
+  kept in `$XDG_CACHE_HOME/mif/models` (by default `~/.cache/mif/models`) on
+  every platform, the folder `mif-embed` 0.17 uses. On macOS, models already
+  in `~/Library/Caches/mif/models` are downloaded once more.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

@@ -9,9 +9,9 @@ pub enum ModelError {
     /// `models.toml` cannot be used.
     #[error("models.toml: {0}")]
     Config(String),
-    /// The platform has no cache folder to keep models in.
-    #[error("this platform reports no cache folder to keep models in")]
-    NoCacheDir,
+    /// The folder to keep models in is not known.
+    #[error("the folder to keep models in is not known: {0}")]
+    NoCacheDir(#[source] mif_core::FoldersError),
     /// A file is neither cached nor could be downloaded.
     #[error("cannot fetch '{file}' of {model}: {source}")]
     Fetch {
@@ -72,7 +72,7 @@ impl ToProblem for ModelError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
             Self::Config(_) => ("models-config", "Model configuration is not usable", 400),
-            Self::NoCacheDir => ("no-cache-dir", "No cache folder", 500),
+            Self::NoCacheDir(_) => ("no-cache-dir", "No cache folder", 500),
             Self::Fetch { .. } => ("model-fetch", "Model cannot be fetched", 503),
             Self::File { .. } | Self::TensorNames { .. } => {
                 ("model-files", "Model files are not usable", 500)

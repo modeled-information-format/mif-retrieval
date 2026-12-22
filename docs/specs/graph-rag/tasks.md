@@ -223,7 +223,7 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [x] 1.5 Implement the models
   - [x] 1.5.1 `Embedder` and `Reranker` traits, `models.toml` with pinned revisions, the cache under
-        `dirs::cache_dir()/mif/models`, and the tensor-name check at load
+        `mif_core::Folders::models`, and the tensor-name check at load
   - [x] 1.5.2 `MiniLm`, `GteModernBert` (pooling from `1_Pooling/config.json`), `Qwen3Reranker`
         (card prompt read once per question, yes/no softmax, markers in a passage read as
         text), and
