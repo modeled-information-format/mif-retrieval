@@ -1826,7 +1826,7 @@ dependencies = [
 name = "mif-retrieval-graph"
 version = "0.1.0"
 dependencies = [
- "fancy-regex 0.20.2",
+ "fancy-regex 0.21.0",
  "mif-problem",
  "mif-retrieval-core",
  "mif-retrieval-store",
