@@ -260,6 +260,50 @@ mod indexer {
         assert_eq!((build.updated, build.embedded), (1, 1));
     }
 
+    /// Rewrites every document of the bench as `change` gives it.
+    fn rewrite(bench: &Bench, change: impl Fn(&str) -> String) {
+        let mut files = vec![bench.path("")];
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else if path.extension().is_some_and(|e| e == "md") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                std::fs::write(&path, change(&text)).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn line_endings_and_a_byte_order_mark_change_nothing() {
+        let bench = Bench::new("line-endings");
+        let first = bench.update();
+        let same = |build: &Build| {
+            assert_eq!(build.documents, first.documents);
+            assert_eq!(
+                (build.added, build.updated, build.removed, build.embedded),
+                (0, 0, 0, 0)
+            );
+            assert_eq!(build.unchanged, first.documents);
+        };
+
+        // Every document, as a Windows checkout with `core.autocrlf` has it:
+        // all are still read, and none is taken for a changed one.
+        rewrite(&bench, |text| {
+            assert!(!text.contains('\r'));
+            text.replace('\n', "\r\n")
+        });
+        let build = bench.update();
+        same(&build);
+        assert_eq!(build.report, first.report);
+
+        // A byte order mark is reported as cleaned, and changes nothing else.
+        rewrite(&bench, |text| format!("\u{feff}{text}"));
+        let build = bench.update();
+        same(&build);
+        assert_eq!(build.report.skipped, first.report.skipped);
+        assert!(build.report.cleaned.len() >= first.documents);
+    }
+
     #[test]
     fn a_new_title_reaches_the_headers_that_name_it() {
         let bench = Bench::new("title");

@@ -92,7 +92,7 @@ Its acceptance, task 4.5, is the entry condition of the
 
 - [x] 0.2 Create the workspace skeleton
   - [x] 0.2.1 Root `Cargo.toml` with the nine crates of the Workspace table, workspace lints copied
-        from `mif-release`, `mif-*` dependencies at `0.17.0` from crates.io
+        from `mif-release`, `mif-*` dependencies at `0.18.1` from crates.io
   - [x] 0.2.2 `deny.toml` with `mif-rs`'s license allow list and crates.io as the only source;
         `clippy.toml`, `rustfmt.toml` from `mif-release`
   - [x] 0.2.3 `justfile` with `check`, `test`, `test-single NAME`, `lint`, `fmt-check`, `doc-build`,

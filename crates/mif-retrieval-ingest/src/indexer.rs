@@ -558,7 +558,11 @@ impl Indexer<'_> {
         report: &mut BuildReport,
     ) -> Result<Option<Draft>, IngestError> {
         let reading = self.reader.try_read(path, text, report)?;
-        let meta = self.extractor.extract(&reading, content_hash(text), report);
+        // The hash is of the text as it is read: without a byte order mark and
+        // with `\n` line endings. A checkout that differs only in those is the
+        // same document, and must not be embedded again.
+        let hash = content_hash(&mif_frontmatter::normalize_text(text));
+        let meta = self.extractor.extract(&reading, hash, report);
         Ok(meta.map(|meta| Draft {
             meta,
             from: From::File(Box::new(reading)),
