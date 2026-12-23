@@ -22,16 +22,15 @@ version = 2
 # Check for security advisories
 # All advisory types (vulnerability, unmaintained, unsound, notice, yanked) default to deny
 ignore = [
-    # `paste` (compile-time-only proc-macro, no runtime attack surface) is an
-    # unmaintained transitive dependency of `gemm` (candle-core's matmul
-    # backend); gemm 0.19.0 is its latest release and still depends on it, so
-    # there is no upgrade path from within this workspace.
-    "RUSTSEC-2024-0436",
+    # RUSTSEC-2024-0436 (`paste`, unmaintained) is not listed: cargo-deny
+    # reports an unmaintained crate only when the workspace depends on it
+    # directly, and `paste` comes in through `gemm`. osv-scanner.toml still
+    # ignores it, because osv-scanner reports it.
     # `chrono` is flagged unmaintained with no fixed release ("all versions
     # are affected"); this is a maintenance notice, not a vulnerability. This
     # workspace uses it directly for dates, in the core, store, pipeline and
     # eval crates. Moving to another date crate is the way out and has not
-    # been done. osv-scanner.toml ignores the same two.
+    # been done. osv-scanner.toml ignores it too.
     "RUSTSEC-2026-0543",
 ]
 
