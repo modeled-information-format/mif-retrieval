@@ -49,7 +49,7 @@ pub struct Embedded {
 
 /// What splits and embeds: its version decides the passages and the model. A
 /// test holds this to the version in `Cargo.lock`.
-pub const EMBEDDER: &str = "mif-embed 0.17.0";
+pub const EMBEDDER: &str = "mif-embed 0.18.1";
 
 /// The first line of a cache file. The vectors follow it as little-endian
 /// `f32`: one for each passage, then one for each question.

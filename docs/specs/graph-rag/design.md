@@ -34,7 +34,7 @@ citations:
   - '@type': Citation
     citationType: repository
     citationRole: source
-    title: mif-rs 0.17.0 workspace (mif-store, mif-embed, mif-mcp, mif-ontology, mif-rh)
+    title: mif-rs 0.18.1 workspace (mif-store, mif-embed, mif-mcp, mif-ontology, mif-rh)
     url: https://github.com/modeled-information-format/mif-rs
   - '@type': Citation
     citationType: repository
@@ -1691,7 +1691,7 @@ following its guide `docs/how-to/write-a-loader.md`: generic over a transport
 (D28). Until the `mif-retrieval` crates are on crates.io, it depends on
 `mif-retrieval-ingest` and `mif-retrieval-store` by path on the local
 checkout, so it runs locally and is not merged (Requirement 17.4). Both
-repositories use the same `mif-rs` version (0.17.0); the branch runs
+repositories use the same `mif-rs` version (0.18.1); the branch runs
 `mif-release`'s own `just check`, including `cargo deny`.
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)

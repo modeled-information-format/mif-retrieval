@@ -25,13 +25,13 @@ homepage = "https://mif-spec.dev"
 # resolution, validation, passage splitting, and problem details come from
 # these and are never reimplemented here (Requirement 20.2). Released versions
 # from crates.io only; no git or path dependencies on mif-rs.
-mif-core = "0.17.0"
-mif-embed = "0.17.0"
-mif-frontmatter = "0.17.0"
-mif-ontology = "0.17.0"
-mif-problem = "0.17.0"
-mif-schema = "0.17.0"
-mif-store = "0.17.0"
+mif-core = "0.18.1"
+mif-embed = "0.18.1"
+mif-frontmatter = "0.18.1"
+mif-ontology = "0.18.1"
+mif-problem = "0.18.1"
+mif-schema = "0.18.1"
+mif-store = "0.18.1"
 
 # The versions and features that mif-embed uses, so there is one copy of each.
 candle-core = "0.11.1"
@@ -42,7 +42,7 @@ tokenizers = { version = "0.23.1", default-features = false, features = ["progre
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
-fancy-regex = { version = "0.20.2", default-features = false, features = ["std", "unicode", "perf"] }
+fancy-regex = { version = "0.21.0", default-features = false, features = ["std", "unicode", "perf"] }
 globset = { version = "0.4.22", default-features = false }
 percent-encoding = "2.3.2"
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
