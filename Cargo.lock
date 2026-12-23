@@ -1841,6 +1841,7 @@ version = "0.1.0"
 dependencies = [
  "globset",
  "mif-embed",
+ "mif-frontmatter",
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",

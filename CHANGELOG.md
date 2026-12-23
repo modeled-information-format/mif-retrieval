@@ -11,10 +11,15 @@ No crate is on crates.io.
 
 ### Changed
 
-- The `mif-*` crates move from 0.17.0 to 0.18.1. `mif-frontmatter` 0.18.1
-  reads a markdown document saved with Windows line endings; nothing this
-  workspace calls changed. The fixture's cached vectors name `mif-embed`
-  0.18.1; the vectors themselves are the same.
+- The `mif-*` crates move from 0.17.0 to 0.18.1. A document saved with Windows
+  (`\r\n`) line endings, or with a byte order mark, is now indexed: with 0.17
+  it was skipped as having no frontmatter, which a Windows checkout with
+  `core.autocrlf=true` gave for every document. The next `mif-retrieval index`
+  run on such a bundle adds them. A document's content hash is of its text
+  without the byte order mark and with `\n` line endings, so a checkout that
+  differs only in those is not embedded again; the hash of every document that
+  was indexable before is unchanged. The fixture's cached vectors name
+  `mif-embed` 0.18.1; the vectors themselves are the same.
 - `fancy-regex` moves from 0.20.2 to 0.21.0, the version `jsonschema` 0.66 uses.
 - The `mif-*` crates move from 0.15.0 to 0.17.0. Downloaded models are now
   kept in `$XDG_CACHE_HOME/mif/models` (by default `~/.cache/mif/models`) on
