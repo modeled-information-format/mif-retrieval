@@ -11,6 +11,9 @@ No crate is on crates.io.
 
 ### Changed
 
+- `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code
+  changed for either. `rusqlite` stays at 0.43: `mif-store` 0.18.1 uses 0.43, and
+  only one version of SQLite can be linked.
 - The `mif-*` crates move from 0.17.0 to 0.18.1. A document saved with Windows
   (`\r\n`) line endings, or with a byte order mark, is now indexed: with 0.17
   it was skipped as having no frontmatter, which a Windows checkout with
