@@ -537,7 +537,7 @@ rest on something that runs.
    output, answer the held-out gold set through an MCP client, and write the
    run report.
 2. WHEN the concept acceptance runs against the pinned `design-patterns-for-ai`
-   commit, the run SHALL index the bundle directly, answer the held-out gold
+   commit, the run SHALL index the vault directly, answer the held-out gold
    set through an MCP client, and pass every gate the design marks active.
 3. The run SHALL need no network access other than downloading pinned models
    and the pinned corpus, and SHALL use no cloud service.

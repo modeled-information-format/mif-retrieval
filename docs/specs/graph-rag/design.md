@@ -131,7 +131,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D10 | No reranking unless it is configured. `rerank_candidates` is 0 (the default), 10, or 20; `reranker` is `cross-encoder/ms-marco-MiniLM-L-6-v2` (its default) or `Qwen/Qwen3-Reranker-0.6B`. Until 2026-12-16 phase 1 was to adopt the pair with the best single-hop recall@10 within 800 ms; see "Reranker choice". Phase 3 measures again, with the graph's candidates | Owner (2026-12-16) |
 | D11 | Exponential decay is computed as `2^(-t/halfLife)`, a true half-life, matching the plugin and `mnemonic`; proposed to the specification as an ADR | Owner |
 | D12 | Graph algorithms use `petgraph` for structure; PPR is written in this repository, not taken from `graphops` | Owner |
-| D13 | Gold set: the organization's `design-patterns-for-ai` bundle, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite. Extended by D33 | Owner |
+| D13 | Gold set: the organization's `design-patterns-for-ai` vault, pinned by commit in `eval/gold.lock` and read from a sibling checkout, plus a small invented fixture corpus committed here for the fast suite. Extended by D33 | Owner |
 | D14 | The starting gate thresholds are binding exit gates | Owner |
 | D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 20 minutes per 10,000 documents (10 until 2026-12-16, which no model met) | Owner (2026-12-16) |
 | D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
@@ -145,36 +145,36 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D27 | The working concept (this spec set) runs and passes its acceptance on one machine before any scale work starts | Owner |
 | D28 | Until the `mif-retrieval` crates are published, the `retrieval-index` loader lives on a `mif-release` branch built against the local `mif-retrieval` checkout | Derived from D27 and `mif-release`'s crates.io-only dependency rule |
 | D32 | Until the concept acceptance is recorded, everything stays on the owner's machine: this repository has no Git remote and no GitHub repository, branches of `MIF` and `mif-release` stay local, and nothing is pushed, opened as an issue or pull request, or published. Gates run through `just check` and `just eval-full`; CI, the `ci` GitHub App, and scheduled jobs move to the scale set | Owner |
-| D33 | A third gold corpus, the invented proving bundle under `fixtures/proving/`, supplies what the pinned bundle lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned bundle has no temporal question, so the phase 3 decision on temporal questions is made on the proving bundle; D34 decides multi-hop questions; every other decision needs the pinned bundle, and the proving bundle is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
-| D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned bundle and the proving bundle, and also requires that the graph arm does not score below arm 4 on the pinned bundle alone. The pinned bundle has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
+| D33 | A third gold corpus, the invented proving vault under `fixtures/proving/`, supplies what the pinned vault lacks: edges that change over time, dated versions, expiring and not-yet-valid documents. The pinned vault has no temporal question, so the phase 3 decision on temporal questions is made on the proving vault; D34 decides multi-hop questions; every other decision needs the pinned vault, and the proving vault is reported beside it | Owner asked for a test knowledge base (2026-12-16); which corpus decides what is derived |
+| D34 | The phase 3 decision on multi-hop questions pools the held-out questions of the pinned vault and the proving vault, and also requires that the graph arm does not score below arm 4 on the pinned vault alone. The pinned vault has about 35 such questions, too few to show a 5-point gain | Owner (2026-12-16) |
 | D35 | Structured JSON logs on standard error from phase 1, built from a fixed set of fields, with no query or document text at any level; events from libraries are dropped | Owner (dropping library events derived from review) |
 | D39 | The creator of an index governs personal data in it: `pii.check` is `off`, `report`, or `block` per index, and `off` by default. Only `block` keeps a document out | Owner (2026-12-16) |
-| D41 | Phase 1 is accepted although its upgrade gate failed on certainty: single-hop recall@10 rose by 2.1 points on `design-patterns-for-ai`, 8 questions better and 3 worse of 120, p = 0.113 where the gate asks for p < 0.05. On the proving bundle it rose by 1.2 points, p = 0.015, all of it on questions for which the arm of phase 0, which knows no scopes, had returned forbidden documents: on the other 257 it did not change (29 better, 19 worse). The gate itself stays as written | Owner, 2026-12-16 |
-| D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving bundle were recorded again | Owner, 2026-12-16 |
+| D41 | Phase 1 is accepted although its upgrade gate failed on certainty: single-hop recall@10 rose by 2.1 points on `design-patterns-for-ai`, 8 questions better and 3 worse of 120, p = 0.113 where the gate asks for p < 0.05. On the proving vault it rose by 1.2 points, p = 0.015, all of it on questions for which the arm of phase 0, which knows no scopes, had returned forbidden documents: on the other 257 it did not change (29 better, 19 worse). The gate itself stays as written | Owner, 2026-12-16 |
+| D42 | A question about a day is scored only on the gold documents that held on it. It may name one that did not, which a search for that day must leave out. The baselines of the fixture and the proving vault were recorded again | Owner, 2026-12-16 |
 | D43 | The server uses the whole protocol, not only tools. Of what revision 2026-07-28 deprecates (sampling, roots, protocol logging, the HTTP+SSE transport), it uses nothing: new servers are told not to, and each can be removed from 2027-07-28 | Owner, 2026-12-17 |
 | D44 | Of the official extensions the server has Skills, Apps, and Events. Tasks is left out: no call takes long enough | Owner, 2026-12-17 |
-| D45 | The baseline of the proving bundle is recorded again. On dated questions the share of the context that is evidence fell by 0.008, because a result now gives its whole section; over all questions the context holds more of the evidence, 0.888 from 0.848. It now holds every arm, where it held the four of phase 1. The other baselines stay | Owner, 2026-12-17 |
+| D45 | The baseline of the proving vault is recorded again. On dated questions the share of the context that is evidence fell by 0.008, because a result now gives its whole section; over all questions the context holds more of the evidence, 0.888 from 0.848. It now holds every arm, where it held the four of phase 1. The other baselines stay | Owner, 2026-12-17 |
 | D46 | The concept is not accepted yet. How it recognizes questions without an answer is improved first, and then tested with newly written questions | Owner, 2026-12-17 |
-| D47 | The sealed test of D46 has 240 questions, half without an answer, and is run once. In each of the three bundles at least 80% of the questions without an answer must be recognized, and at most 2% of the others doubted | Owner, 2026-12-17 |
+| D47 | The sealed test of D46 has 240 questions, half without an answer, and is run once. In each of the three vaults at least 80% of the questions without an answer must be recognized, and at most 2% of the others doubted | Owner, 2026-12-17 |
 | D48 | Support has three values. Where it cannot be told which relationship a question means, the answer says that this was not checked, instead of calling the question supported. That does not count as recognizing a question without an answer | Owner, 2026-12-17 |
 | D49 | The creator of an index may list more wordings for its relationship types. There are none by default, and the sealed test runs without any | Owner, 2026-12-17 |
-| D50 | The sealed test of D46 failed: 70%, 97.5%, and 90% recognized, and 0%, 2.5%, and 0% doubted. The rule is to take account of which way round a relationship is asked for and of the kind of document asked for, and is then tested once more with new questions. The mark of D47 stays, with at least 100 questions that have an answer in each bundle | Owner, 2026-12-17 |
-| D51 | The sealed test keeps its three bundles and the mark of D47. The results on `design-patterns-for-ai`, which is the only real bundle of the three, are the compelling ones, and reports give them first; the other two are invented | Owner, 2026-12-17 |
+| D50 | The sealed test of D46 failed: 70%, 97.5%, and 90% recognized, and 0%, 2.5%, and 0% doubted. The rule is to take account of which way round a relationship is asked for and of the kind of document asked for, and is then tested once more with new questions. The mark of D47 stays, with at least 100 questions that have an answer in each vault | Owner, 2026-12-17 |
+| D51 | The sealed test keeps its three vaults and the mark of D47. The results on `design-patterns-for-ai`, which is the only real vault of the three, are the compelling ones, and reports give them first; the other two are invented | Owner, 2026-12-17 |
 | D52 | In automatic mode, what is related to a document that the question names, and of the kind that it asks for, comes first. | Owner, 2026-12-17 |
 | D53 | The relationship that a question states is the signal, the kind only refines, and what a type means comes from the bundle's ontologies. Kept for what three sets of new questions showed: with exact titles on the EA kit a right note is in the first ten for 84 of 85 questions, where it was 71. It does nothing dependable for loose titles | Owner, 2026-12-17 (kept after D54 and D55 failed) |
 | D54 | Not adopted: matching the question with each relationship as a statement, beside the passages. It failed its rule on new questions (`eval/reports/relationship-statements.md`) | Owner, 2026-12-17 |
 | D55 | Not adopted: credit for two relationships at once, each by its part of the question. It passed on design-patterns and failed on the EA kit, where its gain on known questions did not repeat | Owner, 2026-12-17 |
 | D56 | An answer never cuts text. What does not fit goes on at `next_offset`, and the pages put together are the whole. The owner asked for whole documents in context, then for pages, and called cut text repulsive. The three baselines are recorded again: with whole sections and pages of 8,000 tokens less of a page is evidence and more of the evidence is in it (`eval/reports/whole-text.md`) | Owner, 2026-12-17 |
 | D57 | A search result shows the block that the passage it found is from, in whole lines, and a short section whole; the section and the document are read on request. Passages alone would be cut text: they are cut by size, and many start within a table or a sentence. Whole sections left room for few results | Owner, 2026-12-17 |
-| D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's bundle (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
+| D58 | A tenth tool, `trace_impact`, answers the impact question with what other documents say of one document: conflicts first, then possible conflicts in documents that do not link it, then what its dependents state. It is not in the plugin. Search by meaning was tried for the documents that do not link and did not find the one known case in the owner's vault (not among 50 results for the rule's statement, nor among 30 for any of its 70 sentences); the document's own terms with a word of trouble did | Owner, 2026-12-17 ("Yes, build this") |
 | D59 | An eleventh tool, `find_gaps`, answers the gaps question over all documents: relationships declared from one side only, targets that no document has, and documents without a relationship that is usual for their entity type. The rules are learned from the documents and stated with their numbers; none is written into the tool | Owner, 2026-12-17 (the four question kinds; "Merge and go on") |
-| D60 | `list_changes` also lists the documents that were created in the period (`created`) and those created before it and last changed in it (`modified`, at the instant of the last change), and counts the changes by kind and by entity type. `kinds` narrows the list; without it every kind is listed, which is more than the plugin's `changesBetween` lists. A bundle whose documents are edited in place and seldom superseded had almost nothing to say of a period before this. The index holds one version of a document, so it does not say what changed in one | Owner, 2026-12-17 (the four question kinds; change over time) |
+| D60 | `list_changes` also lists the documents that were created in the period (`created`) and those created before it and last changed in it (`modified`, at the instant of the last change), and counts the changes by kind and by entity type. `kinds` narrows the list; without it every kind is listed, which is more than the plugin's `changesBetween` lists. A vault whose documents are edited in place and seldom superseded had almost nothing to say of a period before this. The index holds one version of a document, so it does not say what changed in one | Owner, 2026-12-17 (the four question kinds; change over time) |
 | D61 | `find_path` lists the shortest paths through documents that hold before those through episodic ones (a meeting that two documents were both mentioned in joins them less than a rule that binds both), takes `from` and `to` by identifier, path, or title, and with `include_text` gives the line where each link is written and the lines that are about both documents (`Graph::together`): those of each that are about the other, then those of other documents that are about both, where a line is about a document as in D58, so that two documents with no relationship and no link between them are still connected by what is written. In the other of the two, a title of one word of four letters or more names a document too; a line of another document must cite or name one of the two at least; a line that only lists or echoes one of them is `lists` and comes last. Those lines have pages of their own (`lines_limit` 10, max 100; `lines_offset`). Among shortest paths, a document with fewer relationships comes first. The plugin orders by title alone and takes identifiers only | Owner, 2026-12-17 (the four question kinds; connections; "ranking is important") |
 | D62 | The four graph questions are commands of `mif-retrieval`: `impact`, `connect`, `changes`, and `gaps`. Each calls the server's tool through the same `Engine` and writes the answer whole, in pages, for a person or as JSON | Owner, 2026-12-17 ("merge, reinstall locally, and go on", after the note that the tools ran only through the server) |
 | D63 | A search says which tool answers more of the question, in `better_asked`: each entry is a tool, its arguments as far as the question gives them, and what it answers. `find_path` with `include_text` when the question has the whole titles of two documents, `trace_impact` for each of the first two documents it names, and `list_changes` when the route is temporal or the question has a date (as `since`). A title of several words is found whatever its case, a title of one word of four characters or more as it is written, the longest of those that share a place. A title without a letter, such as a date, names nothing, and a date written in full in the question is a date that it has. Only on the first page, and not for `similar_to`. There is no command or tool that reads a question and runs another: the client chooses, and a list of phrases would be brittle | Owner, 2026-12-17 ("Search points to the tool") |
 | D64 | A search gives no verdict on whether the documents answer the question: `supported` and `reason` leave its answer, and `untrusted.question` states what is declared of the documents that the question names and between them. The served gate "questions without an answer said to have none, at least 0.8, and at most 0.02 of the others" is replaced by two: the facts are of at least 0.8 of the documents that a question names, and they show every gold relationship of those documents. How many questions without an answer the facts expose is reported without a threshold. The harness's abstention metric and the log's `abstained` outcome stay as they are | Owner, 2026-12-17 ("State facts, not a verdict") |
 | D65 | The facts of D64 are also of the documents that the search itself linked the question to, so that a name in another case, or an alias, gets facts: `Found::links` carries them out of the pipeline, and `matched` says how each document was found. `better_asked` (D63) names tools for those matched by `title` or `name`, never for one that is only `alike`. A document that the question describes without a name of it is still not found | Owner, 2026-12-18 ("Yes" to working on loose names next) |
-| D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own bundle, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
+| D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
 
@@ -1183,11 +1183,11 @@ numbers are of the second:
 | --- | --- | --- | --- | --- | --- |
 | Multi-hop | 5, `neighbors` | +0.169 | 26, 0 | < 0.0001 | Yes |
 | Multi-hop | 6, `graph` | +0.123 | 19, 0 | < 0.0001 | Yes |
-| Multi-hop | 7, `graph-only` | +0.474 | 81, 8 | < 0.0001 | No: -0.111 on the pinned bundle |
+| Multi-hop | 7, `graph-only` | +0.474 | 81, 8 | < 0.0001 | No: -0.111 on the pinned vault |
 | Temporal | 5, `neighbors` | +0.196 | 19, 1 | 0.0001 | Yes |
 | Temporal | 6, `graph` | +0.109 | 10, 0 | 0.0029 | Yes |
 | Temporal | 7, `graph-only` | +0.391 | 36, 0 | < 0.0001 | Yes |
-| Aggregate | 5, `neighbors` | +0.071 | 10, 1 | 0.0059 | No: -0.003 on the pinned bundle |
+| Aggregate | 5, `neighbors` | +0.071 | 10, 1 | 0.0059 | No: -0.003 on the pinned vault |
 | Aggregate | 6, `graph` | +0.083 | 10, 0 | 0.0029 | Yes |
 | Aggregate | 7, `graph-only` | +0.084 | 11, 0 | 0.0020 | Yes |
 
@@ -1261,7 +1261,7 @@ is counted in parts.
 
 - A result shows whole lines, and `shows` says which (D57):
   - `section`: its whole section (through the `sections` table), where that has
-    at most 2,600 characters, as nine sections in ten of the owner's bundle do.
+    at most 2,600 characters, as nine sections in ten of the owner's vault do.
   - `block`: of a longer section, the block that the passage is from: the
     lines around it up to the blank lines, which is its paragraph, list, or
     table. Of a block of more than 2,600 characters, only the lines that the
@@ -1272,7 +1272,7 @@ is counted in parts.
   With `block` and `passage`, `section` says where in the document the section
   starts (`offset`) and how long it is (`chars`), for `get_concept` to read it.
 - A passage is the model's unit, not the reader's: it is cut by size, and in
-  the owner's bundle 3,095 passages start within a table, below its head. The
+  the owner's vault 3,095 passages start within a table, below its head. The
   lines that a passage is from are found by their letters and digits, without
   the addresses of links, which a passage does not have: the run of lines with
   the most of it, where a line of fewer than 12 between two of them belongs.
@@ -1851,7 +1851,7 @@ data; their scores are reported and never used to adopt a stage.
 | Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
 | What the router does (`auto`) | No question type more than 1 point below arm 4 | Every `just check` | Phase 3 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
-| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned and proving bundles pooled, and is not below arm 4 on the pinned bundle (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
+| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned vault and the proving bundle pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
 | Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
 | Abstention accuracy, of `auto` | At least 0.8, with at most 2% of the questions that have an answer refused | Every full run | Phase 3 |
@@ -1868,9 +1868,9 @@ nine comparisons):
 
 | Questions | Metric | all-MiniLM-L6-v2 | gte-modernbert-base | Better, worse | p |
 | --- | --- | --- | --- | --- | --- |
-| Bundle, single-hop (120) | recall@10 | 0.929 | 0.954 | 10, 4 | 0.18 |
-| Bundle, multi-hop (101) | all-evidence-recall@10 | 0.396 | 0.426 | 10, 7 | 0.63 |
-| Bundle, aggregate (75) | recall@50 | 0.892 | 0.945 | 14, 3 | 0.013 |
+| Vault, single-hop (120) | recall@10 | 0.929 | 0.954 | 10, 4 | 0.18 |
+| Vault, multi-hop (101) | all-evidence-recall@10 | 0.396 | 0.426 | 10, 7 | 0.63 |
+| Vault, aggregate (75) | recall@50 | 0.892 | 0.945 | 14, 3 | 0.013 |
 | Proving, single-hop (300) | recall@10 | 0.778 | 0.777 | 10, 11 | 1.00 |
 | Proving, multi-hop (364) | all-evidence-recall@10 | 0.027 | 0.019 | 4, 7 | 0.55 |
 | Proving, aggregate (67) | recall@50 | 0.622 | 0.647 | 11, 5 | 0.21 |
@@ -1878,7 +1878,7 @@ nine comparisons):
 | MultiHop-RAG, multi-hop (100) | all-evidence-recall@10 | 0.610 | 0.690 | 10, 2 | 0.039 |
 | MultiHop-RAG, temporal (50) | all-evidence-recall@10 | 0.700 | 0.660 | 1, 3 | 0.63 |
 
-None stays significant after the correction. Building the bundle's index takes
+None stays significant after the correction. Building the vault's index takes
 93 s per 1,000 documents with the small model and 546 s with the other.
 
 **Reranker choice** (D10). Both rerankers were measured on hybrid search with
@@ -1886,14 +1886,14 @@ the default embedder, against the same search without one. Each cell holds the
 score with the reranker and, in brackets, how many questions got better and
 worse.
 
-| Reranker, candidates | Bundle, single-hop recall@10 (0.929 without) | Bundle, multi-hop all-evidence-recall@10 (0.396) | MultiHop-RAG, multi-hop (0.610) | MultiHop-RAG, temporal (0.700) |
+| Reranker, candidates | Vault, single-hop recall@10 (0.929 without) | Vault, multi-hop all-evidence-recall@10 (0.396) | MultiHop-RAG, multi-hop (0.610) | MultiHop-RAG, temporal (0.700) |
 |---|---|---|---|---|
 | MiniLM, 20 | 0.904 (6, 12) | 0.396 (10, 10) | 0.450 (6, 22) | 0.580 (3, 9) |
 | MiniLM, 50 | 0.896 (7, 15) | 0.356 (9, 13) | 0.390 (7, 29) | 0.500 (4, 14) |
 | Qwen3, 20 | 0.896 (5, 12) | 0.317 (8, 16) | 0.720 (14, 3) | 0.700 (4, 4) |
 
 With 10 candidates recall@10 cannot change, since only the order of the ten
-does. On the bundle's single-hop questions that order did not get better: the
+does. On the vault's single-hop questions that order did not get better: the
 mean reciprocal rank went from 0.943 to 0.939 with MiniLM and to 0.780 with
 Qwen3. Qwen3 takes 1.3 to 1.8 s for 10 candidates and 2.6 to 2.9 s for 20, over
 the 800 ms budget, so a search that uses it misses that budget by choice; the

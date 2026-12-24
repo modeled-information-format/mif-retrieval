@@ -15,7 +15,8 @@ No crate is on crates.io.
   site takes the canonical `mif-brand.css` with a lock file beside it, and is
   built with Astro 7.5.3 and Starlight 0.43.4; `.editorconfig`,
   `.markdownlint.json`, and the `style-gate` workflow are added; and the
-  documentation says "bundle" where it said "vault".
+  documentation says "bundle" where it said "vault" of a set of MIF documents
+  that is not an Obsidian vault. The decision log is unchanged.
 - `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code
   changed for either. `rusqlite` stays at 0.43: `mif-store` 0.18.1 uses 0.43, and
   only one version of SQLite can be linked.

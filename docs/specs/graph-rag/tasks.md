@@ -137,7 +137,7 @@ Its acceptance, task 4.5, is the entry condition of the
         by the owner on 2026-12-18 as it is: the owner accepted the set as a whole, when asked,
         and did not review each item. The records were committed on 2026-12-16._
   - [x] 0.4.6 Build the invented proving bundle (`fixtures/proving/build.py`) with the temporal
-        properties the pinned bundle lacks, validate it, and generate `eval/gold/proving.jsonl`
+        properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
         with at least 80 held-out temporal questions
   - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
@@ -459,7 +459,8 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
-      (temporal questions on the proving bundle, D33; multi-hop on both bundles pooled, D34) it
+      (temporal questions on the proving bundle, D33; multi-hop on the pinned vault and the
+      proving bundle pooled, D34) it
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
