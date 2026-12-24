@@ -61,5 +61,5 @@ Commit the two pages with the change.
 ## How it is published
 
 `.github/workflows/deploy.yml` builds the site on every push to `main` and
-publishes it to GitHub Pages. On a pull request that touches `docs/` or
-`site/` it builds and checks the links, and publishes nothing.
+publishes it to GitHub Pages. On every pull request to `main` it builds the
+site and checks the links, and publishes nothing.

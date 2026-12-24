@@ -52,7 +52,7 @@ claim checks. The Markdown documents stay the only source of truth: every
 index is derived and rebuilds from them.
 
 This spec set is the **working concept**: the whole use case running locally
-on one machine. A vault, or a mif-release release of it, is indexed; the index
+on one machine. A bundle, or a mif-release release of it, is indexed; the index
 is served to an agent over the Model Context Protocol (MCP) on standard input
 and output; and the evaluation harness shows, on the owner's own documents,
 where the graph stages beat the hybrid baseline. Serving teams and
@@ -81,7 +81,7 @@ Terms used throughout:
 
 ### 1. Build the index from MIF documents
 
-**User Story:** As a vault maintainer, I want one command to build a retrieval
+**User Story:** As a bundle maintainer, I want one command to build a retrieval
 index from my MIF documents, so that agents can query everything the
 documents declare, not only their text.
 
@@ -124,7 +124,7 @@ documents declare, not only their text.
 
 ### 2. Keep the index current incrementally
 
-**User Story:** As a vault maintainer, I want changes re-indexed without a full
+**User Story:** As a bundle maintainer, I want changes re-indexed without a full
 rebuild, so that the index stays current at low cost.
 
 **Acceptance Criteria:**
@@ -532,7 +532,7 @@ rest on something that runs.
 **Acceptance Criteria:**
 
 1. WHEN the concept acceptance runs on one machine, the run SHALL build and
-   verify a mif-release release of the fixture vault, load it with the
+   verify a mif-release release of the fixture bundle, load it with the
    `retrieval-index` loader, serve the index over MCP on standard input and
    output, answer the held-out gold set through an MCP client, and write the
    run report.

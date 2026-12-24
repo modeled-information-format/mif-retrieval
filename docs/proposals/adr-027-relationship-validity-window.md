@@ -6,7 +6,7 @@ description: 'A proposal to the MIF specification: let a relationship say when i
 # Proposal: Validity of a Relationship, in its `metadata`
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
-`adr/ADR-027-relationship-validity-window.md`.
+`docs/adr/ADR-027-relationship-validity-window.md`.
 
 ## Problem
 

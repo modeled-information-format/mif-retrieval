@@ -6,7 +6,7 @@ description: 'A proposal to the MIF specification: give exponential decay one fo
 # Proposal: One Formula for Exponential Decay
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
-`adr/ADR-026-one-decay-formula.md`.
+`docs/adr/ADR-026-one-decay-formula.md`.
 
 ## Problem
 
