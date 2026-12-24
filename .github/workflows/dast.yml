@@ -104,7 +104,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-zap.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-zap.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       target: ${{ inputs.target }}
       fail-action: false
@@ -118,7 +118,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       subject-name: ${{ needs.subject.outputs.subject-name }}
       subject-digest: ${{ needs.subject.outputs.subject-digest }}

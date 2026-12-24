@@ -42,7 +42,7 @@ jobs:
       actions: read
       packages: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       languages: actions
       build-mode: none
@@ -58,7 +58,7 @@ jobs:
       security-events: write
       pull-requests: write
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       fail-on-severity: high
 
@@ -73,7 +73,7 @@ jobs:
       contents: read
       actions: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       publish-results: false
     secrets:
@@ -92,6 +92,6 @@ jobs:
       actions: read
       packages: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       scan-iac: true

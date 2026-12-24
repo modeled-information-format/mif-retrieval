@@ -331,7 +331,7 @@ jobs:
       actions: read
       packages: read   # reusable's analyze job declares it (CodeQL pkg resolution)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       languages: rust
       build-mode: none
@@ -345,7 +345,7 @@ jobs:
       security-events: write
       pull-requests: write   # reusable's (skipped) dependency-review job declares it
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       fail-on-severity: high
       scan-args: |-
@@ -360,7 +360,7 @@ jobs:
       actions: read
       packages: read   # reusable's (skipped) image job declares it
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       scan-iac: true
 
@@ -374,7 +374,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       subject-name: ${{ needs.source.outputs.subject-name }}
       subject-digest: ${{ needs.source.outputs.subject-digest }}
@@ -392,7 +392,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       subject-name: ${{ needs.source.outputs.subject-name }}
       subject-digest: ${{ needs.source.outputs.subject-digest }}
@@ -410,7 +410,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       subject-name: ${{ needs.source.outputs.subject-name }}
       subject-digest: ${{ needs.source.outputs.subject-digest }}
@@ -431,7 +431,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-vex.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
+      modeled-information-format/.github/.github/workflows/reusable-vex.yml@398942979baafb84b4f8322590f455b015fab374
     with:
       subject-name: ${{ needs.source.outputs.subject-name }}
       subject-digest: ${{ needs.source.outputs.subject-digest }}
