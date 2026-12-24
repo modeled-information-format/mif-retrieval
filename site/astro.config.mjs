@@ -8,8 +8,8 @@ import astroMermaid from "astro-mermaid";
 import remarkRepoLinks from "./src/plugins/remark-repo-links.mjs";
 
 // mif-retrieval documentation site: Astro + Starlight, modeled on the sites of
-// mif-rs and the mif-docs plugin (the same llms.txt, Mermaid, and mif-brand
-// wiring, at the same Astro 7 / Starlight 0.41 majors). Deployed to project
+// mif-rs and mif-docs (the same llms.txt, Mermaid, and mif-brand wiring, at
+// the Astro and Starlight versions the org style guide pins). Deployed to project
 // Pages at /mif-retrieval. The repository's docs/ tree is the content, read
 // through the src/content/docs link.
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -91,9 +91,8 @@ export default defineConfig({
             { label: "Ecosystem docs", link: "https://modeled-information-format.github.io/docs/" },
             { label: "mif-rs", link: "https://modeled-information-format.github.io/mif-rs/" },
             { label: "mif-release", link: "https://modeled-information-format.github.io/mif-release/" },
-            { label: "mif-docs plugin", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
+            { label: "mif-docs", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
             { label: "Ontology corpus", link: "https://modeled-information-format.github.io/ontologies/" },
-            { label: "Research harness", link: "https://modeled-information-format.github.io/research-harness-template/" },
             { label: "Plugin marketplace", link: "https://modeled-information-format.github.io/claude-code-plugins/" },
             { label: "Structured MADR", link: "https://smadr.dev/" },
             { label: "Specification (mif-spec.dev)", link: "https://mif-spec.dev/" },

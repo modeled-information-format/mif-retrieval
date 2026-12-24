@@ -1,7 +1,7 @@
 ---
 diataxis_type: tutorial
 title: Run the concept
-description: Release an invented vault, load the release into an index, and ask it questions, as a person and as an agent does.
+description: Release an invented bundle, load the release into an index, and ask it questions, as a person and as an agent does.
 ---
 
 # Run the concept
@@ -34,23 +34,23 @@ mif-retrieval --version
 
 The last command prints the program's name and version.
 
-## 2. Make the vault
+## 2. Make the bundle
 
 ```sh
 mkdir concept
 cd concept
-python3 ../mif-retrieval/fixtures/release/build.py vault
-ls vault
+python3 ../mif-retrieval/fixtures/release/build.py bundle
+ls bundle
 ```
 
 You now see the folders `_shared`, `board`, and `growers`. Open
-`vault/_shared/practices/wet-fermentation.md` in an editor. Above its text it
+`bundle/_shared/practices/wet-fermentation.md` in an editor. Above its text it
 lists relationships to other notes, each with a type, such as `conflicts-with`.
 
 ## 3. Check it and release it
 
 ```sh
-cd vault
+cd bundle
 mif-release check
 ```
 
@@ -86,7 +86,7 @@ relationship types are:
 cat > loader.yaml <<'YAML'
 index: index.db
 scopes: ../mif-retrieval/fixtures/scopes.toml
-definitions: vault
+definitions: bundle
 YAML
 ```
 
@@ -178,12 +178,12 @@ relationship `conflicts-with` from one to the other.
 
 ## What you did
 
-You released a vault, loaded the release into an index, and had the index answer
+You released a bundle, loaded the release into an index, and had the index answer
 a question, decline another, look back in time, and answer an agent's request.
 To start over, delete the folder `concept`.
 
 `just acceptance` does the same and then measures it: it asks every held-out
-question of two vaults and writes a report. What it needs is at the top of
+question of two bundles and writes a report. What it needs is at the top of
 [`eval/acceptance/run.sh`](../../eval/acceptance/run.sh).
 
 From here:

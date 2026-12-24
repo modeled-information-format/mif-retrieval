@@ -136,8 +136,8 @@ Its acceptance, task 4.5, is the entry condition of the
         carries a reviewer or a time, so that the owner reviewed each item is not shown. Closed
         by the owner on 2026-12-18 as it is: the owner accepted the set as a whole, when asked,
         and did not review each item. The records were committed on 2026-12-16._
-  - [x] 0.4.6 Build the invented proving vault (`fixtures/proving/build.py`) with the temporal
-        properties the pinned vault lacks, validate it, and generate `eval/gold/proving.jsonl`
+  - [x] 0.4.6 Build the invented proving bundle (`fixtures/proving/build.py`) with the temporal
+        properties the pinned bundle lacks, validate it, and generate `eval/gold/proving.jsonl`
         with at least 80 held-out temporal questions
   - _Requirements: 13.1, 13.2, 13.3, 13.6; Design: Gold set, Split, Owner review, Decision log D13, D33, D34_
 
@@ -154,7 +154,7 @@ Its acceptance, task 4.5, is the entry condition of the
         question type; the `Judge` and `Reader` traits with no implementation
   - [x] 0.5.3 `RunReport` JSON and a Markdown summary; store the baseline under `eval/baselines/`; a
         baseline changes only with a recorded owner decision committed beside it
-  - [x] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving vault and on the
+  - [x] 0.5.4 `eval-ci` in `just check` on the fixture; `eval-full` on the proving bundle and on the
         local clones read from
         `MIF_RETRIEVAL_GOLD_CORPUS` and `MIF_RETRIEVAL_PLUGIN_REPO`, failing with both commits
         named when a clone lacks the commit in `eval/gold.lock` or is not at the one in
@@ -459,11 +459,11 @@ Its acceptance, task 4.5, is the entry condition of the
   - _Requirements: 13.6; Design: Personalized PageRank, Edge-type registry_
 
 - [ ] 3.5 Phase 3 gate: on the held-out split, each graph arm is adopted for a question type only if
-      (temporal questions on the proving vault, D33; multi-hop on both vaults pooled, D34) it
+      (temporal questions on the proving bundle, D33; multi-hop on both bundles pooled, D34) it
       beats arm 4 on multi-hop all-evidence recall@10 by at least 5 points with Holm-corrected
       one-sided p < 0.05; abstention accuracy at least 0.8; evidence recall at least 0.8; p95
       within 800 ms and 1.5 × arm 4. The report goes to the owner
-      (every threshold was met; the regression gate failed on one metric of the proving vault,
+      (every threshold was met; the regression gate failed on one metric of the proving bundle,
       `eval/reports/phase-3.md`, and the owner's decision D56 recorded the three baselines again,
       which pass; the abstention threshold gave way to the facts of D64; closed by D66)
       _Audit 2026-12-18: the adoption figures meet their thresholds. Abstention on the held-out
@@ -498,7 +498,7 @@ Its acceptance, task 4.5, is the entry condition of the
     Decision log D23, D28_
 
 - [x] 4.3 Write the fixture release profile
-  - [x] 4.3.1 `fixtures/release/profile.yaml` for the fixture vault, modelled on `mif-release`'s
+  - [x] 4.3.1 `fixtures/release/profile.yaml` for the fixture bundle, modelled on `mif-release`'s
         fixture profile, passing `mif-release check`
   - _Requirements: 17.1, 21.1; Design: mif-release integration_
 
