@@ -1331,7 +1331,7 @@ The counts of a name are of every relationship with another document
 (`Graph::by_type`), since a question may be about another time; a pair is of
 what holds at the instant, as `find_path` follows it (`Graph::between`). An answer of 2026-12-17 and before had
 `supported` and `reason` in their place; two attempts to make that verdict
-right by the wording of a question failed on a bundle that they were not made
+right by the wording of a question failed on a vault that they were not made
 with (45% of the questions without an answer recognized, 14% of those with
 one doubted), and a verdict that is wrong is worse than none.
 

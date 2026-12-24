@@ -16,7 +16,7 @@ You need Rust 1.95 or later, Python 3, Git, and the clones of two repositories
 side by side in one folder, with these names:
 
 ```text
-mif-release/      on the branch feat/retrieval-index-loader
+mif-release/      on the branch main
 mif-retrieval/
 ```
 
@@ -183,7 +183,8 @@ a question, decline another, look back in time, and answer an agent's request.
 To start over, delete the folder `concept`.
 
 `just acceptance` does the same and then measures it: it asks every held-out
-question of two bundles and writes a report. What it needs is at the top of
+question of the proving bundle and of the pinned vault, `design-patterns-for-ai`,
+and writes a report. What it needs is at the top of
 [`eval/acceptance/run.sh`](../../eval/acceptance/run.sh).
 
 From here:

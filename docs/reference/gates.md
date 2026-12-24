@@ -34,8 +34,8 @@ has, and `msrv` runs `just msrv`.
 
 ## `deploy.yml` — Documentation site
 
-Trigger: push to `main`; pull request to `main` that touches `docs/`, `site/`,
-or the workflow; `workflow_dispatch`.
+Trigger: push and pull request to `main`; `workflow_dispatch`. There is no path
+filter: `Build site` is a required check, so it reports on every pull request.
 
 | Job | Purpose |
 |---|---|
@@ -87,6 +87,34 @@ and names the file, the line, and the rule of each failure.
 | `required-files` | A required root file is missing |
 
 It produces no attestation.
+
+---
+
+## `dependabot-automerge.yml` — Dependabot auto-merge
+
+Trigger: push to `main`; completion of a run of `CI`, `Deploy to GitHub Pages`,
+or `quality-gates` (`workflow_run`); schedule (`7-59/15 * * * *`);
+`workflow_dispatch`. It has no pull request trigger, and the job runs only on
+`main`, so it never runs a pull request's copy of the workflow.
+
+One job, `automerge`, a thin caller of the central
+`reusable-dependabot-automerge.yml`, pinned by the `.github` repo's commit SHA.
+The workflow's own permissions are read-only (`contents`, `pull-requests`,
+`checks`, `statuses`). To approve, it mints a short-lived token of the
+organization's `automerge` GitHub App: the client ID is the organization
+variable `AUTOMERGE_CLIENT_APP_ID`, and the private key is passed as the secret
+`AUTOMERGE_CLIENT_APP_PRIVATE_KEY`.
+
+| What it does | Condition |
+|---|---|
+| Approves a Dependabot pull request and arms auto-merge (squash, the reusable's default) | Every dependency it updates is a semver patch or minor update, a SHA re-pin of one of the organization's own actions or reusable workflows, or a container image digest bump |
+| Leaves a pull request for a person | It holds a major update, or a required check failed |
+| Updates the branch of an armed pull request | It is behind `main` |
+
+It merges nothing itself: GitHub merges an approved and armed pull request when
+its required checks pass. It produces no attestation.
+[How it works](https://github.com/modeled-information-format/.github/blob/main/docs/runbooks/dependabot-automerge-runbook.md)
+is in the organization's runbook.
 
 ---
 
