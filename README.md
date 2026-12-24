@@ -1,5 +1,3 @@
-# mif-retrieval
-
 <p align="center">
   <img src=".github/social-preview.png" width="860"
        alt="mif-retrieval, hybrid and graph retrieval over MIF documents. The chevron-M mark and
@@ -7,6 +5,8 @@
             does — hybrid search, typed graph, claim checks, MCP server — as machine-cyan and
             human-amber chips.">
 </p>
+
+# mif-retrieval
 
 <!-- Badges -->
 [![CI](https://github.com/modeled-information-format/mif-retrieval/actions/workflows/ci.yml/badge.svg)](https://github.com/modeled-information-format/mif-retrieval/actions/workflows/ci.yml)
@@ -128,8 +128,8 @@ just docs-site         # build the documentation site and check its links
 just docs-reference    # write the two generated reference pages again
 ```
 
-`ci.yml` and `quality-gates.yml` run on every pull request, and `deploy.yml`
-publishes the documentation from `main`;
+`ci.yml`, `quality-gates.yml`, and `style-gate.yml` run on every pull request,
+and `deploy.yml` publishes the documentation from `main`;
 [Quality gates and workflows](docs/reference/gates.md) lists what each does.
 [`AGENTS.md`](AGENTS.md) holds the rules of the repository.
 

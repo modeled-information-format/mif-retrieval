@@ -6,7 +6,7 @@ description: 'A proposal to the MIF specification: let an ontology state the str
 # Proposal: Discovery Strategies in an Ontology
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
-`adr/ADR-024-ontology-discovery-strategies.md`.
+`docs/adr/ADR-024-ontology-discovery-strategies.md`.
 
 ## Problem
 

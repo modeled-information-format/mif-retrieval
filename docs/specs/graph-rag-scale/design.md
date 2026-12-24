@@ -218,7 +218,7 @@ measures it, and the cost line items count LIST and GET requests and bytes.
 
 ### Enterprise tier: snapshots (satisfies Requirement 5)
 
-The adopter's vault repository runs a reusable workflow from this repository
+The adopter's bundle repository runs a reusable workflow from this repository
 after each `mif-release` release. That repository must be able to produce
 GitHub artifact attestations: public, or private on GitHub Enterprise Cloud
 (D30). The workflow:
@@ -237,7 +237,7 @@ GitHub artifact attestations: public, or private on GitHub Enterprise Cloud
    be overwritten. The workflow uploads no Actions artifact and caches no index
    file.
 6. A promotion job verifies both files with `gh attestation verify`, passing
-   `--repo` with the vault repository and `--signer-workflow` with
+   `--repo` with the bundle repository and `--signer-workflow` with
    `modeled-information-format/mif-retrieval/.github/workflows/snapshot.yml`,
    checks both digests, and writes
    `s3://<bucket>/indexes/<tenant>/<scope>/current.json` with the `promoter`

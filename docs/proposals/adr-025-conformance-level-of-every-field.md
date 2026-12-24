@@ -6,7 +6,7 @@ description: 'A proposal to the MIF specification: state the conformance level o
 # Proposal: A Conformance Level for Every Concept Field
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
-`adr/ADR-025-conformance-level-of-every-field.md`.
+`docs/adr/ADR-025-conformance-level-of-every-field.md`.
 
 ## Problem
 

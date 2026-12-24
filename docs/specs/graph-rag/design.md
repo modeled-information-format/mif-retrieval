@@ -1161,7 +1161,7 @@ factors. It is built into the program; the configuration key `routing`, and the
 option `--routing`, name another. A type that failed routes to the hybrid path
 (Requirement 8.5).
 
-**What was measured** (2026-12-17; the tuning split of the proving vault and of
+**What was measured** (2026-12-17; the tuning split of the proving bundle and of
 `design-patterns-for-ai`, pooled, with no reranker). A switch is on only where
 it gains at least 1 point:
 
@@ -1356,7 +1356,7 @@ With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
 best score must reach it. None is set. On the tuning questions of
 `design-patterns-for-ai` the best score had a median of 0.997 where there is an
 answer and 0.996 where there is none, and no threshold within 2% false
-abstentions caught one question more; on those of the proving vault it would
+abstentions caught one question more; on those of the proving bundle it would
 have caught 1 of 200. What is asked for is always close to something in the
 index.
 
@@ -1728,14 +1728,14 @@ relationship types that the index is to hold, the entity types, or the names
 of the entity types would be written anew, which no record shows: it compares
 their texts and embeds nothing, and a load says the same.
 
-Building a release needs a profile. The fixture vault gets
+Building a release needs a profile. The fixture bundle gets
 `fixtures/release/profile.yaml`, mapping each fixture entity type to a
 contract and its status attribute (`proposed`, `active` to `accepted`,
 `superseded`, `rejected`, and `retired` to `retired`), modelled on
 `mif-release`'s fixture profile. A release also needs a notation for each record
-(`entity_id`) and a commit. The documents of the fixture vault have none, and
+(`entity_id`) and a commit. The documents of the fixture bundle have none, and
 the gold set and the baselines are tied to their text, so
-`fixtures/release/build.py` writes a copy of the vault with both.
+`fixtures/release/build.py` writes a copy of the bundle with both.
 
 ### Evaluation harness (satisfies Requirements 13 to 15)
 
@@ -1851,7 +1851,7 @@ data; their scores are reported and never used to adopt a stage.
 | Single-hop recall@10 | At least arm 4 minus 1 point | Every `just check` | Phase 1 |
 | What the router does (`auto`) | No question type more than 1 point below arm 4 | Every `just check` | Phase 3 |
 | Phase 1 upgrade | Arm 4 on the new index beats phase 0's arm 3 on single-hop recall@10 by at least 2 points, one-sided p < 0.05, on `design-patterns-for-ai`; on the fixture, no question type drops by more than 1 point | Phase 1 gate | Phase 1 |
-| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned and proving vaults pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
+| Multi-hop all-evidence recall@10 | Graph arm beats arm 4 by at least 5 points, Holm-corrected one-sided p < 0.05, on the pinned vault and the proving bundle pooled, and is not below arm 4 on the pinned vault (D34), else not adopted for that type | Phase 3 gate, then every full run | Phase 3 |
 | Path correctness on 2-hop questions (arms 5 to 7) | At least 0.8 | Every `just check` | Phase 2 |
 | Evidence recall over the assembled context | At least 0.8 (precision reported, not gated) | Every full run | Phase 1 |
 | Abstention accuracy, of `auto` | At least 0.8, with at most 2% of the questions that have an answer refused | Every full run | Phase 3 |
@@ -1925,7 +1925,7 @@ generated-answer metrics can be added later without changing the harness.
 `just acceptance` runs the whole use case on one machine, with no network
 access other than fetching pinned models and the pinned corpus:
 
-1. Build a release of the fixture vault with `mif-release` from the local
+1. Build a release of the fixture bundle with `mif-release` from the local
    branch, using `fixtures/release/profile.yaml`, and `mif-release verify` it.
 2. Load it with `mif-release load retrieval-index` into a fresh index.
 3. Start `mif-retrieval serve --stdio` and drive it with an MCP client (the
@@ -2028,7 +2028,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 - **Injection and hidden-text tests** plant canaries in visible text, HTML
   comments, Obsidian comments, zero-width runs, tag characters, and a closing
   `retrieved-content` tag.
-- **Loader tests** use the `mif-release` conformance kit and its fixture vault,
+- **Loader tests** use the `mif-release` conformance kit and its fixture bundle,
   including `drift` straight after `apply`.
 - **Acceptance** runs as described above through `just acceptance`, from a
   fresh local clone of the repository, and by hand from the tutorial.

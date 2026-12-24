@@ -6,7 +6,7 @@ description: 'A proposal to the MIF specification: let a relationship definition
 # Proposal: `inverse` and `weight` on Relationship Definitions
 
 Target: `modeled-information-format/MIF`, as a feature request. Proposed record:
-`adr/ADR-023-relationship-inverse-and-weight.md`.
+`docs/adr/ADR-023-relationship-inverse-and-weight.md`.
 
 ## Problem
 
