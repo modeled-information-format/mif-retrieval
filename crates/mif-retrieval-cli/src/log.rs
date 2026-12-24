@@ -154,6 +154,28 @@ fn in_crate(file: &str) -> String {
     inside.map_or_else(name, |(_, inside)| inside).to_string()
 }
 
+/// A log that a test can read.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub struct Memory(Arc<Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl Memory {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Write for Memory {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mif_retrieval_core::Scope;
@@ -204,27 +226,5 @@ mod tests {
             log.contains("src/log.rs") && !log.contains("canary"),
             "{log}"
         );
-    }
-}
-
-/// A log that a test can read.
-#[cfg(test)]
-#[derive(Clone, Default)]
-pub struct Memory(Arc<Mutex<Vec<u8>>>);
-
-#[cfg(test)]
-impl Memory {
-    pub fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-}
-
-#[cfg(test)]
-impl Write for Memory {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(bytes)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
     }
 }

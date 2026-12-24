@@ -101,7 +101,7 @@ impl DocMeta {
         // In units of the authored duration, which must not be zero.
         let age_in = |duration: &Option<String>| {
             let unit = parse_duration(duration.as_deref()?)?.as_seconds_f64();
-            (unit > 0.0).then(|| age / unit)
+            (unit > 0.0).then_some(age / unit)
         };
         match self.decay_model.as_deref()? {
             "exponential" => Some((-age_in(&self.half_life)?).exp2()),
