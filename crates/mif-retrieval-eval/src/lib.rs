@@ -21,6 +21,7 @@ mod graph;
 mod judge;
 mod metrics;
 mod pipeline;
+mod probe;
 mod recorded;
 mod report;
 mod review;
@@ -46,6 +47,7 @@ pub use judge::{Judge, Reader};
 pub use metrics::{Scores, better, score};
 pub use mif_store::SearchMode;
 pub use pipeline::{ARMS, PipelineArm, PipelineIndex, Setup};
+pub use probe::Probe;
 pub use recorded::Recorded;
 pub use report::{
     ArmScores, Baseline, BuildCost, Comparison, Group, Latency, Reranking, RunReport, RunSource,

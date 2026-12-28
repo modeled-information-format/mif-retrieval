@@ -9,11 +9,11 @@ mod harness {
     use mif_retrieval_core::{DocId, Instant, Principal, Scope, Window};
     use mif_retrieval_eval::{
         AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, Embedded,
-        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, PipelineIndex, Ranking,
-        Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode, Setup, StoreIndex,
-        read_gold, run_arm, score, summarize,
+        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, PipelineIndex, Probe,
+        Ranking, Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode, Setup,
+        StoreIndex, read_gold, run_arm, score, summarize,
     };
-    use mif_retrieval_models::{Embedder, ModelId, Models};
+    use mif_retrieval_models::{Embedder, ModelError, ModelId, Models};
     use mif_retrieval_pipeline::Routing;
 
     fn repo() -> PathBuf {
@@ -41,6 +41,53 @@ mod harness {
         models.selected_embedder().unwrap().id().clone()
     }
 
+    /// The model of the fixture, with an invented computation.
+    struct Computing {
+        id: ModelId,
+        /// How many bytes of a text it reads.
+        reads: usize,
+        /// What is added to the first number of a vector.
+        shift: f32,
+    }
+
+    impl Computing {
+        fn now() -> Self {
+            let (id, reads, shift) = (model(), 1_000, 0.0);
+            Self { id, reads, shift }
+        }
+    }
+
+    impl Embedder for Computing {
+        fn id(&self) -> &ModelId {
+            &self.id
+        }
+
+        fn dims(&self) -> usize {
+            16
+        }
+
+        fn count_tokens(&self, text: &str) -> usize {
+            text.len()
+        }
+
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+            texts.iter().map(|text| self.embed_query(text)).collect()
+        }
+
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+            let mut vector = vec![0.0_f32; 16];
+            for byte in text.bytes().take(self.reads) {
+                vector[usize::from(byte % 16)] += 1.0;
+            }
+            let length = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+            for x in &mut vector {
+                *x /= length;
+            }
+            vector[0] += self.shift;
+            Ok(vector)
+        }
+    }
+
     /// One passage for each document, its vector pointing along its own axis.
     fn one_hot(corpus: &Corpus, items: &[GoldItem]) -> Embedded {
         let dim = corpus.docs().len();
@@ -63,6 +110,7 @@ mod harness {
             model: model().repository,
             revision: Some(model().revision),
             source: Embedded::cache_digest(corpus, items),
+            probe: Probe::of(&Computing::now()).unwrap(),
             passages: passages.collect(),
             questions: items
                 .iter()
@@ -312,6 +360,62 @@ mod harness {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
         assert!(Embedded::read(&path, &corpus, &items, &model()).is_err());
+    }
+
+    /// The same files of the same model, read by a program that computes
+    /// otherwise, give vectors that must not be scored with the kept ones.
+    #[test]
+    fn vectors_that_are_computed_otherwise_are_not_reused() {
+        let (corpus, items, _) = fixture();
+        let path = folder("computed").join("vectors.bin");
+        one_hot(&corpus, &items).write(&path).unwrap();
+        let reused = |model: &Computing| Embedded::reuse(&path, &corpus, &items, model).is_some();
+        assert!(reused(&Computing::now()));
+
+        let recorded = path.with_extension("recorded");
+        let recording = Recorded::recording(Box::new(Computing::now()));
+        recording.embed_passages(&["a text"]).unwrap();
+        recording.write(&recorded).unwrap();
+        let recorded = Recorded::read(&recorded, &model()).unwrap();
+        recorded.check_model(&Computing::now()).unwrap();
+
+        // Another processor gives nearly the same.
+        let other_processor = Computing {
+            shift: 1e-5,
+            ..Computing::now()
+        };
+        assert!(reused(&other_processor));
+        recorded.check_model(&other_processor).unwrap();
+
+        // Only the long text shows the first; the second is in every vector.
+        let cuts_sooner = Computing {
+            reads: 500,
+            ..Computing::now()
+        };
+        let shifted = Computing {
+            shift: 0.05,
+            ..Computing::now()
+        };
+        for otherwise in [cuts_sooner, shifted] {
+            assert!(!reused(&otherwise));
+            let error = recorded.check_model(&otherwise).unwrap_err().to_string();
+            assert!(error.contains("eval-cache"), "{error}");
+        }
+    }
+
+    /// `just check` reads the committed files without a model, so only this
+    /// finds that the model computes other vectors now.
+    #[test]
+    #[ignore = "loads a model"]
+    fn the_committed_vectors_are_those_the_model_computes_now() {
+        let models = Models::built_in().unwrap();
+        let models = models.with_embedder("all-MiniLM-L6-v2").unwrap();
+        let model = models.load_embedder().unwrap();
+        let (corpus, items, _) = fixture();
+        let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin");
+        let kept = Embedded::read(&path, &corpus, &items, model.id()).unwrap();
+        kept.probe.check(model.as_ref()).unwrap();
+        recorded().check_model(model.as_ref()).unwrap();
     }
 
     fn recorded() -> Recorded {

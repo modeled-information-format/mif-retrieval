@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bm25::estimate_tokens;
 use crate::gold::{GoldItem, digest};
+use crate::probe::Probe;
 use crate::{Corpus, EvalError};
 
 /// One passage of a document.
@@ -41,6 +42,8 @@ pub struct Embedded {
     pub revision: Option<String>,
     /// What the vectors were computed from; see [`Embedded::cache_digest`].
     pub source: String,
+    /// What the model said about a few fixed texts then.
+    pub probe: Probe,
     /// The passages, by document in path order; a document's first passage is
     /// its summary.
     pub passages: Vec<IndexedPassage>,
@@ -55,6 +58,7 @@ struct Header {
     model: String,
     revision: Option<String>,
     source: String,
+    probe: Probe,
     dim: usize,
     passages: Vec<HeaderPassage>,
     questions: Vec<String>,
@@ -110,6 +114,7 @@ impl Embedded {
             model: embedder.id().repository.clone(),
             revision: Some(embedder.id().revision.clone()),
             source: Self::cache_digest(corpus, items),
+            probe: Probe::of(embedder)?,
             passages,
             questions: texts.into_iter().map(str::to_string).zip(vectors).collect(),
         })
@@ -136,7 +141,8 @@ impl Embedded {
     /// The passages are split with [`estimate_tokens`], so no model is needed.
     /// They are not the ones that are embedded, but a change to the splitter
     /// changes them too. The version of `mif-embed` is not in the digest: a
-    /// release that splits as before leaves the vectors as they are.
+    /// release that splits as before leaves the vectors as they are. Whether
+    /// the model computes as before is for its [`Probe`] to say.
     pub fn cache_digest(corpus: &Corpus, items: &[GoldItem]) -> String {
         let docs = corpus.docs().iter();
         let split = docs.map(|d| passages_text(&split(&d.projection, &estimate_tokens)));
@@ -152,6 +158,7 @@ impl Embedded {
             model: self.model.clone(),
             revision: self.revision.clone(),
             source: self.source.clone(),
+            probe: self.probe.clone(),
             dim: self.passages.first().map_or(0, |p| p.vector.len()),
             passages: self
                 .passages
@@ -174,8 +181,24 @@ impl Embedded {
         crate::write_file(path, &bytes)
     }
 
+    /// Reads the cache file at `path` when it is what `model` would compute
+    /// now for `corpus` and `items`.
+    pub fn reuse(
+        path: &Path,
+        corpus: &Corpus,
+        items: &[GoldItem],
+        model: &dyn Embedder,
+    ) -> Option<Self> {
+        let kept = Self::read(path, corpus, items, model.id()).ok()?;
+        kept.probe.check(model).ok()?;
+        Some(kept)
+    }
+
     /// Reads a cache file, failing when it was not computed from `corpus` and
     /// `items` by `model`.
+    ///
+    /// No model is loaded, so this cannot tell whether the model computes
+    /// other vectors now: [`Embedded::reuse`] and `just test-models` do.
     pub fn read(
         path: &Path,
         corpus: &Corpus,
@@ -238,6 +261,7 @@ impl Embedded {
             model: header.model,
             revision: header.revision,
             source: header.source,
+            probe: header.probe,
             passages,
             questions: header.questions.into_iter().zip(vectors).collect(),
         })

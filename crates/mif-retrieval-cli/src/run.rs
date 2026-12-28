@@ -344,30 +344,24 @@ impl RunArgs {
     /// The vectors, read from a cache or computed.
     fn embed(&self, corpus: &Corpus, items: &[GoldItem]) -> Result<Vectors, EvalError> {
         let models = models(&self.embedder)?;
-        let id = models.selected_embedder()?.id();
-        let cached = match (&self.vectors, &self.reuse_vectors) {
-            (Some(path), _) => Some(Embedded::read(path, corpus, items, id)?),
-            (None, Some(path)) => Embedded::read(path, corpus, items, id).ok(),
-            (None, None) => None,
-        };
-        let model = cached
-            .is_none()
-            .then(|| models.load_embedder())
-            .transpose()?;
-        let passages = match &model {
-            Some(model) => embed_corpus(corpus, model.as_ref())?,
-            None => Vec::new(),
-        };
-        let embedded = match (cached, &model) {
-            (Some(embedded), _) => embedded,
-            (None, Some(model)) => Embedded::compute(corpus, items, passages, model.as_ref())?,
-            (None, None) => return Err(EvalError::Config("no vectors and no model".to_string())),
-        };
-        let write = self.write_vectors.as_ref().or(self.reuse_vectors.as_ref());
-        if let Some(path) = write.filter(|_| model.is_some()) {
+        if let Some(path) = &self.vectors {
+            let id = models.selected_embedder()?.id();
+            return Ok((Embedded::read(path, corpus, items, id)?, None));
+        }
+        let model = models.load_embedder()?;
+        let kept = self
+            .reuse_vectors
+            .as_ref()
+            .and_then(|path| Embedded::reuse(path, corpus, items, model.as_ref()));
+        if let Some(embedded) = kept {
+            return Ok((embedded, Some(model)));
+        }
+        let passages = embed_corpus(corpus, model.as_ref())?;
+        let embedded = Embedded::compute(corpus, items, passages, model.as_ref())?;
+        if let Some(path) = self.write_vectors.as_ref().or(self.reuse_vectors.as_ref()) {
             embedded.write(path)?;
         }
-        Ok((embedded, model))
+        Ok((embedded, Some(model)))
     }
 
     /// Times `arm` on `self.time` questions spread over the gold set. A question's

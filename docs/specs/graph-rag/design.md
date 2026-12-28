@@ -706,7 +706,8 @@ passage and query vectors for the default embedder to
 `eval/cache/<model>-<revision>.bin` with the fixture's content hash. The hash
 covers the documents, how `mif-embed` splits them, and the questions. In
 `just check`, `eval-ci` reads those vectors instead of loading the embedder,
-fails if the hash or the model's commit is another one, and its reranked arm uses
+fails if the hash or the model's commit is another one (only
+`just test-models` finds that the same model computes other vectors), and its reranked arm uses
 `MiniLmCrossEncoder`, so the fast suite runs in seconds and covers reranking,
 which is off by default (D10). The configured
 models run in `eval-full` and in every phase gate.

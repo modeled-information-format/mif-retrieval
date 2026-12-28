@@ -13,6 +13,7 @@ use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
 use serde::{Deserialize, Serialize};
 
 use crate::gold::digest;
+use crate::probe::Probe;
 use crate::vectors::{from_bytes, to_bytes};
 use crate::{EvalError, write_file};
 
@@ -20,6 +21,7 @@ use crate::{EvalError, write_file};
 #[derive(Debug, Serialize, Deserialize)]
 struct Header {
     model: ModelName,
+    probe: Probe,
     dim: usize,
     reranker: Option<ModelName>,
     tokens: BTreeMap<String, usize>,
@@ -55,6 +57,8 @@ pub struct Recorded {
     dims: usize,
     reranker: Option<ModelId>,
     model: Option<Box<dyn Embedder>>,
+    /// What the model said about a few fixed texts when the file was made.
+    probe: Option<Probe>,
     entries: Arc<Mutex<Entries>>,
     /// Whether a token count was asked for that is not recorded.
     missed: AtomicBool,
@@ -68,6 +72,7 @@ impl Recorded {
             dims: model.dims(),
             reranker: None,
             model: Some(model),
+            probe: None,
             entries: Arc::default(),
             missed: AtomicBool::new(false),
         }
@@ -101,6 +106,7 @@ impl Recorded {
                 revision: name.revision,
             }),
             model: None,
+            probe: Some(header.probe),
             entries: Arc::new(Mutex::new(Entries {
                 tokens: header.tokens,
                 vectors: header.vectors.into_iter().zip(vectors).collect(),
@@ -108,6 +114,13 @@ impl Recorded {
             })),
             missed: AtomicBool::new(false),
         })
+    }
+
+    /// Fails when `model` says something else now than when the file was made.
+    ///
+    /// Reading the file loads no model, so nothing else finds that.
+    pub fn check_model(&self, model: &dyn Embedder) -> Result<(), EvalError> {
+        self.probe.as_ref().map_or(Ok(()), |p| p.check(model))
     }
 
     /// Fails when a token count was asked for that is not recorded: counting
@@ -121,9 +134,14 @@ impl Recorded {
 
     /// Writes the file at `path`.
     pub fn write(&self, path: &Path) -> Result<(), EvalError> {
+        let probe = match (&self.model, &self.probe) {
+            (Some(model), _) => Probe::of(model.as_ref())?,
+            (None, probe) => probe.clone().unwrap_or_default(),
+        };
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let header = Header {
             model: (&self.embedder).into(),
+            probe,
             dim: self.dims,
             reranker: self.reranker.as_ref().map(ModelName::from),
             tokens: entries.tokens.clone(),
