@@ -18,7 +18,10 @@
 `just eval-ci`, part of `just check`, scores arms 1 to 3 and the pipeline, with
 and without a reranker, on the fixture from the cache, and holds them to the
 fast gates. `just eval-cache` rewrites the cache after the fixture, its gold
-set, or how the indexer splits documents changes. `just eval-full` embeds and scores the proving vault and the
+set, the model, or how documents are split changes; a check fails until then.
+A new version of `mif-embed` that changes none of these leaves the cache as it
+is. After moving `mif-embed` or candle, run `just test-models`: it finds a
+version that computes other vectors with the same model. `just eval-full` embeds and scores the proving vault and the
 pinned vault, measures latency, and writes `reports/`:
 
 ```sh

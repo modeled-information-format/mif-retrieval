@@ -8,10 +8,10 @@ mod harness {
 
     use mif_retrieval_core::{DocId, Instant, Principal, Scope, Window};
     use mif_retrieval_eval::{
-        AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, EMBEDDER,
-        Embedded, EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage,
-        PipelineIndex, Ranking, Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode,
-        Setup, StoreIndex, read_gold, run_arm, score, summarize,
+        AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, Embedded,
+        EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, PipelineIndex, Ranking,
+        Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode, Setup, StoreIndex,
+        read_gold, run_arm, score, summarize,
     };
     use mif_retrieval_models::{Embedder, ModelId, Models};
     use mif_retrieval_pipeline::Routing;
@@ -62,7 +62,7 @@ mod harness {
         Embedded {
             model: model().repository,
             revision: Some(model().revision),
-            source: Embedded::source_digest(corpus, items),
+            source: Embedded::cache_digest(corpus, items),
             passages: passages.collect(),
             questions: items
                 .iter()
@@ -299,21 +299,15 @@ mod harness {
         );
 
         items[0].question.pop();
-        let current = std::fs::read(&path).unwrap();
-        let line = current.iter().position(|b| *b == b'\n').unwrap();
-        let head = String::from_utf8(current[..line].to_vec()).unwrap();
-        let old = head.replacen(EMBEDDER, "mif-embed 0.0.1", 1);
-        assert_ne!(old, head);
-        std::fs::write(&path, [old.as_bytes(), &current[line..]].concat()).unwrap();
-        let error = Embedded::read(&path, &corpus, &items, &model())
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("made by mif-embed 0.0.1"), "{error}");
-        std::fs::write(&path, &current).unwrap();
-
         let mut later = model();
         later.revision.replace_range(..1, "f");
-        assert!(Embedded::read(&path, &corpus, &items, &later).is_err());
+        let error = Embedded::read(&path, &corpus, &items, &later)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&later.revision), "{error}");
+        let mut other = model();
+        other.repository.push('x');
+        assert!(Embedded::read(&path, &corpus, &items, &other).is_err());
 
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
@@ -408,14 +402,6 @@ mod harness {
         let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.recorded");
         assert!(Recorded::read(&path, &later).is_err());
         assert!(recorded.reranker(&later).is_err());
-    }
-
-    #[test]
-    fn the_cache_names_the_embedder_in_use() {
-        let lock = std::fs::read_to_string(repo().join("Cargo.lock")).unwrap();
-        let (name, version) = EMBEDDER.split_once(' ').unwrap();
-        let entry = format!("name = \"{name}\"\nversion = \"{version}\"\n");
-        assert!(lock.contains(&entry), "EMBEDDER is not what Cargo.lock has");
     }
 
     #[test]

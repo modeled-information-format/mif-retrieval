@@ -13,13 +13,12 @@ use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
 use serde::{Deserialize, Serialize};
 
 use crate::gold::digest;
-use crate::vectors::{EMBEDDER, from_bytes, to_bytes};
+use crate::vectors::{from_bytes, to_bytes};
 use crate::{EvalError, write_file};
 
 /// The first line of the file. The vectors follow it as little-endian `f32`.
 #[derive(Debug, Serialize, Deserialize)]
 struct Header {
-    embedder: String,
     model: ModelName,
     dim: usize,
     reranker: Option<ModelName>,
@@ -87,8 +86,8 @@ impl Recorded {
             source,
         })?;
         let (header, numbers): (Header, _) = from_bytes(&bytes).map_err(|e| bad(&e))?;
-        if header.embedder != EMBEDDER || header.model != embedder.into() {
-            return Err(bad("made with another model or version"));
+        if header.model != embedder.into() {
+            return Err(bad("made with another model"));
         }
         if header.dim == 0 || numbers.len() != header.dim * header.vectors.len() {
             return Err(bad("the vectors do not match the header"));
@@ -124,7 +123,6 @@ impl Recorded {
     pub fn write(&self, path: &Path) -> Result<(), EvalError> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let header = Header {
-            embedder: EMBEDDER.to_string(),
             model: (&self.embedder).into(),
             dim: self.dims,
             reranker: self.reranker.as_ref().map(ModelName::from),

@@ -57,7 +57,7 @@ pub use review::{
 };
 pub use split::assign_splits;
 pub use stats::{Interval, RESAMPLES, bootstrap, count, holm, mcnemar, mean, percentile};
-pub use vectors::{EMBEDDER, Embedded, IndexedPassage, embed_corpus};
+pub use vectors::{Embedded, IndexedPassage, embed_corpus};
 
 /// Writes `bytes` to `path`, creating its folder.
 pub fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), EvalError> {

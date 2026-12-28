@@ -11,6 +11,11 @@ No crate is on crates.io.
 
 ### Changed
 
+- The evaluation's cached vectors are tied to what they are made from: the
+  model and its commit, the documents, how those are split, and the questions.
+  They no longer name a `mif-embed` version, so a release of `mif-embed` that
+  changes none of these no longer makes them out of date. A cache file kept
+  with `eval run --reuse-vectors` is computed again once.
 - The repository follows the organization's style standard: the documentation
   site takes the canonical `mif-brand.css` with a lock file beside it, and is
   built with Astro 7.5.3 and Starlight 0.43.4; `.editorconfig`,
