@@ -21,7 +21,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -756,17 +755,6 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.20.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
-dependencies = [
- "bit-set",
- "regex-automata",
- "regex-syntax",
-]
-
-[[package]]
-name = "fancy-regex"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
@@ -1091,11 +1079,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "r-efi 5.3.0",
  "wasip2",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -1469,35 +1455,6 @@ dependencies = [
 
 [[package]]
 name = "jsonschema"
-version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9bcaf4377b58ea1100d926fb8eb86426bd6ec2e2dba8fe6fd2ffcbebdbf4049"
-dependencies = [
- "ahash",
- "bytecount",
- "data-encoding",
- "email_address",
- "fancy-regex 0.20.2",
- "getrandom 0.3.4",
- "itoa",
- "jsonschema-graph 0.65.0",
- "jsonschema-regex 0.65.0",
- "jsonschema-value 0.65.0",
- "num-bigint",
- "num-integer",
- "num-traits",
- "percent-encoding",
- "referencing 0.65.0",
- "regex",
- "serde",
- "serde_json",
- "strum",
- "unicode-general-category",
- "uuid-simd",
-]
-
-[[package]]
-name = "jsonschema"
 version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "061b5844292e0a0d04dd380535a212efb4bf30a8fc1bb08bbef2a91f2dd880fd"
@@ -1508,14 +1465,14 @@ dependencies = [
  "email_address",
  "fancy-regex 0.21.0",
  "itoa",
- "jsonschema-graph 0.67.0",
- "jsonschema-regex 0.67.0",
- "jsonschema-value 0.67.0",
+ "jsonschema-graph",
+ "jsonschema-regex",
+ "jsonschema-value",
  "num-bigint",
  "num-integer",
  "num-traits",
  "percent-encoding",
- "referencing 0.67.0",
+ "referencing",
  "regex",
  "serde",
  "serde_json",
@@ -1526,35 +1483,14 @@ dependencies = [
 
 [[package]]
 name = "jsonschema-graph"
-version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b933a381d46fa64864c0f9ed8655bb9d57def0cd41345002e03364fca17f731"
-dependencies = [
- "ahash",
- "jsonschema-value 0.65.0",
- "referencing 0.65.0",
- "serde_json",
-]
-
-[[package]]
-name = "jsonschema-graph"
 version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "562c65aecec1eaa9953d8e7bda8d1c45a62f99a25604bd40d7fb25013c9f185d"
 dependencies = [
  "ahash",
- "jsonschema-value 0.67.0",
- "referencing 0.67.0",
+ "jsonschema-value",
+ "referencing",
  "serde_json",
-]
-
-[[package]]
-name = "jsonschema-regex"
-version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "723d58cb08051f479662f756ae2ed535afd0314bcc0381631f5a863c7d4268ed"
-dependencies = [
- "regex-syntax",
 ]
 
 [[package]]
@@ -1564,21 +1500,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b5be83ca0dc377cc2faa38cfe82265c72a27fb84f520c86f0c3840624320b45"
 dependencies = [
  "regex-syntax",
-]
-
-[[package]]
-name = "jsonschema-value"
-version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bf0874ee12e88106e6ff7e09563af209e45a16deca387eac7cd54e30345cbe5"
-dependencies = [
- "ahash",
- "bytecount",
- "getrandom 0.3.4",
- "memchr",
- "num-traits",
- "serde_json",
- "zmij",
 ]
 
 [[package]]
@@ -1700,13 +1621,14 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
 name = "mif-core"
-version = "0.18.1"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43ae5d893bf833592530a0c041099f92b3f87ee9343b5d6e7324a4b9fba3d026"
+checksum = "39341662740abb0b91c5cbce0686f7396dd25454fe794e7b48118b56ed65e83d"
 dependencies = [
- "mif-problem",
+ "mif-problem 0.19.1",
  "serde",
  "serde_json",
+ "serde_norway",
  "thiserror 2.0.27",
  "toml",
  "uuid",
@@ -1714,16 +1636,16 @@ dependencies = [
 
 [[package]]
 name = "mif-embed"
-version = "0.18.1"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87920d41b725e2c86f0459393dfde147b84303658fe271289e7917a4aa46c1be"
+checksum = "34c0f34068f465f0d9b30c15b8784c91bda72a414bc8d144d693c23fcfae2143"
 dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
  "hf-hub",
  "mif-core",
- "mif-problem",
+ "mif-problem 0.19.1",
  "serde_json",
  "thiserror 2.0.27",
  "tokenizers",
@@ -1731,11 +1653,11 @@ dependencies = [
 
 [[package]]
 name = "mif-frontmatter"
-version = "0.18.1"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56de791887efb9ecf9e36cbaafe6c4bc443042d655a6dd1bf4730e49e4ac013c"
+checksum = "dd6dafa542732c48fba30b1878c6c586c4f46235359f0687574dc5ea9f3d9120"
 dependencies = [
- "mif-problem",
+ "mif-problem 0.19.1",
  "serde",
  "serde_json",
  "serde_norway",
@@ -1744,13 +1666,13 @@ dependencies = [
 
 [[package]]
 name = "mif-ontology"
-version = "0.18.1"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec37f842cd38184f9b0e94fb1d78a008e4737279c1aa27bd49a6ab7d2bc018ee"
+checksum = "2cfda0ba074fe465fc3b99d3a890637d3a17ad26a1774c4ef87c1dfac436dc94"
 dependencies = [
- "jsonschema 0.65.0",
+ "jsonschema",
  "mif-core",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-schema",
  "serde",
  "serde_json",
@@ -1769,13 +1691,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mif-problem"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fbe309bbe8c0ac7d5e41a1bff5a7f8e8fb67060af52829d2290472ac033caea1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mif-retrieval-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "globset",
  "mif-ontology",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-eval",
  "mif-retrieval-ingest",
@@ -1796,7 +1728,7 @@ dependencies = [
  "chrono",
  "mif-core",
  "mif-frontmatter",
- "mif-problem",
+ "mif-problem 0.19.1",
  "regex",
  "serde",
  "serde_json",
@@ -1813,7 +1745,7 @@ dependencies = [
  "globset",
  "mif-embed",
  "mif-ontology",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-graph",
  "mif-retrieval-ingest",
@@ -1838,7 +1770,7 @@ name = "mif-retrieval-graph"
 version = "0.1.0"
 dependencies = [
  "fancy-regex 0.22.0",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-store",
  "petgraph",
@@ -1855,7 +1787,7 @@ dependencies = [
  "mif-embed",
  "mif-frontmatter",
  "mif-ontology",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-models",
  "mif-retrieval-store",
@@ -1876,9 +1808,9 @@ name = "mif-retrieval-mcp"
 version = "0.1.0"
 dependencies = [
  "globset",
- "jsonschema 0.67.0",
+ "jsonschema",
  "mif-ontology",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-graph",
  "mif-retrieval-ingest",
@@ -1905,7 +1837,7 @@ dependencies = [
  "hf-hub",
  "mif-core",
  "mif-embed",
- "mif-problem",
+ "mif-problem 0.19.1",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -1919,7 +1851,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "mif-ontology",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "mif-retrieval-graph",
  "mif-retrieval-models",
@@ -1936,7 +1868,7 @@ name = "mif-retrieval-store"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "mif-problem",
+ "mif-problem 0.19.1",
  "mif-retrieval-core",
  "rusqlite",
  "serde_json",
@@ -1945,13 +1877,13 @@ dependencies = [
 
 [[package]]
 name = "mif-schema"
-version = "0.18.1"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3ba1622814665ed884a24a1d45940f058df0f9a6f0a61342125fe2076149a3d"
+checksum = "dd92e8fa2d965164dfab83272aecb68bffc26e741b0eb12715b0e6baf3e4c342"
 dependencies = [
- "jsonschema 0.65.0",
+ "jsonschema",
  "mif-core",
- "mif-problem",
+ "mif-problem 0.19.1",
  "serde_json",
  "thiserror 2.0.27",
 ]
@@ -1962,7 +1894,7 @@ version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b312f988c346317c2e6fce02de9ca21ac01df158ddcd9f1eb1fe96f8f2d507f"
 dependencies = [
- "mif-problem",
+ "mif-problem 0.18.1",
  "rusqlite",
  "thiserror 2.0.27",
 ]
@@ -2430,23 +2362,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "referencing"
-version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78ac21c72f1472ef75c8e9dda4102edc47b74103543e22244bacd186f1e117a2"
-dependencies = [
- "ahash",
- "fluent-uri",
- "getrandom 0.3.4",
- "hashbrown 0.17.2",
- "itoa",
- "micromap",
- "parking_lot",
- "percent-encoding",
- "serde_json",
 ]
 
 [[package]]
@@ -2962,7 +2877,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
