@@ -19,7 +19,10 @@ No crate is on crates.io.
   `index` skips and reports it, where it used to index it:
   - A date-time needs seconds and a time zone. `soon`, `2026-07-02T10:30:00`,
     and `2026-07-02T10:30Z` are refused; `2026-07-02T10:30:00Z` and a date
-    alone (`2026-07-02`) are valid.
+    alone (`2026-07-02`) are valid. Add the offset to such a value, for
+    example `Z`. The MIF specification asks for it, and design decision D18
+    now follows it for documents. An argument of a command or a tool without a
+    time zone is still read as UTC.
   - An address must be absolute, with letters outside ASCII percent-encoded.
     `/sub/page.md` and `https://example.org/café` are refused. Cite another
     document by its `urn:mif:<uuid>`.

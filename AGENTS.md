@@ -52,7 +52,10 @@ phase whose gate fails does not start the next one.
 - **No real content in fixtures.** Everything under `fixtures/` is invented.
 - **Naming.** Write "Amazon Bedrock" in full, never "Bedrock" alone.
 - **String order** is UTF-16 code units through `cmp_utf16` wherever the design
-  gives a normative order, and naive date-times are UTC (D18).
+  gives a normative order (D18).
+- **Date-times.** One without a time zone is read as UTC in an argument of a
+  command or a tool. In a MIF field of a document it makes the document
+  invalid, and `index` skips and reports it (D18). A date alone is valid in both.
 
 ## Gates
 

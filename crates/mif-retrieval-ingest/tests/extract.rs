@@ -230,7 +230,7 @@ provenance:
         assert!(valid("temporal:\n  validUntil: 2026-07-03\n"));
         assert!(valid("temporal:\n  validUntil: 2026-07-02T10:30:00Z\n"));
         assert!(!valid("temporal:\n  validUntil: soon\n"));
-        // MIF asks for a time zone, and for seconds as RFC 3339 has them.
+        // MIF asks for a time zone (D18), and for seconds as RFC 3339 has them.
         assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30:00\n"));
         assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30Z\n"));
         assert!(!valid("temporal:\n  validFrom: \"\"\n"));
