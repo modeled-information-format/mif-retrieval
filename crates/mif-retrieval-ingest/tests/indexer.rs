@@ -911,6 +911,22 @@ mod indexer {
         );
         assert!(bench.all("index.db").is_empty());
 
+        // One value in a wrong format is enough, also when only tried.
+        let mut documents = bench.handed(&[TAPE, POLLINATION]);
+        let markdown = &documents[1].markdown;
+        let without_zone = markdown.replace("2026-04-01T00:00:00Z", "2026-04-01T00:00:00");
+        assert_ne!(*markdown, without_zone);
+        documents[1].markdown = without_zone;
+        for trial in [true, false] {
+            let error = bench.load("1.0.0", &documents, trial).unwrap_err();
+            assert!(
+                matches!(&error, IngestError::NotLoaded { count: 1, reason }
+                    if reason.contains("2026-04-01T00:00:00")),
+                "{error}"
+            );
+        }
+        assert!(bench.all("index.db").is_empty());
+
         bench.load("1.0.0", &bench.handed(&[TAPE]), false).unwrap();
         let mut other = bench.handed(&[POLLINATION]);
         other[0].path = TAPE.to_string();

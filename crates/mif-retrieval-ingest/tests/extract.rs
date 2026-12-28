@@ -228,12 +228,18 @@ provenance:
             reader.read(PATH, &text, &mut report).is_some()
         };
         assert!(valid("temporal:\n  validUntil: 2026-07-03\n"));
+        assert!(valid("temporal:\n  validUntil: 2026-07-02T10:30:00Z\n"));
         assert!(!valid("temporal:\n  validUntil: soon\n"));
+        // MIF asks for a time zone, and for seconds as RFC 3339 has them.
+        assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30:00\n"));
+        assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30Z\n"));
         assert!(!valid("temporal:\n  validFrom: \"\"\n"));
         let concept = "urn:mif:6fc7dceb-022c-5ab1-8efd-ff4b4de7251d";
         assert!(valid(&citation(concept)));
         assert!(valid(&citation("https://example.org/x")));
         assert!(!valid(&citation("/sub/d.md")));
+        assert!(valid(&citation("https://example.org/caf%C3%A9")));
+        assert!(!valid(&citation("https://example.org/café")));
     }
 
     #[test]
