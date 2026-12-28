@@ -183,12 +183,12 @@ provenance:
     #[test]
     fn what_cannot_be_used_is_reported_and_the_document_kept() {
         let text = document(
-            "temporal:\n  validFrom: \"\"\n  validUntil: soon\n  ttl: Pfoo\n  decay:\n    strength: 0.5\n\
+            "temporal:\n  ttl: Pfoo\n  decay:\n    halfLife: Pbar\n    strength: 0.5\n\
              ontology:\n  id: seed-library\n  version: 9.0.0\n",
         );
         let (meta, report) = extract(&extractor(), PATH, &text);
         let meta = meta.unwrap();
-        assert_eq!((meta.valid_until, meta.lapses_at), (None, None));
+        assert_eq!(meta.lapses_at, None);
         assert_eq!(meta.decay_strength, Some(0.5));
         assert_eq!(meta.ontology_version.as_deref(), Some("0.1.0"));
         let unusable = |field: &str| NoticeKind::UnusableValue {
@@ -198,9 +198,8 @@ provenance:
         assert_eq!(
             kinds,
             [
-                unusable("temporal.validFrom"),
-                unusable("temporal.validUntil"),
                 unusable("temporal.ttl"),
+                unusable("temporal.decay.halfLife"),
                 NoticeKind::OntologyVersion {
                     id: "seed-library".to_string(),
                     declared: "9.0.0".to_string(),
@@ -208,6 +207,33 @@ provenance:
                 },
             ]
         );
+    }
+
+    /// Requirement 1.8: MIF's validator refuses a date that is none and a
+    /// relative citation address, and such a document is not indexed.
+    #[test]
+    fn a_value_in_a_wrong_format_makes_the_document_invalid() {
+        let citation = |url: &str| {
+            format!(
+                "citations:\n  - '@type': Citation\n    citationType: article\n    \
+                 citationRole: supports\n    title: A page\n    url: {url}\n"
+            )
+        };
+        let valid = |frontmatter: &str| {
+            let reader = Reader {
+                personal_data: PersonalDataCheck::Report,
+            };
+            let mut report = BuildReport::default();
+            let text = document(frontmatter);
+            reader.read(PATH, &text, &mut report).is_some()
+        };
+        assert!(valid("temporal:\n  validUntil: 2026-07-03\n"));
+        assert!(!valid("temporal:\n  validUntil: soon\n"));
+        assert!(!valid("temporal:\n  validFrom: \"\"\n"));
+        let concept = "urn:mif:6fc7dceb-022c-5ab1-8efd-ff4b4de7251d";
+        assert!(valid(&citation(concept)));
+        assert!(valid(&citation("https://example.org/x")));
+        assert!(!valid(&citation("/sub/d.md")));
     }
 
     #[test]

@@ -11,6 +11,16 @@ No crate is on crates.io.
 
 ### Changed
 
+- The `mif-*` crates move from 0.18.1 to 0.20.0, and `rusqlite` from 0.43 to
+  0.44, together: `mif-store` 0.20.0 uses 0.44, and only one version of SQLite
+  can be linked. The evaluation gives the same scores.
+- `mif-schema` now checks the format of dates and addresses, so `index` skips
+  and reports a document that it used to index with a notice, or without one:
+  one with a date that is none (`validUntil: soon`), or with a citation `url`
+  that is not absolute (`/sub/page.md`). Cite another document by its
+  `urn:mif:<uuid>`. What an index already holds of such a document stays in it
+  until the document is mended or removed. A date alone (`2026-07-03`) is
+  still valid.
 - The evaluation's cached vectors are tied to what they are made from: the
   model and its commit, the documents, how those are split, and the questions.
   They no longer name a `mif-embed` version, so a release of `mif-embed` that
@@ -23,8 +33,7 @@ No crate is on crates.io.
   documentation says "bundle" where it said "vault" of a set of MIF documents
   that is not an Obsidian vault. The decision log is unchanged.
 - `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code
-  changed for either. `rusqlite` stays at 0.43: `mif-store` 0.18.1 uses 0.43, and
-  only one version of SQLite can be linked.
+  changed for either.
 - The `mif-*` crates move from 0.17.0 to 0.18.1. A document saved with Windows
   (`\r\n`) line endings, or with a byte order mark, is now indexed: with 0.17
   it was skipped as having no frontmatter, which a Windows checkout with
@@ -32,8 +41,7 @@ No crate is on crates.io.
   run on such a bundle adds them. A document's content hash is of its text
   without the byte order mark and with `\n` line endings, so a checkout that
   differs only in those is not embedded again; the hash of every document that
-  was indexable before is unchanged. The fixture's cached vectors name
-  `mif-embed` 0.18.1; the vectors themselves are the same.
+  was indexable before is unchanged.
 - `fancy-regex` moves from 0.20.2 to 0.21.0, the version `jsonschema` 0.66 uses.
 - The `mif-*` crates move from 0.15.0 to 0.17.0. Downloaded models are now
   kept in `$XDG_CACHE_HOME/mif/models` (by default `~/.cache/mif/models`) on
