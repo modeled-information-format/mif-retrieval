@@ -209,6 +209,50 @@ provenance:
         );
     }
 
+    /// MIF's validator lets no such date through a [`Reader`], but an extractor
+    /// takes a reading from anywhere, and the two read dates each in their own
+    /// way.
+    #[test]
+    fn a_date_that_cannot_be_read_is_reported_and_left_empty() {
+        let text = document("temporal:\n  validUntil: 2026-07-02T10:30:00Z\n");
+        let mut report = BuildReport::default();
+        let reader = Reader {
+            personal_data: PersonalDataCheck::Report,
+        };
+        let mut reading = reader.read(PATH, &text, &mut report).unwrap();
+        reading.document.projection["temporal"]["validUntil"] = "soon".into();
+        let meta = extractor().extract(&reading, content_hash(&text), &mut report);
+        let meta = meta.unwrap();
+        assert_eq!(meta.valid_until, None);
+        assert!(meta.created.is_some());
+        let kinds: Vec<_> = report.notices.into_iter().map(|n| n.kind).collect();
+        let field = "temporal.validUntil".to_string();
+        assert_eq!(kinds, [NoticeKind::UnusableValue { field }]);
+    }
+
+    /// Whatever form of a date MIF's validator accepts is read.
+    #[test]
+    fn a_valid_date_is_never_left_empty() {
+        for date in [
+            "2026-07-02",
+            "2026-07-02T10:30:00Z",
+            "2026-07-02t10:30:00z",
+            "2026-07-02 10:30:00Z",
+            "2026-07-02 10:30:00.5+02:00",
+            "2026-07-02T10:30:00.1234567890123-08:00",
+            "2016-12-31T23:59:60Z",
+            "2026-07-02T10:30:60Z",
+            "2026-07-02T10:30:00-00:00",
+            "0000-01-01T00:00:00+23:59",
+            "9999-12-31T23:59:59-23:59",
+        ] {
+            let text = document(&format!("temporal:\n  validUntil: \"{date}\"\n"));
+            let (meta, report) = extract(&extractor(), PATH, &text);
+            assert!(meta.unwrap().valid_until.is_some(), "{date}");
+            assert!(report.notices.is_empty(), "{date}");
+        }
+    }
+
     /// Requirement 1.8: MIF's validator refuses a date that is none and a
     /// relative citation address, and such a document is not indexed.
     #[test]
