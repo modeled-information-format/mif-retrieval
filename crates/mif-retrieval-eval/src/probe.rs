@@ -20,8 +20,8 @@ pub struct Probe {
     question: Vec<f32>,
 }
 
-/// A short text, one with letters outside ASCII, and one that is longer than
-/// the default model reads. No part of the last is like another, so that
+/// A short text, one with letters outside ASCII, and one of about 1,100 tokens,
+/// twice what the embedders read of a text (512, their own included). No part of the last is like another, so that
 /// cutting it elsewhere changes its vector.
 fn texts() -> [String; 3] {
     let beds = (1..=90_u32).map(|n| {
@@ -74,4 +74,30 @@ impl Probe {
 fn near(a: &[f32], b: &[f32]) -> bool {
     let squares: f32 = a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum();
     a.len() == b.len() && squares.sqrt() <= NEAR
+}
+
+#[cfg(test)]
+mod tests {
+    use mif_retrieval_models::Models;
+
+    use super::*;
+
+    /// Else a model that is made to read more or less would give the same
+    /// vectors.
+    #[test]
+    #[ignore = "loads the models"]
+    fn the_long_text_is_longer_than_any_embedder_reads() {
+        let [_, _, long] = texts();
+        let shorter = &long[..long.len() * 2 / 3];
+        for name in ["all-MiniLM-L6-v2", "gte-modernbert-base"] {
+            let models = Models::built_in().unwrap().with_embedder(name).unwrap();
+            let model = models.load_embedder().unwrap();
+            println!("{name}: {} tokens", model.count_tokens(&long));
+            let start = std::time::Instant::now();
+            Probe::of(model.as_ref()).unwrap();
+            println!("{name}: a probe takes {:?}", start.elapsed());
+            let vectors = model.embed_passages(&[&long, shorter]).unwrap();
+            assert!(near(&vectors[0], &vectors[1]), "{name} reads all of it");
+        }
+    }
 }

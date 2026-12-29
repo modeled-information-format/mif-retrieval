@@ -8,11 +8,12 @@ use mif_embed::passages::{Passage, Span, passages as split};
 use mif_retrieval_core::DocId;
 use mif_retrieval_models::{Embedder, ModelId};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::bm25::estimate_tokens;
 use crate::gold::{GoldItem, digest};
 use crate::probe::Probe;
-use crate::{Corpus, EvalError};
+use crate::{Corpus, CorpusDoc, EvalError};
 
 /// One passage of a document.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,22 +82,30 @@ pub fn embed_corpus(
 ) -> Result<Vec<IndexedPassage>, EvalError> {
     let mut passages = Vec::new();
     for doc in corpus.docs() {
-        let split = split(&doc.projection, &|text| embedder.count_tokens(text));
+        let mut split = split_doc(doc, embedder);
         let texts: Vec<&str> = split.iter().map(|p| p.text.as_str()).collect();
         let vectors = embedder.embed_passages(&texts)?;
-        for (passage, vector) in split.into_iter().zip(vectors) {
-            passages.push(IndexedPassage {
-                doc: doc.id.clone(),
-                heading: passage.heading,
-                tokens: embedder.count_tokens(&passage.text),
-                text: passage.text,
-                body: passage.body,
-                span: passage.span,
-                vector,
-            });
+        for (passage, vector) in split.iter_mut().zip(vectors) {
+            passage.vector = vector;
         }
+        passages.append(&mut split);
     }
     Ok(passages)
+}
+
+/// The passages of `doc` as `embedder` counts tokens, without their vectors.
+fn split_doc(doc: &CorpusDoc, embedder: &dyn Embedder) -> Vec<IndexedPassage> {
+    let split = split(&doc.projection, &|text| embedder.count_tokens(text));
+    let passages = split.into_iter().map(|passage| IndexedPassage {
+        doc: doc.id.clone(),
+        heading: passage.heading,
+        tokens: embedder.count_tokens(&passage.text),
+        text: passage.text,
+        body: passage.body,
+        span: passage.span,
+        vector: Vec::new(),
+    });
+    passages.collect()
 }
 
 impl Embedded {
@@ -139,10 +148,10 @@ impl Embedded {
     /// this corpus and gold set.
     ///
     /// The passages are split with [`estimate_tokens`], so no model is needed.
-    /// They are not the ones that are embedded, but a change to the splitter
-    /// changes them too. The version of `mif-embed` is not in the digest: a
-    /// release that splits as before leaves the vectors as they are. Whether
-    /// the model computes as before is for its [`Probe`] to say.
+    /// They are not the ones that are embedded, and a change to the splitter
+    /// may change only those: [`Embedded::check`] finds that. The version of
+    /// `mif-embed` is not in the digest: a release that splits as before leaves
+    /// the vectors as they are.
     pub fn cache_digest(corpus: &Corpus, items: &[GoldItem]) -> String {
         let docs = corpus.docs().iter();
         let split = docs.map(|d| passages_text(&split(&d.projection, &estimate_tokens)));
@@ -168,9 +177,7 @@ impl Embedded {
                     heading: p.heading.clone(),
                     text: p.text.clone(),
                     body: p.body.clone(),
-                    span: p
-                        .span
-                        .map(|s| [s.start_char, s.end_char, s.start_line, s.end_line]),
+                    span: p.span.map(numbers),
                     tokens: p.tokens,
                 })
                 .collect(),
@@ -181,24 +188,50 @@ impl Embedded {
         crate::write_file(path, &bytes)
     }
 
-    /// Reads the cache file at `path` when it is what `model` would compute
-    /// now for `corpus` and `items`.
+    /// Reads the cache file at `path`, failing when it is not what `model`
+    /// would compute now for `corpus` and `items`.
     pub fn reuse(
         path: &Path,
         corpus: &Corpus,
         items: &[GoldItem],
         model: &dyn Embedder,
-    ) -> Option<Self> {
-        let kept = Self::read(path, corpus, items, model.id()).ok()?;
-        kept.probe.check(model).ok()?;
-        Some(kept)
+    ) -> Result<Self, EvalError> {
+        let kept = Self::read(path, corpus, items, model.id())?;
+        kept.check(corpus, model)?;
+        Ok(kept)
+    }
+
+    /// Fails when `model` computes other vectors now, or when `corpus` is split
+    /// into other passages with its token counts.
+    pub fn check(&self, corpus: &Corpus, model: &dyn Embedder) -> Result<(), EvalError> {
+        self.probe.check(model)?;
+        let docs = corpus.docs().iter();
+        let now: Vec<_> = docs.flat_map(|doc| split_doc(doc, model)).collect();
+        let kept = self.passages.iter().map(|kept| IndexedPassage {
+            vector: Vec::new(),
+            ..kept.clone()
+        });
+        let kept: Vec<_> = kept.collect();
+        if now == kept {
+            return Ok(());
+        }
+        let differ = now.iter().zip(&kept).find(|(now, kept)| now != kept);
+        let place = differ.map_or_else(
+            || format!("{} instead of {}", now.len(), kept.len()),
+            |(now, _)| format!("the first in {}", now.doc),
+        );
+        Err(EvalError::Config(format!(
+            "the documents are now split into other passages than the kept ones ({place}); \
+             compute them again (`just eval-cache` for the fixture's)"
+        )))
     }
 
     /// Reads a cache file, failing when it was not computed from `corpus` and
     /// `items` by `model`.
     ///
     /// No model is loaded, so this cannot tell whether the model computes
-    /// other vectors now: [`Embedded::reuse`] and `just test-models` do.
+    /// other vectors or counts other tokens now: [`Embedded::reuse`] and
+    /// `just test-models` do.
     pub fn read(
         path: &Path,
         corpus: &Corpus,
@@ -268,12 +301,23 @@ impl Embedded {
     }
 }
 
-/// Everything of `passages` that is embedded or kept beside a vector.
+/// The four numbers of `span`, as [`IndexedPassage::span`] names them.
+const fn numbers(span: Span) -> [usize; 4] {
+    [
+        span.start_char,
+        span.end_char,
+        span.start_line,
+        span.end_line,
+    ]
+}
+
+/// Everything of `passages` that is embedded or kept beside a vector, as JSON:
+/// its escaping does not change with the version of Rust, as that of `{:?}` may.
 fn passages_text(passages: &[Passage]) -> String {
     let parts = passages
         .iter()
-        .map(|p| format!("{:?}", (&p.heading, &p.text, &p.body, &p.span)));
-    parts.collect::<Vec<_>>().join("\n")
+        .map(|p| json!([p.heading, p.text, p.body, p.span.map(numbers)]));
+    Value::Array(parts.collect()).to_string()
 }
 
 /// `header` as a line of JSON, and after it `vectors` as little-endian `f32`.
@@ -305,8 +349,6 @@ pub fn from_bytes<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<(T, Ve
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -318,15 +360,39 @@ mod tests {
         assert_eq!(now, passages_text(&split(&projection, &estimate_tokens)));
 
         assert_ne!(now, passages_text(&passages[1..]));
-        let changes: [fn(&mut Passage); 3] = [
+        let changes: [fn(&mut Passage); 4] = [
+            |p| p.span = None,
             |p| p.text.push('.'),
             |p| p.body.push('.'),
             |p| p.heading = Some("Another".to_string()),
         ];
         for change in changes {
+            // The last one has a span; the first is the summary.
             let mut other = passages.clone();
-            change(&mut other[0]);
+            change(other.last_mut().unwrap());
             assert_ne!(now, passages_text(&other));
         }
+    }
+
+    /// The digests in the committed files hang on this form.
+    #[test]
+    fn passages_are_digested_as_json() {
+        let span = Span {
+            start_char: 1,
+            end_char: 2,
+            start_line: 3,
+            end_line: 4,
+        };
+        let passage = Passage {
+            heading: None,
+            text: "Één\u{301}\n\"🌱\"".to_string(),
+            body: "b".to_string(),
+            span: Some(span),
+            section: Some(9),
+        };
+        assert_eq!(
+            passages_text(&[passage]),
+            "[[null,\"Één\u{301}\\n\\\"🌱\\\"\",\"b\",[1,2,3,4]]]"
+        );
     }
 }

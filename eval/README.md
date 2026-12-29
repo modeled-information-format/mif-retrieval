@@ -22,9 +22,11 @@ set, the model, or how documents are split changes; a check fails until then.
 A new version of `mif-embed` that changes none of these leaves the cache as it
 is. Each cache file also holds what the model said about a few fixed texts.
 `--reuse-vectors` and `just test-models` load the model and compare that with
-what it says now. `just check` and CI load no model, so they cannot find that
-a new `mif-embed` or candle computes other vectors with the same model: run
-`just test-models` after moving either. `just eval-full` embeds and scores the proving vault and the
+what it says now, and split the documents again with its token counts.
+`--reuse-vectors` says why when it computes the vectors again. `just check` and
+CI load no model, so they cannot find that a new `mif-embed` or candle computes
+other vectors with the same model: run `just test-models` by hand after moving
+either. `just eval-full` embeds and scores the proving vault and the
 pinned vault, measures latency, and writes `reports/`:
 
 ```sh

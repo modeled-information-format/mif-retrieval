@@ -454,7 +454,7 @@ Options:
           Write those two cache files
 
       --reuse-vectors <REUSE_VECTORS>
-          Read the vectors of arms 1 to 3 from this cache file if it is current; otherwise compute them and write it
+          Read the vectors of arms 1 to 3 from this cache file if it is current; otherwise say why, compute them, and write it
 
       --record-baseline <DECISION>
           Record this run as the baseline, citing the owner decision behind it

@@ -56,7 +56,7 @@ pub struct Recorded {
     embedder: ModelId,
     dims: usize,
     reranker: Option<ModelId>,
-    model: Option<Box<dyn Embedder>>,
+    model: Option<Arc<dyn Embedder>>,
     /// What the model said about a few fixed texts when the file was made.
     probe: Option<Probe>,
     entries: Arc<Mutex<Entries>>,
@@ -66,7 +66,7 @@ pub struct Recorded {
 
 impl Recorded {
     /// Passes everything on to `model` and records what it says.
-    pub fn recording(model: Box<dyn Embedder>) -> Self {
+    pub fn recording(model: Arc<dyn Embedder>) -> Self {
         Self {
             embedder: model.id().clone(),
             dims: model.dims(),

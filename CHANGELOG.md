@@ -37,8 +37,10 @@ No crate is on crates.io.
   They no longer name a `mif-embed` version, so a release of `mif-embed` that
   changes none of these no longer makes them out of date. Each cache file also
   holds what the model said about a few fixed texts: `--reuse-vectors` and
-  `just test-models` compare it with what the model says now. A cache file
-  kept with `eval run --reuse-vectors` is computed again once.
+  `just test-models` compare it with what the model says now, and compare the
+  kept passages with how the documents are split now. A cache file kept with
+  `eval run --reuse-vectors` is computed again once. Whenever that option
+  computes the vectors again although the file exists, it says why.
 - The repository follows the organization's style standard: the documentation
   site takes the canonical `mif-brand.css` with a lock file beside it, and is
   built with Astro 7.5.3 and Starlight 0.43.4; `.editorconfig`,

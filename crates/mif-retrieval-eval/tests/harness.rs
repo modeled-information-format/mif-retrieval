@@ -5,13 +5,14 @@
 mod harness {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use mif_retrieval_core::{DocId, Instant, Principal, Scope, Window};
     use mif_retrieval_eval::{
         AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, Corpus, CorpusRules, Embedded,
         EntityLink, EvalError, Found, GoldItem, GraphTrace, IndexedPassage, PipelineIndex, Probe,
         Ranking, Recorded, Reranking, Review, ReviewRecord, RunSource, SearchMode, Setup,
-        StoreIndex, read_gold, run_arm, score, summarize,
+        StoreIndex, embed_corpus, read_gold, run_arm, score, summarize,
     };
     use mif_retrieval_models::{Embedder, ModelError, ModelId, Models};
     use mif_retrieval_pipeline::Routing;
@@ -117,6 +118,12 @@ mod harness {
                 .map(|i| (i.question.clone(), axis(3)))
                 .collect(),
         }
+    }
+
+    /// The fixture as [`Computing`] embeds it.
+    fn computed(corpus: &Corpus, items: &[GoldItem]) -> Embedded {
+        let passages = embed_corpus(corpus, &Computing::now()).unwrap();
+        Embedded::compute(corpus, items, passages, &Computing::now()).unwrap()
     }
 
     fn found(doc: &DocId, tokens: usize) -> Found {
@@ -368,12 +375,12 @@ mod harness {
     fn vectors_that_are_computed_otherwise_are_not_reused() {
         let (corpus, items, _) = fixture();
         let path = folder("computed").join("vectors.bin");
-        one_hot(&corpus, &items).write(&path).unwrap();
-        let reused = |model: &Computing| Embedded::reuse(&path, &corpus, &items, model).is_some();
-        assert!(reused(&Computing::now()));
+        computed(&corpus, &items).write(&path).unwrap();
+        let reused = |model: &Computing| Embedded::reuse(&path, &corpus, &items, model);
+        reused(&Computing::now()).unwrap();
 
         let recorded = path.with_extension("recorded");
-        let recording = Recorded::recording(Box::new(Computing::now()));
+        let recording = Recorded::recording(Arc::new(Computing::now()));
         recording.embed_passages(&["a text"]).unwrap();
         recording.write(&recorded).unwrap();
         let recorded = Recorded::read(&recorded, &model()).unwrap();
@@ -384,7 +391,7 @@ mod harness {
             shift: 1e-5,
             ..Computing::now()
         };
-        assert!(reused(&other_processor));
+        reused(&other_processor).unwrap();
         recorded.check_model(&other_processor).unwrap();
 
         // Only the long text shows the first; the second is in every vector.
@@ -397,14 +404,49 @@ mod harness {
             ..Computing::now()
         };
         for otherwise in [cuts_sooner, shifted] {
-            assert!(!reused(&otherwise));
-            let error = recorded.check_model(&otherwise).unwrap_err().to_string();
-            assert!(error.contains("eval-cache"), "{error}");
+            for error in [
+                reused(&otherwise).unwrap_err(),
+                recorded.check_model(&otherwise).unwrap_err(),
+            ] {
+                let error = error.to_string();
+                assert!(error.contains("other vectors"), "{error}");
+            }
+        }
+    }
+
+    /// A splitter may change what it makes of the model's token counts and not
+    /// of the estimate that the digest of the file is made with.
+    #[test]
+    fn passages_that_are_split_otherwise_are_not_reused() {
+        let (corpus, items, _) = fixture();
+        let path = folder("split").join("vectors.bin");
+        let embedded = computed(&corpus, &items);
+        let changes: [fn(&mut Vec<IndexedPassage>); 8] = [
+            |p| p[1].heading = Some("Another".to_string()),
+            |p| p[1].text.push('.'),
+            |p| p[1].body.push('.'),
+            |p| p[1].span = None,
+            |p| p[1].tokens += 1,
+            |p| p[1].doc = p.last().unwrap().doc.clone(),
+            |p| drop(p.pop()),
+            |p| p.push(p[1].clone()),
+        ];
+        assert!(embedded.passages[1].span.is_some());
+        for (at, change) in changes.into_iter().enumerate() {
+            let mut other = embedded.clone();
+            change(&mut other.passages);
+            other.write(&path).unwrap();
+            // Without the model it is not seen.
+            Embedded::read(&path, &corpus, &items, &model()).unwrap();
+            let reused = Embedded::reuse(&path, &corpus, &items, &Computing::now());
+            let error = reused.map(|_| at).unwrap_err().to_string();
+            assert!(error.contains("split into other passages than"), "{error}");
         }
     }
 
     /// `just check` reads the committed files without a model, so only this
-    /// finds that the model computes other vectors now.
+    /// finds that the model computes other vectors now, or that the documents
+    /// are split otherwise with its token counts.
     #[test]
     #[ignore = "loads a model"]
     fn the_committed_vectors_are_those_the_model_computes_now() {
@@ -414,7 +456,7 @@ mod harness {
         let (corpus, items, _) = fixture();
         let path = repo().join("eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin");
         let kept = Embedded::read(&path, &corpus, &items, model.id()).unwrap();
-        kept.probe.check(model.as_ref()).unwrap();
+        kept.check(&corpus, model.as_ref()).unwrap();
         recorded().check_model(model.as_ref()).unwrap();
     }
 
