@@ -39,7 +39,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/pin-check.yml@398942979baafb84b4f8322590f455b015fab374
+      modeled-information-format/.github/.github/workflows/pin-check.yml@c75b38ba32fcaad9354cb3a112c4bb5668ef15fb
 
   # ---------------------------------------------------------------------------
   # The Rust gates. Each job runs one recipe of `just check`, with the command
@@ -165,4 +165,4 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@398942979baafb84b4f8322590f455b015fab374
+      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@c75b38ba32fcaad9354cb3a112c4bb5668ef15fb
