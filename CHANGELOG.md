@@ -15,7 +15,8 @@ No crate was published from this repository. The crates on crates.io come from
 - The code and the documentation are now part of
   [`mif-rs`](https://github.com/modeled-information-format/mif-rs). This
   repository will be archived. The site holds only redirect pages: each old
-  address leads to its page under <https://mif-spec.dev/mif-rs/retrieval/>.
+  address leads to its page under <https://mif-spec.dev/mif-rs/retrieval/>, or
+  to that start page where a page was not kept.
 - The `mif-*` crates move from 0.18.1 to 0.20.0, and `rusqlite` from 0.43 to
   0.44, together: `mif-store` 0.20.0 uses 0.44, and only one version of SQLite
   can be linked. The evaluation gives the same scores.

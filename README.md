@@ -42,7 +42,7 @@ gh attestation verify <file> --repo modeled-information-format/mif-rs
 
 | Looking for | Go to |
 | --- | --- |
-| Documentation | [Retrieval in the `mif-rs` documentation](https://mif-spec.dev/mif-rs/retrieval/). Every address of the old site leads to its new page |
+| Documentation | [Retrieval in the `mif-rs` documentation](https://mif-spec.dev/mif-rs/retrieval/). Every address of the old site leads to its new page, or to the start page where a page was not kept |
 | Source code | The `mif-retrieval-*` crates in [`mif-rs/crates`](https://github.com/modeled-information-format/mif-rs/tree/main/crates) |
 | Questions and defects | [Issues of `mif-rs`](https://github.com/modeled-information-format/mif-rs/issues) |
 | Reporting a vulnerability | [Security policy of `mif-rs`](https://github.com/modeled-information-format/mif-rs/security/policy) |
