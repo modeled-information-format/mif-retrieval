@@ -7,8 +7,9 @@ description: Index of the mif-retrieval documentation, organized by Diátaxis ty
 # mif-retrieval documentation
 
 Documentation for `mif-retrieval`, organized by
-[Diátaxis](https://diataxis.fr/) type. The same pages are served, with search,
-at <https://modeled-information-format.github.io/mif-retrieval/>.
+[Diátaxis](https://diataxis.fr/) type, as it was before the code moved to
+`mif-rs`. The current pages are served at
+<https://mif-spec.dev/mif-rs/retrieval/>.
 
 ---
 
@@ -46,7 +47,7 @@ Task-oriented. Follow these when you want to accomplish a specific goal.
 | Guide | Summary |
 | --- | --- |
 | [Connect an agent](how-to/connect-an-agent.md) | Serve an index to an agent over the Model Context Protocol |
-| [Build the documentation site](how-to/build-the-docs-site.md) | Build, preview, and check the site that serves these pages |
+| [Build the redirect site](how-to/build-the-docs-site.md) | Build and check the pages that lead the old addresses to `mif-rs` |
 | [Instantiate with Copier](how-to/instantiate-with-copier.md) | How this repository was generated from its template, and how to pull future improvements with `copier update` |
 
 ---

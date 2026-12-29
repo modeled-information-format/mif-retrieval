@@ -2,6 +2,9 @@
 
 ## Reporting a Vulnerability
 
+`mif-retrieval` is now part of `mif-rs`. Report a vulnerability in it through the
+[security policy of `mif-rs`](https://github.com/modeled-information-format/mif-rs/security/policy).
+
 Please do **not** open a public GitHub issue for security vulnerabilities.
 
 Report security issues by emailing the maintainer directly or using the

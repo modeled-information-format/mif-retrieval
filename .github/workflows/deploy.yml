@@ -1,14 +1,13 @@
 ---
 name: Deploy to GitHub Pages
 
-# Builds the Astro + Starlight site in site/ from docs/ and publishes it to
-# project Pages at /mif-retrieval. Modeled on the deploy.yml of mif-rs and the
-# mif-docs plugin: only GitHub-owned actions, each pinned to a full commit SHA
-# (withastro/action nests pnpm/action-setup, which the organization's Actions
-# allow-list rejects). Every pull request builds the site and checks the links,
-# and publishes nothing: "Build site" is a required check, which Dependabot
-# auto-merge relies on, and a required check must report on every pull request,
-# so there is no path filter.
+# Builds the redirect pages in site/, which lead every address the
+# documentation had here to its page in the mif-rs site, and publishes them to
+# project Pages at /mif-retrieval. Only GitHub-owned actions are used, each
+# pinned to a full commit SHA. Every pull request builds the pages, checks
+# the targets, and publishes nothing: "Build site" is a required check, which
+# Dependabot auto-merge relies on, and a required check must report on every
+# pull request, so there is no path filter.
 
 "on":
   push:
@@ -43,20 +42,12 @@ jobs:
         with:
           # Node 24 is the current Active LTS; an exact major, never lts/*.
           node-version: '24'
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-
-      # The site has its own package.json and node_modules in site/, apart
-      # from the Rust workspace.
-      - name: Install site dependencies
-        run: npm ci
-        working-directory: site
 
       - name: Build site
         run: npm run build
         working-directory: site
 
-      - name: Check links in the built site
+      - name: Check the redirects and their targets
         run: npm run check-links
         working-directory: site
 

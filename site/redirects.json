@@ -1,0 +1,32 @@
+{
+  "newSite": "https://mif-spec.dev/mif-rs/",
+  "home": "retrieval/",
+  "redirects": {
+    "": "retrieval/",
+    "audits/2026-12-18-task-audit/": "retrieval/audits/2026-12-18-task-audit/",
+    "explanation/architecture/": "retrieval/explanation/architecture/",
+    "explanation/attested-pipeline/": "retrieval/",
+    "how-to/build-the-docs-site/": "retrieval/",
+    "how-to/connect-an-agent/": "retrieval/how-to/connect-an-agent/",
+    "how-to/instantiate-with-copier/": "retrieval/",
+    "instance/": "retrieval/",
+    "proposals/adr-023-relationship-inverse-and-weight/": "retrieval/proposals/adr-023-relationship-inverse-and-weight/",
+    "proposals/adr-024-ontology-discovery-strategies/": "retrieval/proposals/adr-024-ontology-discovery-strategies/",
+    "proposals/adr-025-conformance-level-of-every-field/": "retrieval/proposals/adr-025-conformance-level-of-every-field/",
+    "proposals/adr-026-one-decay-formula/": "retrieval/proposals/adr-026-one-decay-formula/",
+    "proposals/adr-027-relationship-validity-window/": "retrieval/proposals/adr-027-relationship-validity-window/",
+    "readme/": "retrieval/",
+    "reference/cli/": "retrieval/reference/cli/",
+    "reference/gates/": "retrieval/",
+    "reference/mcp-server/": "retrieval/reference/mcp-server/",
+    "reference/plugin-parity/": "retrieval/reference/plugin-parity/",
+    "specs/graph-rag-scale/design/": "retrieval/specs/graph-rag-scale/design/",
+    "specs/graph-rag-scale/requirements/": "retrieval/specs/graph-rag-scale/requirements/",
+    "specs/graph-rag-scale/tasks/": "retrieval/specs/graph-rag-scale/tasks/",
+    "specs/graph-rag/design/": "retrieval/specs/graph-rag/design/",
+    "specs/graph-rag/requirements/": "retrieval/specs/graph-rag/requirements/",
+    "specs/graph-rag/tasks/": "retrieval/specs/graph-rag/tasks/",
+    "tutorials/first-index-and-question/": "retrieval/tutorials/first-index-and-question/",
+    "tutorials/run-the-concept/": "retrieval/tutorials/run-the-concept/"
+  }
+}

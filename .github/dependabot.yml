@@ -1,5 +1,4 @@
-# Weekly dependency updates for the Rust workspace, the workflow pins, and the
-# documentation site. Same schedule and commit prefix as mif-rs and mif-release.
+# Weekly dependency updates for the Rust workspace and the workflow pins. Same schedule and commit prefix as mif-rs and mif-release.
 version: 2
 # A few grouped PRs per ecosystem per week, not one per dependency. Majors are
 # left out of the groups on purpose: each arrives alone and waits for a person.
@@ -112,38 +111,5 @@ updates:
           - "*"
         exclude-patterns:
           - "modeled-information-format/*"
-        update-types:
-          - "minor"
-
-  # The Astro + Starlight site. Astro and Starlight are pinned to the versions
-  # the organization's other sites use, and move together.
-  - package-ecosystem: "npm"
-    directory: "/site"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "America/Chicago"
-    commit-message:
-      prefix: "chore(deps)"
-    open-pull-requests-limit: 10
-    groups:
-      npm-0x:
-        patterns:
-          - "@astrojs/starlight"
-          - "starlight-llms-txt"
-        update-types:
-          - "minor"
-      npm-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "patch"
-      npm-minor:
-        patterns:
-          - "*"
-        exclude-patterns:
-          - "@astrojs/starlight"
-          - "starlight-llms-txt"
         update-types:
           - "minor"

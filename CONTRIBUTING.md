@@ -1,5 +1,8 @@
 # Contributing
 
+**Retrieval moved to [`mif-rs`](https://github.com/modeled-information-format/mif-rs).**
+Contribute there. This repository takes no more changes and will be archived.
+
 Thank you for your interest in `mif-retrieval`.
 
 The project is in development and follows a written plan: the spec sets under
@@ -14,7 +17,7 @@ decided before it is built.
 - [Rust](https://rustup.rs/) 1.95 or later, installed with `rustup`
 - [`just`](https://just.systems), the task runner
 - [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), for the dependency checks
-- Node 24, only for the documentation site in `site/`
+- Node 24, only for the redirect pages in `site/`
 
 ## Getting started
 
@@ -65,10 +68,11 @@ runs one test.
 
 ## Documentation
 
-The pages under `docs/` follow [Diátaxis](https://diataxis.fr/) and are served
-at <https://modeled-information-format.github.io/mif-retrieval/>.
-[Build the documentation site](docs/how-to/build-the-docs-site.md) says how to
-build and check it. After a change to a command, an option, or a tool, run
+The pages under `docs/` follow [Diátaxis](https://diataxis.fr/) and are kept as
+they were before the move. The current ones are at
+<https://mif-spec.dev/mif-rs/retrieval/>.
+[Build the redirect site](docs/how-to/build-the-docs-site.md) says how the old
+addresses lead there. After a change to a command, an option, or a tool, run
 `just docs-reference` and commit the two pages it writes.
 
 ## Commits
@@ -85,7 +89,7 @@ Work reaches `main` through a pull request, never by a direct push.
 2. `just check` passes.
 3. The pull request says what changed and why, and names the task or issue.
 4. The workflows pass: `CI`, `quality-gates`, and, for a change to `docs/` or
-   `site/`, the site build with its link check.
+   `site/`, the build of the redirect pages with its check.
 
 ## Reporting a vulnerability
 

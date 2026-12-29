@@ -6,28 +6,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "check-links": "node scripts/check-links.mjs"
-  },
-  "dependencies": {
-    "@astrojs/markdown-remark": "7.4.0",
-    "@astrojs/starlight": "0.43.4",
-    "astro": "7.5.3",
-    "astro-mermaid": "2.2.2"
-  },
-  "devDependencies": {
-    "starlight-llms-txt": "0.12.0"
-  },
-  "overrides": {
-    "starlight-llms-txt": {
-      "astro": "$astro"
-    },
-    "css-what": "^8.1.0",
-    "esbuild": "0.28.1",
-    "katex": "^0.18.2",
-    "postcss-selector-parser": "^7.1.6",
-    "domutils": "^4.1.2"
+    "build": "node scripts/build-redirects.mjs",
+    "check-links": "node scripts/check-redirects.mjs"
   }
 }

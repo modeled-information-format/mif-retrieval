@@ -104,6 +104,6 @@ docs-reference:
         target/debug/mif-retrieval index fixtures/corpus --index "$index" --log-level off > /dev/null && \
         node site/scripts/gen-reference.mjs target/debug/mif-retrieval "$index"
 
-# Build the documentation site into site/dist and check every link in it
+# Build the redirect pages into site/dist and check that every target answers
 docs-site:
-    cd site && npm ci && npm run build && npm run check-links
+    cd site && npm run build && npm run check-links
