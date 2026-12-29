@@ -462,8 +462,11 @@ number, because identifiers and timestamps look the same.
 | `summary` | `doc_meta.summary` | Used in context lines |
 | Release file `release` | `doc_meta.release` | The release version the record was last loaded from |
 
-A date or duration that cannot be read is left empty and listed in the build
-report, as is a document whose ontology version differs from the loaded
+A duration that cannot be read is left empty and listed in the build report. A
+`validFrom` or `validUntil` in a relationship's `metadata`, which the schema
+does not check, is left empty too, and is not listed. Any other date that is
+not one makes the document invalid (D18). The build report also lists a
+document whose ontology version differs from the loaded
 definition's, or whose ontology was not found under `.mif/ontologies`.
 
 Every edge row also records `origin_doc`, the document whose frontmatter or
@@ -1692,8 +1695,9 @@ following its guide `docs/how-to/write-a-loader.md`: generic over a transport
 `docs/reference/loaders/retrieval-index.md`, and held to the conformance kit
 (D28). Until the `mif-retrieval` crates are on crates.io, it depends on
 `mif-retrieval-ingest` and `mif-retrieval-store` by path on the local
-checkout, so it runs locally and is not merged (Requirement 17.4). Both
-repositories use the same `mif-rs` version (0.18.1); the branch runs
+checkout, so it runs locally and is not merged (Requirement 17.4). The two
+repositories need not use the same `mif-rs` version: `mif-release` uses 0.18.1,
+and this repository 0.20.0 since 2026-12-28. The branch runs
 `mif-release`'s own `just check`, including `cargo deny`.
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)

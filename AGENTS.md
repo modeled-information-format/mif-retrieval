@@ -65,6 +65,11 @@ tests, the documentation build, `cargo deny`, and the fast evaluation. Run
 rest; a recipe whose task is not done yet says so and fails, except `eval-ci`,
 which reports that it was skipped.
 
+`just check` and CI load no search model, so they cannot find that one now
+computes other vectors, counts other tokens, or splits documents otherwise. Run
+`just test-models` by hand whenever the version of a `mif-*` crate or of candle
+changes, and before the pull request.
+
 `just docs-site` builds the documentation site and checks its links. After a
 change to a command, an option, or a tool of the server, run
 `just docs-reference` and commit the two reference pages it writes; do not
