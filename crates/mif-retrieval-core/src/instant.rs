@@ -29,8 +29,9 @@ impl Instant {
     /// Parses an ISO 8601 date or date-time.
     ///
     /// A date-time with an offset or `Z` is converted to UTC. A date-time
-    /// without one is read as UTC, not as local time (D18). A date alone is
-    /// the start of that day in UTC.
+    /// without one is read as UTC, not as local time, as in an argument that a
+    /// person types (D18); a document that has one in a MIF field is not valid
+    /// and does not get here. A date alone is the start of that day in UTC.
     ///
     /// ```
     /// use mif_retrieval_core::Instant;
@@ -148,6 +149,17 @@ mod tests {
                 .to_string(),
             "2026-03-01T12:00:00.250Z"
         );
+    }
+
+    /// Commands read an argument through `FromStr`, and tools through serde.
+    #[test]
+    fn an_argument_without_a_time_zone_is_in_utc() {
+        let want = Instant::parse("2026-07-02T10:30:00Z").unwrap();
+        for typed in ["2026-07-02T10:30:00", "2026-07-02T10:30"] {
+            assert_eq!(typed.parse::<Instant>().unwrap(), want);
+            let json = format!("\"{typed}\"");
+            assert_eq!(serde_json::from_str::<Instant>(&json).unwrap(), want);
+        }
     }
 
     #[test]

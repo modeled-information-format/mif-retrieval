@@ -52,7 +52,10 @@ phase whose gate fails does not start the next one.
 - **No real content in fixtures.** Everything under `fixtures/` is invented.
 - **Naming.** Write "Amazon Bedrock" in full, never "Bedrock" alone.
 - **String order** is UTF-16 code units through `cmp_utf16` wherever the design
-  gives a normative order, and naive date-times are UTC (D18).
+  gives a normative order (D18).
+- **Date-times.** One without a time zone is read as UTC in an argument of a
+  command or a tool. In a MIF field of a document it makes the document
+  invalid, and `index` skips and reports it (D18). A date alone is valid in both.
 
 ## Gates
 
@@ -61,6 +64,11 @@ tests, the documentation build, `cargo deny`, and the fast evaluation. Run
 `just hooks` once per clone so Git runs the gates too. `just --list` shows the
 rest; a recipe whose task is not done yet says so and fails, except `eval-ci`,
 which reports that it was skipped.
+
+`just check` and CI load no search model, so they cannot find that one now
+computes other vectors, counts other tokens, or splits documents otherwise. Run
+`just test-models` by hand whenever the version of a `mif-*` crate or of candle
+changes, and before the pull request.
 
 `just docs-site` builds the documentation site and checks its links. After a
 change to a command, an option, or a tool of the server, run

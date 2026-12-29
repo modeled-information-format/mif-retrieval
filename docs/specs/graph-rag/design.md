@@ -136,7 +136,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D15 | Budgets: p95 warm retrieval latency 800 ms on one machine; index build at most 20 minutes per 10,000 documents (10 until 2026-12-16, which no model met) | Owner (2026-12-16) |
 | D16 | Generation metrics are deterministic by default. A reader model and a judge model are an approved future addition; the harness keeps a `Judge` extension point with no implementation | Owner |
 | D17 | License MIT, matching `mif-rs` and `mif-release` | Derived from D1 |
-| D18 | Naive date-times are read as Coordinated Universal Time (UTC); string ordering compares UTF-16 code units, as the plugin's JavaScript `<` does; device-local access reinforcement is not used. Where the plugin uses local time or `localeCompare`, the parity suite avoids those inputs | Derived from Requirements 6.4 and 7.5 |
+| D18 | A date-time without a time zone is read as Coordinated Universal Time (UTC) where a person or an agent types it: in the arguments of a command or a tool, and in a question. In a document it follows the MIF specification: a field that the schema has as a date-time needs a time zone, and a document without one is not valid, so `index` skips and reports it. A date alone stays valid in both. Until 2026-12-28 a document's date-times were read as UTC too. The `validFrom` and `validUntil` of a relationship's `metadata`, which neither the specification nor the schema defines, still are. String ordering compares UTF-16 code units, as the plugin's JavaScript `<` does; device-local access reinforcement is not used. Where the plugin uses local time or `localeCompare`, the parity suite avoids those inputs | Derived from Requirements 6.4 and 7.5; Owner, 2026-12-28 |
 | D20 | Every document's scope comes from `scopes.toml` rules (namespace prefix or path glob to scope, first match wins, optional default); an unmatched document with no default is skipped and reported | Derived from Requirements 1.10 and 11 |
 | D23 | The `mif-release` loader is named `retrieval-index` (crate `mif-release-loader-retrieval-index`), so it cannot be confused with a generic index | Derived from Requirement 17 |
 | D24 | The fast fixture suite in `just check` uses committed precomputed vectors and the small reranker; the configured models run in `just eval-full` before each merge that touches the pipeline and in every phase gate | Owner |
@@ -462,8 +462,11 @@ number, because identifiers and timestamps look the same.
 | `summary` | `doc_meta.summary` | Used in context lines |
 | Release file `release` | `doc_meta.release` | The release version the record was last loaded from |
 
-A date or duration that cannot be read is left empty and listed in the build
-report, as is a document whose ontology version differs from the loaded
+A duration that cannot be read is left empty and listed in the build report. A
+`validFrom` or `validUntil` in a relationship's `metadata`, which the schema
+does not check, is left empty too, and is not listed. Any other date that is
+not one makes the document invalid (D18). The build report also lists a
+document whose ontology version differs from the loaded
 definition's, or whose ontology was not found under `.mif/ontologies`.
 
 Every edge row also records `origin_doc`, the document whose frontmatter or
@@ -703,9 +706,11 @@ with gte-modernbert-base in batches of 64.
 
 **Cached vectors** (D24). `just eval-cache` writes the fixture corpus's
 passage and query vectors for the default embedder to
-`eval/cache/<model>-<revision>.bin` with the fixture's content hash. In
+`eval/cache/<model>-<revision>.bin` with the fixture's content hash. The hash
+covers the documents, how `mif-embed` splits them, and the questions. In
 `just check`, `eval-ci` reads those vectors instead of loading the embedder,
-fails if the hash differs from the fixture, and its reranked arm uses
+fails if the hash or the model's commit is another one (only
+`just test-models` finds that the same model computes other vectors), and its reranked arm uses
 `MiniLmCrossEncoder`, so the fast suite runs in seconds and covers reranking,
 which is off by default (D10). The configured
 models run in `eval-full` and in every phase gate.
@@ -1690,8 +1695,9 @@ following its guide `docs/how-to/write-a-loader.md`: generic over a transport
 `docs/reference/loaders/retrieval-index.md`, and held to the conformance kit
 (D28). Until the `mif-retrieval` crates are on crates.io, it depends on
 `mif-retrieval-ingest` and `mif-retrieval-store` by path on the local
-checkout, so it runs locally and is not merged (Requirement 17.4). Both
-repositories use the same `mif-rs` version (0.18.1); the branch runs
+checkout, so it runs locally and is not merged (Requirement 17.4). The two
+repositories need not use the same `mif-rs` version: `mif-release` uses 0.18.1,
+and this repository 0.20.0 since 2026-12-28. The branch runs
 `mif-release`'s own `just check`, including `cargo deny`.
 
 - **`describe`** names the parts read (the `graph` output and `index.json`)

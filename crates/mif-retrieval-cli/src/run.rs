@@ -1,8 +1,10 @@
 //! `mif-retrieval eval run`.
 
 use std::collections::BTreeMap;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Instant;
 
 use clap::{Args, ValueEnum};
@@ -40,7 +42,7 @@ pub struct RunArgs {
     #[arg(long)]
     write_vectors: Option<PathBuf>,
     /// Read the vectors of arms 1 to 3 from this cache file if it is current;
-    /// otherwise compute them and write it.
+    /// otherwise say why, compute them, and write it.
     #[arg(long, conflicts_with_all = ["vectors", "write_vectors", "time"])]
     reuse_vectors: Option<PathBuf>,
     /// Record this run as the baseline, citing the owner decision behind it.
@@ -137,9 +139,6 @@ pub fn models(name: &str) -> Result<Models, ModelError> {
     Models::built_in()?.with_embedder(name)
 }
 
-/// The vectors, and the model when it was loaded.
-type Vectors = (Embedded, Option<Box<dyn Embedder>>);
-
 impl RunArgs {
     pub fn run(self) -> Result<String, EvalError> {
         let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
@@ -154,10 +153,11 @@ impl RunArgs {
         let reviews = read_reviews(&review_file(&self.eval_dir, &self.name))?;
         let plugin = self.plugin()?;
 
-        let (embedded, model) = self.embed(&corpus, &items)?;
+        let model = self.load()?;
+        let embedded = self.embed(&corpus, &items, model.as_deref())?;
         let scratch = Scratch::new()?;
         let store = StoreIndex::build(&scratch.0.join(STORE), &corpus, &embedded.passages)?;
-        let mut recorded = self.recorded()?;
+        let mut recorded = self.recorded(model.clone())?;
         let start = Instant::now();
         let file = scratch.0.join(PIPELINE);
         let folder = scratch.0.join("corpus");
@@ -311,15 +311,16 @@ impl RunArgs {
     }
 
     /// What the embedder says about the passages of the pipeline: read when the
-    /// vectors are, and otherwise the model itself.
-    fn recorded(&self) -> Result<Recorded, EvalError> {
-        let models = models(&self.embedder)?;
-        match &self.vectors {
-            Some(path) => {
+    /// vectors are, and otherwise `model` itself.
+    fn recorded(&self, model: Option<Arc<dyn Embedder>>) -> Result<Recorded, EvalError> {
+        match (&self.vectors, model) {
+            (None, Some(model)) => Ok(Recorded::recording(model)),
+            (Some(path), _) => {
+                let models = models(&self.embedder)?;
                 let id = models.selected_embedder()?.id();
                 Recorded::read(&path.with_extension(RECORDED), id)
             },
-            None => Ok(Recorded::recording(models.load_embedder()?)),
+            (None, None) => Err(EvalError::Config("no embedder is loaded".to_string())),
         }
     }
 
@@ -341,33 +342,46 @@ impl RunArgs {
         Ok(Some((id, Reranking::new(reranker, candidates))))
     }
 
-    /// The vectors, read from a cache or computed.
-    fn embed(&self, corpus: &Corpus, items: &[GoldItem]) -> Result<Vectors, EvalError> {
-        let models = models(&self.embedder)?;
-        let id = models.selected_embedder()?.id();
-        let cached = match (&self.vectors, &self.reuse_vectors) {
-            (Some(path), _) => Some(Embedded::read(path, corpus, items, id)?),
-            (None, Some(path)) => Embedded::read(path, corpus, items, id).ok(),
-            (None, None) => None,
-        };
-        let model = cached
-            .is_none()
-            .then(|| models.load_embedder())
-            .transpose()?;
-        let passages = match &model {
-            Some(model) => embed_corpus(corpus, model.as_ref())?,
-            None => Vec::new(),
-        };
-        let embedded = match (cached, &model) {
-            (Some(embedded), _) => embedded,
-            (None, Some(model)) => Embedded::compute(corpus, items, passages, model.as_ref())?,
-            (None, None) => return Err(EvalError::Config("no vectors and no model".to_string())),
-        };
-        let write = self.write_vectors.as_ref().or(self.reuse_vectors.as_ref());
-        if let Some(path) = write.filter(|_| model.is_some()) {
+    /// The embedder, unless what it says is read from files.
+    fn load(&self) -> Result<Option<Arc<dyn Embedder>>, EvalError> {
+        if self.vectors.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(Arc::from(models(&self.embedder)?.load_embedder()?)))
+    }
+
+    /// The vectors, computed with `model` or read from a cache.
+    fn embed(
+        &self,
+        corpus: &Corpus,
+        items: &[GoldItem],
+        model: Option<&dyn Embedder>,
+    ) -> Result<Embedded, EvalError> {
+        if let Some(path) = &self.vectors {
+            let models = models(&self.embedder)?;
+            return Embedded::read(path, corpus, items, models.selected_embedder()?.id());
+        }
+        let model = model.ok_or_else(|| EvalError::Config("no embedder is loaded".to_string()))?;
+        if let Some(path) = &self.reuse_vectors {
+            match Embedded::reuse(path, corpus, items, model) {
+                Ok(kept) => return Ok(kept),
+                // The first run makes the file.
+                Err(EvalError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {},
+                Err(why) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "The vectors in {} are not reused, and are computed again now: {why}",
+                        path.display()
+                    );
+                },
+            }
+        }
+        let passages = embed_corpus(corpus, model)?;
+        let embedded = Embedded::compute(corpus, items, passages, model)?;
+        if let Some(path) = self.write_vectors.as_ref().or(self.reuse_vectors.as_ref()) {
             embedded.write(path)?;
         }
-        Ok((embedded, model))
+        Ok(embedded)
     }
 
     /// Times `arm` on `self.time` questions spread over the gold set. A question's

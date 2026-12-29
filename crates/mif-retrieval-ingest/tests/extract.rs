@@ -183,12 +183,12 @@ provenance:
     #[test]
     fn what_cannot_be_used_is_reported_and_the_document_kept() {
         let text = document(
-            "temporal:\n  validFrom: \"\"\n  validUntil: soon\n  ttl: Pfoo\n  decay:\n    strength: 0.5\n\
+            "temporal:\n  ttl: Pfoo\n  decay:\n    halfLife: Pbar\n    strength: 0.5\n\
              ontology:\n  id: seed-library\n  version: 9.0.0\n",
         );
         let (meta, report) = extract(&extractor(), PATH, &text);
         let meta = meta.unwrap();
-        assert_eq!((meta.valid_until, meta.lapses_at), (None, None));
+        assert_eq!(meta.lapses_at, None);
         assert_eq!(meta.decay_strength, Some(0.5));
         assert_eq!(meta.ontology_version.as_deref(), Some("0.1.0"));
         let unusable = |field: &str| NoticeKind::UnusableValue {
@@ -198,9 +198,8 @@ provenance:
         assert_eq!(
             kinds,
             [
-                unusable("temporal.validFrom"),
-                unusable("temporal.validUntil"),
                 unusable("temporal.ttl"),
+                unusable("temporal.decay.halfLife"),
                 NoticeKind::OntologyVersion {
                     id: "seed-library".to_string(),
                     declared: "9.0.0".to_string(),
@@ -208,6 +207,83 @@ provenance:
                 },
             ]
         );
+    }
+
+    /// MIF's validator lets no such date through a [`Reader`], but an extractor
+    /// takes a reading from anywhere, and the two read dates each in their own
+    /// way.
+    #[test]
+    fn a_date_that_cannot_be_read_is_reported_and_left_empty() {
+        let text = document("temporal:\n  validUntil: 2026-07-02T10:30:00Z\n");
+        let mut report = BuildReport::default();
+        let reader = Reader {
+            personal_data: PersonalDataCheck::Report,
+        };
+        let mut reading = reader.read(PATH, &text, &mut report).unwrap();
+        reading.document.projection["temporal"]["validUntil"] = "soon".into();
+        let meta = extractor().extract(&reading, content_hash(&text), &mut report);
+        let meta = meta.unwrap();
+        assert_eq!(meta.valid_until, None);
+        assert!(meta.created.is_some());
+        let kinds: Vec<_> = report.notices.into_iter().map(|n| n.kind).collect();
+        let field = "temporal.validUntil".to_string();
+        assert_eq!(kinds, [NoticeKind::UnusableValue { field }]);
+    }
+
+    /// Whatever form of a date MIF's validator accepts is read.
+    #[test]
+    fn a_valid_date_is_never_left_empty() {
+        for date in [
+            "2026-07-02",
+            "2026-07-02T10:30:00Z",
+            "2026-07-02t10:30:00z",
+            "2026-07-02 10:30:00Z",
+            "2026-07-02 10:30:00.5+02:00",
+            "2026-07-02T10:30:00.1234567890123-08:00",
+            "2016-12-31T23:59:60Z",
+            "2026-07-02T10:30:60Z",
+            "2026-07-02T10:30:00-00:00",
+            "0000-01-01T00:00:00+23:59",
+            "9999-12-31T23:59:59-23:59",
+        ] {
+            let text = document(&format!("temporal:\n  validUntil: \"{date}\"\n"));
+            let (meta, report) = extract(&extractor(), PATH, &text);
+            assert!(meta.unwrap().valid_until.is_some(), "{date}");
+            assert!(report.notices.is_empty(), "{date}");
+        }
+    }
+
+    /// Requirement 1.8: MIF's validator refuses a date that is none and a
+    /// relative citation address, and such a document is not indexed.
+    #[test]
+    fn a_value_in_a_wrong_format_makes_the_document_invalid() {
+        let citation = |url: &str| {
+            format!(
+                "citations:\n  - '@type': Citation\n    citationType: article\n    \
+                 citationRole: supports\n    title: A page\n    url: {url}\n"
+            )
+        };
+        let valid = |frontmatter: &str| {
+            let reader = Reader {
+                personal_data: PersonalDataCheck::Report,
+            };
+            let mut report = BuildReport::default();
+            let text = document(frontmatter);
+            reader.read(PATH, &text, &mut report).is_some()
+        };
+        assert!(valid("temporal:\n  validUntil: 2026-07-03\n"));
+        assert!(valid("temporal:\n  validUntil: 2026-07-02T10:30:00Z\n"));
+        assert!(!valid("temporal:\n  validUntil: soon\n"));
+        // MIF asks for a time zone (D18), and for seconds as RFC 3339 has them.
+        assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30:00\n"));
+        assert!(!valid("temporal:\n  validUntil: 2026-07-02T10:30Z\n"));
+        assert!(!valid("temporal:\n  validFrom: \"\"\n"));
+        let concept = "urn:mif:6fc7dceb-022c-5ab1-8efd-ff4b4de7251d";
+        assert!(valid(&citation(concept)));
+        assert!(valid(&citation("https://example.org/x")));
+        assert!(!valid(&citation("/sub/d.md")));
+        assert!(valid(&citation("https://example.org/caf%C3%A9")));
+        assert!(!valid(&citation("https://example.org/café")));
     }
 
     #[test]

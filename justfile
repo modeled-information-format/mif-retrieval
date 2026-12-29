@@ -34,10 +34,10 @@ deny:
 msrv:
     cargo +1.95 check --workspace --all-features
 
-# Compare each search model with its published Python code's results. The first run downloads
-# the models that models.toml selects
+# Compare each search model with its published Python code's results, and the committed vectors
+# with what the model computes now. The first run downloads the models that models.toml selects
 test-models:
-    cargo test --release -p mif-retrieval-models -- --ignored
+    cargo test --release -p mif-retrieval-models -p mif-retrieval-eval -- --ignored
 
 # Run the gates from Git's commit and merge hooks
 hooks:

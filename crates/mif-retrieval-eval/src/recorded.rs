@@ -13,14 +13,15 @@ use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
 use serde::{Deserialize, Serialize};
 
 use crate::gold::digest;
-use crate::vectors::{EMBEDDER, from_bytes, to_bytes};
+use crate::probe::Probe;
+use crate::vectors::{from_bytes, to_bytes};
 use crate::{EvalError, write_file};
 
 /// The first line of the file. The vectors follow it as little-endian `f32`.
 #[derive(Debug, Serialize, Deserialize)]
 struct Header {
-    embedder: String,
     model: ModelName,
+    probe: Probe,
     dim: usize,
     reranker: Option<ModelName>,
     tokens: BTreeMap<String, usize>,
@@ -55,7 +56,9 @@ pub struct Recorded {
     embedder: ModelId,
     dims: usize,
     reranker: Option<ModelId>,
-    model: Option<Box<dyn Embedder>>,
+    model: Option<Arc<dyn Embedder>>,
+    /// What the model said about a few fixed texts when the file was made.
+    probe: Option<Probe>,
     entries: Arc<Mutex<Entries>>,
     /// Whether a token count was asked for that is not recorded.
     missed: AtomicBool,
@@ -63,12 +66,13 @@ pub struct Recorded {
 
 impl Recorded {
     /// Passes everything on to `model` and records what it says.
-    pub fn recording(model: Box<dyn Embedder>) -> Self {
+    pub fn recording(model: Arc<dyn Embedder>) -> Self {
         Self {
             embedder: model.id().clone(),
             dims: model.dims(),
             reranker: None,
             model: Some(model),
+            probe: None,
             entries: Arc::default(),
             missed: AtomicBool::new(false),
         }
@@ -87,8 +91,8 @@ impl Recorded {
             source,
         })?;
         let (header, numbers): (Header, _) = from_bytes(&bytes).map_err(|e| bad(&e))?;
-        if header.embedder != EMBEDDER || header.model != embedder.into() {
-            return Err(bad("made with another model or version"));
+        if header.model != embedder.into() {
+            return Err(bad("made with another model"));
         }
         if header.dim == 0 || numbers.len() != header.dim * header.vectors.len() {
             return Err(bad("the vectors do not match the header"));
@@ -102,6 +106,7 @@ impl Recorded {
                 revision: name.revision,
             }),
             model: None,
+            probe: Some(header.probe),
             entries: Arc::new(Mutex::new(Entries {
                 tokens: header.tokens,
                 vectors: header.vectors.into_iter().zip(vectors).collect(),
@@ -109,6 +114,13 @@ impl Recorded {
             })),
             missed: AtomicBool::new(false),
         })
+    }
+
+    /// Fails when `model` says something else now than when the file was made.
+    ///
+    /// Reading the file loads no model, so nothing else finds that.
+    pub fn check_model(&self, model: &dyn Embedder) -> Result<(), EvalError> {
+        self.probe.as_ref().map_or(Ok(()), |p| p.check(model))
     }
 
     /// Fails when a token count was asked for that is not recorded: counting
@@ -122,10 +134,14 @@ impl Recorded {
 
     /// Writes the file at `path`.
     pub fn write(&self, path: &Path) -> Result<(), EvalError> {
+        let probe = match (&self.model, &self.probe) {
+            (Some(model), _) => Probe::of(model.as_ref())?,
+            (None, probe) => probe.clone().unwrap_or_default(),
+        };
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let header = Header {
-            embedder: EMBEDDER.to_string(),
             model: (&self.embedder).into(),
+            probe,
             dim: self.dims,
             reranker: self.reranker.as_ref().map(ModelName::from),
             tokens: entries.tokens.clone(),

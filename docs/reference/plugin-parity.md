@@ -41,7 +41,8 @@ among the 910.
 
 | Subject | The plugin | mif-retrieval | Why |
 |---|---|---|---|
-| A date-time without a zone | Local time of the device | Coordinated Universal Time | The answer must not depend on the machine (D18) |
+| A date-time without a time zone, in a MIF field | Local time of the device | The document is not valid, and is skipped and reported | The MIF specification asks for a time zone (D18) |
+| The same in an argument, or in the `metadata` of a relationship | Local time of the device | Coordinated Universal Time | The answer must not depend on the machine (D18) |
 | Ties between changes at one time | `localeCompare` | UTF-16 code units | As above (D18) |
 | Access reinforcement kept on the device | Slows decay | Not used | The index has no device (D18) |
 | Small letters in titles | JavaScript's `toLowerCase` | Rust's `to_lowercase` | They differ for a few characters, such as `İ`. `compare.mjs` lists titles that hold one; the pinned corpus has none |
