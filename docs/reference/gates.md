@@ -32,14 +32,14 @@ has, and `msrv` runs `just msrv`.
 
 ---
 
-## `deploy.yml` — Documentation site
+## `deploy.yml` — Redirect site
 
 Trigger: push and pull request to `main`; `workflow_dispatch`. There is no path
 filter: `Build site` is a required check, so it reports on every pull request.
 
 | Job | Purpose |
 |---|---|
-| `build` | Installs `site/` with `npm ci`, builds the Astro and Starlight site from `docs/`, and checks every link and anchor of the built pages (`npm run check-links`). Off a pull request it also uploads the Pages artifact |
+| `build` | Writes the redirect pages of `site/`, and checks that each old address has one and that every target answers (`npm run check-links`). Off a pull request it also uploads the Pages artifact |
 | `deploy` | On `main` only: publishes the artifact to GitHub Pages at `/mif-retrieval` (`pages: write`, `id-token: write`) |
 
 ---

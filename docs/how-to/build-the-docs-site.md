@@ -1,65 +1,35 @@
 ---
 diataxis_type: how-to
-title: Build the documentation site
-description: Build and preview the Astro and Starlight site that serves docs/, check its links, and write the two generated reference pages again.
+title: Build the redirect site
+description: Build the pages that lead the old addresses of the documentation to mif-rs, and check them.
 ---
 
-# Build the documentation site
+# Build the redirect site
 
-The site at <https://modeled-information-format.github.io/mif-retrieval/> is
-built from `docs/` by the Astro and Starlight project in `site/`. You need
-Node 24 and, for the reference pages, Rust and
-[`just`](https://just.systems).
+The documentation of `mif-retrieval` is part of the
+[`mif-rs` documentation](https://mif-spec.dev/mif-rs/retrieval/). The site of
+this repository holds one page for each address it had before, and each page
+leads to its new place. You need Node 24, and
+[`just`](https://just.systems) for the short command.
 
-## Build it and check the links
+## Build it and check it
 
 ```sh
 just docs-site
 ```
 
-This installs the site's dependencies, builds `site/dist`, and checks every
-link and anchor in the built pages. The build ends with `Complete!`, and the
-check with a line that starts `OK`.
+This writes `site/dist`. The check then confirms that every page under `docs/`
+has a redirect page for its old address, and that every target answers. It
+needs the network, and ends with a line that starts `OK`.
 
-## Look at it
+## Change where an address leads
 
-```sh
-cd site
-npm run dev        # http://localhost:4321/mif-retrieval/, reloads as you edit
-npm run preview    # serves the last build
-```
-
-## Write a page
-
-Put the file in the folder of its kind: `docs/tutorials`, `docs/how-to`,
-`docs/reference`, or `docs/explanation`. Start it with front matter:
-
-```yaml
----
-diataxis_type: how-to
-title: A short title
-description: One sentence that says what the page is for.
----
-```
-
-Link to another page by its file, as GitHub follows it:
-`[Architecture](../explanation/architecture.md)`. The build turns such a link
-into the page's address, and a link to a file outside `docs/` into its address
-on GitHub, so one link works in both places.
-
-## Write the generated pages again
-
-`docs/reference/cli.md` and `docs/reference/mcp-server.md` are written from
-the program. After a change to a command, an option, or a tool:
-
-```sh
-just docs-reference
-```
-
-Commit the two pages with the change.
+Edit `site/redirects.json`. It gives the new page for each old address, below
+`https://mif-spec.dev/mif-rs/`. A page without a successor leads to
+`retrieval/`, the index of the retrieval documentation.
 
 ## How it is published
 
-`.github/workflows/deploy.yml` builds the site on every push to `main` and
-publishes it to GitHub Pages. On every pull request to `main` it builds the
-site and checks the links, and publishes nothing.
+`.github/workflows/deploy.yml` builds and checks the pages on every push to
+`main` and publishes them to GitHub Pages. On a pull request it publishes
+nothing.

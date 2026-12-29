@@ -2,6 +2,10 @@
 
 Guidance for coding agents in this repository.
 
+**The code moved to [`mif-rs`](https://github.com/modeled-information-format/mif-rs).**
+Make every change to retrieval there. Here only the redirect site in `site/`
+may still change, until this repository is archived.
+
 ## What this is
 
 `mif-retrieval`: a Rust workspace (edition 2024, MSRV 1.95) that builds one
@@ -25,8 +29,8 @@ phase whose gate fails does not start the next one.
 | `crates/mif-retrieval-eval` | The evaluation harness |
 | `crates/mif-retrieval-cli` | The `mif-retrieval` binary |
 | `docs/specs/` | The concept and scale spec sets |
-| `docs/` | The documentation, by Diátaxis kind; also the content of the site |
-| `site/` | The Astro and Starlight site that serves `docs/` on GitHub Pages |
+| `docs/` | The documentation before the move, by Diátaxis kind |
+| `site/` | The redirect pages that lead the old site's addresses to `mif-rs`, served on GitHub Pages |
 
 ## Rules
 
@@ -70,7 +74,8 @@ computes other vectors, counts other tokens, or splits documents otherwise. Run
 `just test-models` by hand whenever the version of a `mif-*` crate or of candle
 changes, and before the pull request.
 
-`just docs-site` builds the documentation site and checks its links. After a
+`just docs-site` builds the redirect pages and checks that each old address has
+one and that every target answers. After a
 change to a command, an option, or a tool of the server, run
 `just docs-reference` and commit the two reference pages it writes; do not
 edit them by hand. A page under `docs/` starts with `title` and `description`
